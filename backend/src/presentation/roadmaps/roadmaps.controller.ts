@@ -9,8 +9,8 @@ import {
   Put,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
-import { AuthUser, Roles } from '@core/decorators';
-import { JwtPayload, Role } from '@core/interfaces';
+import { AuthUser, Requires } from '@core/decorators';
+import { JwtPayload, Permission } from '@core/interfaces';
 import { EntityNotFoundException } from '@core/exceptions';
 import {
   CreateRoadmapUseCase,
@@ -48,6 +48,7 @@ export class RoadmapsController {
   ) {}
 
   @Get()
+  @Requires(Permission.ROADMAP_READ)
   @ApiOperation({ summary: 'List roadmaps' })
   async list(@AuthUser() auth: JwtPayload): Promise<RoadmapResponseDto[]> {
     const result = await this.getRoadmaps.execute({ tenantId: auth.tenantId });
@@ -55,7 +56,7 @@ export class RoadmapsController {
   }
 
   @Post()
-  @Roles(Role.ADMIN, Role.TESTER, Role.PRODUCT)
+  @Requires(Permission.ROADMAP_WRITE)
   @ApiOperation({ summary: 'Create a roadmap' })
   async create(
     @AuthUser() auth: JwtPayload,
@@ -67,6 +68,7 @@ export class RoadmapsController {
   }
 
   @Get(':id')
+  @Requires(Permission.ROADMAP_READ)
   @ApiOperation({ summary: 'Get a roadmap' })
   async findOne(
     @AuthUser() auth: JwtPayload,
@@ -78,7 +80,7 @@ export class RoadmapsController {
   }
 
   @Patch(':id')
-  @Roles(Role.ADMIN, Role.TESTER, Role.PRODUCT)
+  @Requires(Permission.ROADMAP_WRITE)
   @ApiOperation({ summary: 'Update roadmap meta' })
   async update(
     @AuthUser() auth: JwtPayload,
@@ -91,7 +93,7 @@ export class RoadmapsController {
   }
 
   @Put(':id/items')
-  @Roles(Role.ADMIN, Role.TESTER, Role.PRODUCT)
+  @Requires(Permission.ROADMAP_WRITE)
   @ApiOperation({ summary: 'Replace roadmap items' })
   async putItems(
     @AuthUser() auth: JwtPayload,
@@ -110,7 +112,7 @@ export class RoadmapsController {
   }
 
   @Put(':id/columns')
-  @Roles(Role.ADMIN, Role.PRODUCT)
+  @Requires(Permission.ROADMAP_MANAGE)
   @ApiOperation({ summary: 'Replace roadmap columns (pools)' })
   async putColumns(
     @AuthUser() auth: JwtPayload,
@@ -123,7 +125,7 @@ export class RoadmapsController {
   }
 
   @Post(':id/share')
-  @Roles(Role.ADMIN, Role.PRODUCT)
+  @Requires(Permission.ROADMAP_MANAGE)
   @ApiOperation({ summary: 'Toggle a roadmap public read-only link (admin/product)' })
   async share(
     @AuthUser() auth: JwtPayload,
@@ -140,7 +142,7 @@ export class RoadmapsController {
   }
 
   @Delete(':id')
-  @Roles(Role.ADMIN)
+  @Requires(Permission.ROADMAP_DELETE)
   @ApiOperation({ summary: 'Delete a roadmap (admin)' })
   async remove(
     @AuthUser() auth: JwtPayload,
