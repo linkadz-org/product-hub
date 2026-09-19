@@ -1,5 +1,4 @@
 import { UniqueEntityID } from '@core/domain';
-import { Role } from '@core/interfaces';
 import { FavouriteRef } from '@application/favourites/domain/favourite.ref';
 import { TaskStatusConfig } from '@application/tasks/domain/enums/task.enums';
 
@@ -9,7 +8,9 @@ export interface UserProps {
   email: string;
   name: string;
   passwordHash: string;
-  role: Role;
+  /** Tenant-scoped role key — not the fixed `Role` enum. Existence is checked
+   *  against the tenant's roles collection by the use-case, not here. */
+  role: string;
   /** Public URL of the user's avatar (stored in cloud storage), or null for the
    *  initials fallback. Set self-service via `PUT users/me/avatar`. */
   avatarUrl?: string | null;

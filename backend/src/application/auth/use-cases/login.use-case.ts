@@ -1,6 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
-import { IUsecaseExecute, JwtPayload } from '@core/interfaces';
+import { IUsecaseExecute, JwtPayload, Role } from '@core/interfaces';
 import { Result } from '@shared/logic/result';
 import { PasswordService } from '@module-shared/services/password.service';
 import { IUserRepository } from '@application/users/repositories/user.repository';
@@ -40,7 +40,11 @@ export class LoginUseCase
       tenantId: user.tenantId,
       email: user.email,
       name: user.name,
-      role: user.role,
+      // `JwtPayload.role` stays the fixed `Role` enum — widening it (and the
+      // `@Roles`/`RolesGuard` machinery downstream of it) is Task 8 scope, not
+      // this one. A custom role key doesn't fit that enum; the cast is a
+      // known gap until Task 8 lands a roles-aware permission check.
+      role: user.role as Role,
     };
     const token = await this.jwt.signAsync(payload);
     return Result.ok({ token, user });

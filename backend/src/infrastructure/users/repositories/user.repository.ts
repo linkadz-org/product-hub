@@ -2,7 +2,6 @@ import { Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 import { UniqueEntityID } from '@core/domain';
-import { Role } from '@core/interfaces';
 import { BaseRepository } from '@core/infrastructure/database/mongoose/base';
 import {
   IUserRepository,
@@ -28,7 +27,7 @@ export class UserRepository
         email: doc.email,
         name: doc.name,
         passwordHash: doc.passwordHash,
-        role: doc.role as Role,
+        role: doc.role,
         avatarUrl: doc.avatarUrl ?? null,
         inboxSeenAt: doc.inboxSeenAt,
         lastActiveAt: doc.lastActiveAt ?? null,

@@ -67,7 +67,8 @@ export class RegisterUseCase
       tenantId: user.tenantId,
       email: user.email,
       name: user.name,
-      role: user.role,
+      // See LoginUseCase — `JwtPayload.role` stays the fixed enum for now.
+      role: user.role as Role,
     };
     const token = await this.jwt.signAsync(payload);
     return Result.ok({ token, user });

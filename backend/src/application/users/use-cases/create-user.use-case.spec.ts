@@ -1,11 +1,13 @@
 import { CreateUserUseCase } from './create-user.use-case';
 import { IUserRepository } from '../repositories/user.repository';
 import { PasswordService } from '@module-shared/services/password.service';
+import { IRoleRepository } from '@application/roles/repositories/role.repository';
 import { Role } from '@core/interfaces';
 
 describe('CreateUserUseCase', () => {
   let users: jest.Mocked<IUserRepository>;
   let password: jest.Mocked<PasswordService>;
+  let roles: jest.Mocked<IRoleRepository>;
   let useCase: CreateUserUseCase;
 
   beforeEach(() => {
@@ -22,7 +24,13 @@ describe('CreateUserUseCase', () => {
       hash: jest.fn().mockResolvedValue('hashed'),
       compare: jest.fn(),
     } as unknown as jest.Mocked<PasswordService>;
-    useCase = new CreateUserUseCase(users, password);
+    roles = {
+      findByTenant: jest.fn(),
+      findByKey: jest.fn().mockResolvedValue({ key: Role.TESTER }),
+      save: jest.fn(),
+      delete: jest.fn(),
+    } as unknown as jest.Mocked<IRoleRepository>;
+    useCase = new CreateUserUseCase(users, password, roles);
   });
 
   it('creates a user with a hashed password', async () => {

@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { InfrastructureUsersModule } from '@infrastructure/users/users.module';
+import { InfrastructureRolesModule } from '@infrastructure/roles/roles.module';
 import {
   CreateUserUseCase,
   GetUsersUseCase,
@@ -29,7 +30,11 @@ const useCases = [
 ];
 
 @Module({
-  imports: [InfrastructureUsersModule],
+  // `InfrastructureRolesModule` for `ROLE_REPOSITORY` (role-existence check on
+  // create/update). `PermissionResolver` needs no import here — it's bound by
+  // the `@Global()` `PermissionModule` (see its own doc comment for why that
+  // module only imports the roles infra, not the users infra, module).
+  imports: [InfrastructureUsersModule, InfrastructureRolesModule],
   providers: [...useCases],
   exports: [...useCases],
 })
