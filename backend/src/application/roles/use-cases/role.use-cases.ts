@@ -4,7 +4,14 @@ import { PermissionResolver } from '@core/presentation/permission-resolver.servi
 import { IPermissionUserPort, PERMISSION_USER_PORT } from '@core/presentation/permission-user.port';
 import {
   ROLE_ERRORS,
+  ROLE_IN_USE_MESSAGE,
+  ROLE_KEY_TAKEN_MESSAGE,
+  ROLE_LAST_ADMIN_ON_DELETE,
+  ROLE_LAST_ADMIN_ON_UPDATE,
   ROLE_NOT_FOUND,
+  ROLE_REPLACEMENT_NOT_FOUND_MESSAGE,
+  ROLE_SELF_REPLACEMENT_MESSAGE,
+  ROLE_SYSTEM_LOCKED_MESSAGE,
   RoleUseCaseError,
   toRoleUseCaseError,
 } from '../domain/role-error-codes';
@@ -85,7 +92,7 @@ export class CreateRoleUseCase
   }): Promise<RoleResponseDto> {
     const existing = await this.roles.findByTenant(tenantId);
     if (existing.some((r) => r.key === dto.key)) {
-      throw new RoleUseCaseError(ROLE_ERRORS.KEY_TAKEN);
+      throw new RoleUseCaseError(ROLE_ERRORS.KEY_TAKEN, ROLE_KEY_TAKEN_MESSAGE);
     }
 
     let role: RoleEntity;
@@ -148,7 +155,7 @@ export class UpdateRoleUseCase
     }
 
     if (!(await hasSurvivingAdmin(tenantId, roles, this.users))) {
-      throw new RoleUseCaseError(ROLE_ERRORS.LAST_ADMIN);
+      throw new RoleUseCaseError(ROLE_ERRORS.LAST_ADMIN, ROLE_LAST_ADMIN_ON_UPDATE);
     }
 
     await this.roles.save(role);
@@ -181,16 +188,26 @@ export class DeleteRoleUseCase
     const roles = await this.roles.findByTenant(tenantId);
     const role = roles.find((r) => r.key === key);
     if (!role) throw new RoleUseCaseError(ROLE_ERRORS.NOT_FOUND, ROLE_NOT_FOUND);
-    if (role.isSystem) throw new RoleUseCaseError(ROLE_ERRORS.SYSTEM_LOCKED);
+    if (role.isSystem) {
+      throw new RoleUseCaseError(ROLE_ERRORS.SYSTEM_LOCKED, ROLE_SYSTEM_LOCKED_MESSAGE);
+    }
 
     const holderCount = await this.users.countByRoleKey(tenantId, key);
     let replacementKey: string | undefined;
     if (holderCount > 0) {
       replacementKey = dto?.replacementRoleKey;
-      if (!replacementKey) throw new RoleUseCaseError(ROLE_ERRORS.IN_USE);
+      if (!replacementKey) throw new RoleUseCaseError(ROLE_ERRORS.IN_USE, ROLE_IN_USE_MESSAGE);
+      // A role reassigned onto itself would delete the only place its
+      // holders could land, leaving them pointing at a key that no longer
+      // exists — reject before the (otherwise successful) lookup below.
+      if (replacementKey === key) {
+        throw new RoleUseCaseError(ROLE_ERRORS.SELF_REPLACEMENT, ROLE_SELF_REPLACEMENT_MESSAGE);
+      }
 
       const replacement = roles.find((r) => r.key === replacementKey);
-      if (!replacement) throw new RoleUseCaseError(ROLE_ERRORS.REPLACEMENT_NOT_FOUND);
+      if (!replacement) {
+        throw new RoleUseCaseError(ROLE_ERRORS.REPLACEMENT_NOT_FOUND, ROLE_REPLACEMENT_NOT_FOUND_MESSAGE);
+      }
     }
 
     // R10: deleting a role can strip `settings.manage` from the tenant just
@@ -208,7 +225,7 @@ export class DeleteRoleUseCase
       countOverrides[replacementKey] = replacementCount + holderCount;
     }
     if (!(await hasSurvivingAdmin(tenantId, rolesAfterDelete, this.users, countOverrides))) {
-      throw new RoleUseCaseError(ROLE_ERRORS.LAST_ADMIN);
+      throw new RoleUseCaseError(ROLE_ERRORS.LAST_ADMIN, ROLE_LAST_ADMIN_ON_DELETE);
     }
 
     if (holderCount > 0) {

@@ -15,6 +15,7 @@ export const RoleErrorCode = {
   SYSTEM_LOCKED: 'ROLE_SYSTEM_LOCKED',
   IN_USE: 'ROLE_IN_USE',
   REPLACEMENT_NOT_FOUND: 'ROLE_REPLACEMENT_NOT_FOUND',
+  SELF_REPLACEMENT: 'ROLE_SELF_REPLACEMENT',
   KEY_TAKEN: 'ROLE_KEY_TAKEN',
   KEY_INVALID: 'ROLE_KEY_INVALID',
   NAME_REQUIRED: 'ROLE_NAME_REQUIRED',
@@ -30,25 +31,49 @@ export type RoleErrorCodeValue = (typeof RoleErrorCode)[keyof typeof RoleErrorCo
 export const ROLE_ERRORS = RoleErrorCode;
 
 /**
+ * Human-English messages for the errors `role.use-cases.ts` throws itself
+ * (as opposed to the three it catches from `RoleEntity` — see below). Same
+ * convention as `team-error-codes.ts`/`team.use-cases.ts`: the frontend
+ * renders `message` verbatim, so it must be a real sentence, not the code.
+ * `LAST_ADMIN` gets two, because editing a role and deleting one are
+ * different situations for the person reading the error.
+ */
+export const ROLE_LAST_ADMIN_ON_UPDATE =
+  'This change would leave no role granting "Manage settings" to any user, ' +
+  'locking the workspace out of its own settings. Keep this permission on ' +
+  'the role, or make sure another role that grants it still has a member.';
+export const ROLE_LAST_ADMIN_ON_DELETE =
+  'Deleting this role would leave no role granting "Manage settings" to any ' +
+  'user, locking the workspace out of its own settings. Choose a ' +
+  'replacement role that still grants it to someone, or keep this role.';
+export const ROLE_SYSTEM_LOCKED_MESSAGE = 'System roles cannot be deleted, only edited.';
+export const ROLE_IN_USE_MESSAGE =
+  'This role still has members. Provide a replacement role to move them to before deleting it.';
+export const ROLE_REPLACEMENT_NOT_FOUND_MESSAGE = "The replacement role wasn't found in this workspace.";
+export const ROLE_SELF_REPLACEMENT_MESSAGE =
+  'A role cannot be its own replacement. Choose a different role to move its members to.';
+export const ROLE_KEY_TAKEN_MESSAGE = 'A role with this key already exists.';
+
+/**
  * Keyed by the message each rule fails with, so the two can never disagree.
  *
  * Two shapes feed this map:
- *  - `ROLE_NOT_FOUND` is a human sentence ('Role not found') distinct from its
- *    code ('ROLE_NOT_FOUND') — Task 4b's convention.
- *  - Everything Task 6 adds is thrown as a bare `Error(<CODE>)` (the message
- *    *is* the code string) — `RoleEntity`'s convention for `ROLE_KEY_INVALID`,
- *    `ROLE_NAME_REQUIRED` and `UNKNOWN_PERMISSION`, and `RoleUseCaseError`'s
- *    convention for the rest. Each entry below is therefore just that code
- *    mapped to itself, so `roleErrorBody` produces `{ message: code, code }`
- *    for all of them.
+ *  - `ROLE_NOT_FOUND` and the constants above are human sentences, distinct
+ *    from their codes — Task 4b's convention, `team-error-codes.ts`'s
+ *    convention.
+ *  - The three `RoleEntity` rejections are thrown as bare `Error(<CODE>)`
+ *    (the message *is* the code string) — deliberately, per Task 2's scope —
+ *    so those three entries map each code to itself.
  */
 const CODE_BY_MESSAGE: Record<string, RoleErrorCodeValue> = {
   [ROLE_NOT_FOUND]: RoleErrorCode.NOT_FOUND,
-  [RoleErrorCode.LAST_ADMIN]: RoleErrorCode.LAST_ADMIN,
-  [RoleErrorCode.SYSTEM_LOCKED]: RoleErrorCode.SYSTEM_LOCKED,
-  [RoleErrorCode.IN_USE]: RoleErrorCode.IN_USE,
-  [RoleErrorCode.REPLACEMENT_NOT_FOUND]: RoleErrorCode.REPLACEMENT_NOT_FOUND,
-  [RoleErrorCode.KEY_TAKEN]: RoleErrorCode.KEY_TAKEN,
+  [ROLE_LAST_ADMIN_ON_UPDATE]: RoleErrorCode.LAST_ADMIN,
+  [ROLE_LAST_ADMIN_ON_DELETE]: RoleErrorCode.LAST_ADMIN,
+  [ROLE_SYSTEM_LOCKED_MESSAGE]: RoleErrorCode.SYSTEM_LOCKED,
+  [ROLE_IN_USE_MESSAGE]: RoleErrorCode.IN_USE,
+  [ROLE_REPLACEMENT_NOT_FOUND_MESSAGE]: RoleErrorCode.REPLACEMENT_NOT_FOUND,
+  [ROLE_SELF_REPLACEMENT_MESSAGE]: RoleErrorCode.SELF_REPLACEMENT,
+  [ROLE_KEY_TAKEN_MESSAGE]: RoleErrorCode.KEY_TAKEN,
   [RoleErrorCode.KEY_INVALID]: RoleErrorCode.KEY_INVALID,
   [RoleErrorCode.NAME_REQUIRED]: RoleErrorCode.NAME_REQUIRED,
   [RoleErrorCode.UNKNOWN_PERMISSION]: RoleErrorCode.UNKNOWN_PERMISSION,

@@ -108,6 +108,11 @@ describe('Role lockout invariants', () => {
       .rejects.toMatchObject({ code: ROLE_ERRORS.REPLACEMENT_NOT_FOUND });
   });
 
+  it('rejects a role being reassigned onto itself', async () => {
+    await expect(deleteRole('t1', 'qa-lead', { replacementRoleKey: 'qa-lead' }))
+      .rejects.toMatchObject({ code: ROLE_ERRORS.SELF_REPLACEMENT });
+  });
+
   it('rejects a duplicate key', async () => {
     await expect(createRole('t1', { key: 'tester', name: 'X', permissions: [] }))
       .rejects.toMatchObject({ code: ROLE_ERRORS.KEY_TAKEN });
@@ -158,6 +163,19 @@ describe('Role lockout invariants', () => {
       await expect(deleteRole('t1', 'owner', { replacementRoleKey: 'admin' }))
         .resolves.toBeUndefined();
       expect(users.reassignRole).toHaveBeenCalledWith('t1', 'owner', 'admin');
+    });
+
+    it('rejects deleting the last settings.manage-holding role even with zero holders', async () => {
+      // 'owner' is the sole holder of settings.manage and has no members —
+      // deleting it needs no replacementRoleKey (nothing to reassign), but it
+      // is still the last place the permission exists, so it must be blocked.
+      store.get('admin')!.setPermissions([]);
+      counts.admin = 0;
+      store.set('owner', role({ key: 'owner', permissions: [Permission.SETTINGS_MANAGE] }));
+      counts.owner = 0;
+
+      await expect(deleteRole('t1', 'owner'))
+        .rejects.toMatchObject({ code: ROLE_ERRORS.LAST_ADMIN });
     });
   });
 });
