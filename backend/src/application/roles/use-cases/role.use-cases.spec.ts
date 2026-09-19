@@ -152,9 +152,12 @@ describe('DeleteRoleUseCase', () => {
 
   it('deletes a non-system role with no holders outright', async () => {
     const repo = repoStub();
-    repo.store.set('owner', makeRole({ key: 'owner', isSystem: false }));
+    // 'admin' still holds settings.manage with a holder, so deleting the
+    // unrelated, permission-less 'owner' role cannot trip invariant 1.
+    repo.store.set('admin', makeRole({ key: 'admin' }));
+    repo.store.set('owner', makeRole({ key: 'owner', isSystem: false, permissions: [] }));
     const resolver = resolverStub();
-    const uc = new DeleteRoleUseCase(repo, usersStub({ owner: 0 }), resolver);
+    const uc = new DeleteRoleUseCase(repo, usersStub({ admin: 1, owner: 0 }), resolver);
 
     await uc.execute({ tenantId: 't1', key: 'owner' });
 

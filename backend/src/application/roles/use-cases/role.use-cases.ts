@@ -16,24 +16,39 @@ import { RoleMapper } from '../mappers/role.mapper';
 
 /**
  * True once at least one role that holds `settings.manage` also has at least
- * one user on it. Computed by loading every role in the tenant — the caller
- * has already applied whatever pending change it is checking, in memory, to
- * the entity in that same array — and summing `countByRoleKey` over just the
- * roles that currently hold the permission.
+ * one user on it. Shared by `UpdateRoleUseCase` and `DeleteRoleUseCase` (R10)
+ * — the caller has already applied whatever pending change it is checking to
+ * `roles` (and, for a delete, to `counts` — see below) *in memory*, before
+ * this asks whether anyone would still be able to reach Settings afterwards.
  *
  * Deliberately not "is the `admin` role intact": a tenant may have moved
  * `settings.manage` onto a custom role entirely, so the only correct check is
- * over every role's actual permission set, not a hardcoded key.
+ * over every role's actual permission set, not a hardcoded key. This is also
+ * why a single shared function matters: `UpdateRoleUseCase` can edit `admin`
+ * itself, and `DeleteRoleUseCase` can remove whatever *other* role is
+ * currently the real holder of `settings.manage` — two different mutations
+ * that must be judged by the exact same rule or they drift apart.
+ *
+ * `counts`, when passed, overrides `countByRoleKey` for the keys it contains
+ * instead of querying the port — how a delete's caller expresses "this role's
+ * holders are moving to that one" without a real write having happened yet.
  */
 async function hasSurvivingAdmin(
   tenantId: string,
   roles: RoleEntity[],
   users: IPermissionUserPort,
+  counts: Record<string, number> = {},
 ): Promise<boolean> {
   const holders = roles.filter((r) => r.has(Permission.SETTINGS_MANAGE));
   if (holders.length === 0) return false;
-  const counts = await Promise.all(holders.map((r) => users.countByRoleKey(tenantId, r.key)));
-  return counts.some((c) => c > 0);
+  const holderCounts = await Promise.all(
+    holders.map((r) =>
+      Object.prototype.hasOwnProperty.call(counts, r.key)
+        ? counts[r.key]
+        : users.countByRoleKey(tenantId, r.key),
+    ),
+  );
+  return holderCounts.some((c) => c > 0);
 }
 
 @Injectable()
@@ -163,19 +178,41 @@ export class DeleteRoleUseCase
     key: string;
     dto?: DeleteRoleDto;
   }): Promise<void> {
-    const role = await this.roles.findByKey(tenantId, key);
+    const roles = await this.roles.findByTenant(tenantId);
+    const role = roles.find((r) => r.key === key);
     if (!role) throw new RoleUseCaseError(ROLE_ERRORS.NOT_FOUND, ROLE_NOT_FOUND);
     if (role.isSystem) throw new RoleUseCaseError(ROLE_ERRORS.SYSTEM_LOCKED);
 
     const holderCount = await this.users.countByRoleKey(tenantId, key);
+    let replacementKey: string | undefined;
     if (holderCount > 0) {
-      const replacementKey = dto?.replacementRoleKey;
+      replacementKey = dto?.replacementRoleKey;
       if (!replacementKey) throw new RoleUseCaseError(ROLE_ERRORS.IN_USE);
 
-      const replacement = await this.roles.findByKey(tenantId, replacementKey);
+      const replacement = roles.find((r) => r.key === replacementKey);
       if (!replacement) throw new RoleUseCaseError(ROLE_ERRORS.REPLACEMENT_NOT_FOUND);
+    }
 
-      await this.users.reassignRole(tenantId, key, replacementKey);
+    // R10: deleting a role can strip `settings.manage` from the tenant just
+    // as surely as editing one can — e.g. a custom role holds it, an admin
+    // strips it from `admin` (fine, `owner` still holds it), then deletes
+    // `owner` and reassigns its holders elsewhere. Simulate the delete in
+    // memory the same way `UpdateRoleUseCase` simulates an edit: drop the
+    // deleted role from the list, and fold its holder count into the
+    // replacement's (holders move there, nowhere else), before asking the
+    // same shared invariant whether anyone could still reach Settings.
+    const rolesAfterDelete = roles.filter((r) => r.key !== key);
+    const countOverrides: Record<string, number> = {};
+    if (replacementKey) {
+      const replacementCount = await this.users.countByRoleKey(tenantId, replacementKey);
+      countOverrides[replacementKey] = replacementCount + holderCount;
+    }
+    if (!(await hasSurvivingAdmin(tenantId, rolesAfterDelete, this.users, countOverrides))) {
+      throw new RoleUseCaseError(ROLE_ERRORS.LAST_ADMIN);
+    }
+
+    if (holderCount > 0) {
+      await this.users.reassignRole(tenantId, key, replacementKey!);
     }
 
     await this.roles.delete(tenantId, key);

@@ -117,4 +117,47 @@ describe('Role lockout invariants', () => {
     await updateRole('t1', 'guest', { permissions: [] });
     expect(resolver.invalidateTenant).toHaveBeenCalledWith('t1');
   });
+
+  // R10: a delete + reassign can strip settings.manage from the tenant just
+  // as surely as an edit can — e.g. admin loses it (fine, a custom role still
+  // holds it), then that custom role is deleted and its holders reassigned to
+  // one that doesn't. Invariant 1 must therefore also guard delete.
+  describe('invariant 1 on delete', () => {
+    it('rejects deleting the last settings.manage-holding role when the replacement lacks it', async () => {
+      // admin no longer holds settings.manage — 'owner' is the sole holder
+      store.get('admin')!.setPermissions([]);
+      counts.admin = 0;
+      store.set('owner', role({ key: 'owner', permissions: [Permission.SETTINGS_MANAGE] }));
+      counts.owner = 1;
+
+      await expect(deleteRole('t1', 'owner', { replacementRoleKey: 'tester' }))
+        .rejects.toMatchObject({ code: ROLE_ERRORS.LAST_ADMIN });
+    });
+
+    it('allows deleting a settings.manage-holding role while another still holds it', async () => {
+      // admin (fixture default) still holds settings.manage with a holder
+      store.set('owner', role({ key: 'owner', permissions: [Permission.SETTINGS_MANAGE] }));
+      counts.owner = 1;
+
+      await expect(deleteRole('t1', 'owner', { replacementRoleKey: 'tester' }))
+        .resolves.toBeUndefined();
+    });
+
+    it('allows deleting a settings.manage-holding role that has zero holders', async () => {
+      // removing an unused role cannot lock anyone out; admin is untouched
+      store.set('owner', role({ key: 'owner', permissions: [Permission.SETTINGS_MANAGE] }));
+      counts.owner = 0;
+
+      await expect(deleteRole('t1', 'owner')).resolves.toBeUndefined();
+    });
+
+    it('allows deleting when the reassignment target already holds settings.manage', async () => {
+      store.set('owner', role({ key: 'owner', permissions: [Permission.SETTINGS_MANAGE] }));
+      counts.owner = 2;
+
+      await expect(deleteRole('t1', 'owner', { replacementRoleKey: 'admin' }))
+        .resolves.toBeUndefined();
+      expect(users.reassignRole).toHaveBeenCalledWith('t1', 'owner', 'admin');
+    });
+  });
 });
