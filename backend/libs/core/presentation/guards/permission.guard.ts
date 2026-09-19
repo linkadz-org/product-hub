@@ -1,6 +1,7 @@
 import { CanActivate, ExecutionContext, Injectable } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { Permission, Role } from '@core/interfaces';
+import { AUTHENTICATED_ONLY_KEY } from '@core/decorators/authenticated-only.decorator';
 import { IS_PUBLIC_KEY } from '@core/decorators/public.decorator';
 import { REQUIRES_KEY } from '@core/decorators/requires.decorator';
 import { ROLES_KEY } from '@core/decorators/roles.decorator';
@@ -10,13 +11,17 @@ import { PermissionResolver } from '@core/presentation/permission-resolver.servi
  * The global authorization guard. Decides, in order:
  *
  * 1. `@Public()` → allow immediately, before anything else — a later change
- *    flips the final fallback (4) to deny, and every public route depends on
+ *    flips the final fallback (5) to deny, and every public route depends on
  *    this step running first.
  * 2. `@Requires(...)` → every listed permission must be held (AND), checked
  *    against {@link PermissionResolver}.
- * 3. else `@Roles(...)` → legacy role-name check, identical to the old
+ * 3. else `@AuthenticatedOnly()` → allow if and only if there is an
+ *    authenticated user — checked before legacy `@Roles` because a bare
+ *    "logged in" declaration is meant to be simpler than a role check, not
+ *    to override it.
+ * 4. else `@Roles(...)` → legacy role-name check, identical to the old
  *    `RolesGuard`.
- * 4. else → allow (unchanged for now; a later change flips this to deny).
+ * 5. else → allow (unchanged for now; a later change flips this to deny).
  *
  * Metadata is always read from both the handler and the class, matching the
  * old `RolesGuard` — several controllers decorate at class level only.
@@ -63,6 +68,14 @@ export class PermissionGuard implements CanActivate {
         }
       }
       return true;
+    }
+
+    const authenticatedOnly = this.reflector.getAllAndOverride<boolean>(AUTHENTICATED_ONLY_KEY, [
+      context.getHandler(),
+      context.getClass(),
+    ]);
+    if (authenticatedOnly) {
+      return !!user;
     }
 
     const roles = this.reflector.getAllAndOverride<Role[]>(ROLES_KEY, [

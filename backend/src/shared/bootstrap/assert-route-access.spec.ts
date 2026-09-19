@@ -37,6 +37,14 @@ describe('isRouteDeclared', () => {
   it('treats isPublic:false as not declared', () => {
     expect(isRouteDeclared({ isPublic: false })).toBe(false);
   });
+
+  it('accepts a handler declaring @AuthenticatedOnly', () => {
+    expect(isRouteDeclared({ authenticatedOnly: true })).toBe(true);
+  });
+
+  it('treats authenticatedOnly:false as not declared', () => {
+    expect(isRouteDeclared({ authenticatedOnly: false })).toBe(false);
+  });
 });
 
 describe('collectUndeclaredRoutes', () => {

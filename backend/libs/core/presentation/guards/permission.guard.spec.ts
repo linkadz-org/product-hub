@@ -75,4 +75,37 @@ describe('PermissionGuard', () => {
     const g = new PermissionGuard(reflectorFor({ requires: [Permission.ISSUE_WRITE] }), resolver);
     await expect(g.canActivate(ctx(undefined))).resolves.toBe(false);
   });
+
+  it('allows an @AuthenticatedOnly route when a user is present', async () => {
+    const g = new PermissionGuard(reflectorFor({ authenticatedOnly: true }), resolver);
+    await expect(g.canActivate(ctx(user))).resolves.toBe(true);
+    expect(resolver.can).not.toHaveBeenCalled();
+  });
+
+  it('denies an @AuthenticatedOnly route when there is no user', async () => {
+    const g = new PermissionGuard(reflectorFor({ authenticatedOnly: true }), resolver);
+    await expect(g.canActivate(ctx(undefined))).resolves.toBe(false);
+  });
+
+  it('lets @Requires win when both it and @AuthenticatedOnly are present', async () => {
+    resolver.can.mockResolvedValue(false);
+    const g = new PermissionGuard(
+      reflectorFor({ authenticatedOnly: true, requires: [Permission.ISSUE_WRITE] }),
+      resolver,
+    );
+    await expect(g.canActivate(ctx(user))).resolves.toBe(false);
+    expect(resolver.can).toHaveBeenCalled();
+  });
+
+  it('lets @Public win over @AuthenticatedOnly', async () => {
+    const g = new PermissionGuard(
+      reflectorFor({ isPublic: true, authenticatedOnly: true }), resolver);
+    await expect(g.canActivate(ctx(undefined))).resolves.toBe(true);
+  });
+
+  it('reads @AuthenticatedOnly from the handler AND the class', async () => {
+    const g = new PermissionGuard(reflectorFor({ authenticatedOnly: true }), resolver);
+    await g.canActivate(ctx(user));
+    expect(seen.every((t) => t.length === 2)).toBe(true);
+  });
 });

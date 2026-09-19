@@ -1,6 +1,7 @@
 import { INestApplication, Logger, RequestMethod } from '@nestjs/common';
 import { METHOD_METADATA, MODULE_PATH, PATH_METADATA } from '@nestjs/common/constants';
 import { MetadataScanner, ModulesContainer, Reflector } from '@nestjs/core';
+import { AUTHENTICATED_ONLY_KEY } from '@core/decorators/authenticated-only.decorator';
 import { IS_PUBLIC_KEY } from '@core/decorators/public.decorator';
 import { REQUIRES_KEY } from '@core/decorators/requires.decorator';
 import { ROLES_KEY } from '@core/decorators/roles.decorator';
@@ -11,6 +12,7 @@ export interface RouteAccess {
   requires?: string[];
   roles?: string[];
   isPublic?: boolean;
+  authenticatedOnly?: boolean;
 }
 
 export interface RouteRef {
@@ -31,7 +33,8 @@ export interface RouteRef {
 export function isRouteDeclared(access: RouteAccess): boolean {
   return access.isPublic === true
     || (access.requires?.length ?? 0) > 0
-    || (access.roles?.length ?? 0) > 0;
+    || (access.roles?.length ?? 0) > 0
+    || access.authenticatedOnly === true;
 }
 
 /** Every route in `routes` that fails {@link isRouteDeclared}. Pure. */
@@ -120,6 +123,10 @@ export function enumerateRoutes(app: INestApplication): RouteRef[] {
               requires: reflector.getAllAndOverride<string[]>(REQUIRES_KEY, [handler, controllerClass]),
               roles: reflector.getAllAndOverride<string[]>(ROLES_KEY, [handler, controllerClass]),
               isPublic: reflector.getAllAndOverride<boolean>(IS_PUBLIC_KEY, [handler, controllerClass]),
+              authenticatedOnly: reflector.getAllAndOverride<boolean>(
+                AUTHENTICATED_ONLY_KEY,
+                [handler, controllerClass],
+              ),
             },
           }));
       } catch (err) {
