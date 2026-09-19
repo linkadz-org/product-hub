@@ -1,6 +1,8 @@
 import {
   collectUndeclaredRoutes,
+  firstPathSegment,
   isRouteDeclared,
+  joinPath,
   RouteRef,
 } from './assert-route-access';
 
@@ -53,5 +55,45 @@ describe('collectUndeclaredRoutes', () => {
     ]);
     expect(gaps.map((g) => g.path))
       .toEqual(['/v1/uploads', '/v1/reactions/toggle']);
+  });
+});
+
+describe('firstPathSegment', () => {
+  it('returns a bare string path as-is', () => {
+    expect(firstPathSegment('roadmaps')).toBe('roadmaps');
+  });
+
+  it('takes the first alias from an array path', () => {
+    expect(firstPathSegment(['roadmaps', 'backlog'])).toBe('roadmaps');
+  });
+
+  it('defaults a missing (undefined) path to "/"', () => {
+    expect(firstPathSegment(undefined)).toBe('/');
+  });
+
+  it('preserves a path that already carries a leading slash', () => {
+    expect(firstPathSegment('/roadmaps')).toBe('/roadmaps');
+  });
+
+  it('leaves an empty-string path as an empty string', () => {
+    expect(firstPathSegment('')).toBe('');
+  });
+});
+
+describe('joinPath', () => {
+  it('joins plain segments under /v1', () => {
+    expect(joinPath('roadmaps', 'items', 'list')).toBe('/v1/roadmaps/items/list');
+  });
+
+  it('collapses a double slash the segments would otherwise produce', () => {
+    expect(joinPath('roadmaps/', '/items')).toBe('/v1/roadmaps/items');
+  });
+
+  it('collapses a leading-slash segment without leaving a double slash', () => {
+    expect(joinPath('/health', '', '/')).toBe('/v1/health');
+  });
+
+  it('falls back to /v1 when every segment is empty', () => {
+    expect(joinPath('', '', '')).toBe('/v1');
   });
 });

@@ -38,20 +38,40 @@ export function isRouteDeclared(access: RouteAccess): boolean {
 export const collectUndeclaredRoutes = (routes: RouteRef[]): RouteRef[] =>
   routes.filter((r) => !isRouteDeclared(r.access));
 
-const firstPathSegment = (path: unknown): string =>
+/**
+ * Nest stores a `PATH_METADATA`/`MODULE_PATH` value as either a bare string
+ * or an array of aliases (`@Controller(['a', 'b'])` registers the same
+ * handler under both); the report only needs one representative segment per
+ * layer, so this takes the first. A missing value (no metadata set) reads
+ * as `'/'`, matching the default Nest itself assigns to an undecorated
+ * `@Controller()`/`@Get()`.
+ *
+ * Pure — plain data in, string out. See `assert-route-access.spec.ts`.
+ */
+export const firstPathSegment = (path: unknown): string =>
   (Array.isArray(path) ? path[0] : (path as string | undefined)) ?? '/';
 
-const joinPath = (...segments: string[]): string =>
+/**
+ * Joins module/controller/method path segments into one reported path,
+ * collapsing the doubled and leading/trailing slashes that a `'/'` default
+ * segment (or an already-slashed segment) would otherwise leave behind.
+ *
+ * Pure — plain strings in, string out. See `assert-route-access.spec.ts`.
+ */
+export const joinPath = (...segments: string[]): string =>
   `/v1/${segments.join('/')}`.replace(/\/{2,}/g, '/').replace(/\/$/, '') || '/v1';
 
 /**
  * Thin adapter over Nest's router: projects every registered controller
  * method into a {@link RouteRef}, reading `@Requires`/`@Roles`/`@Public`
  * with a `Reflector` against `[handler, controllerClass]` — the same two
- * targets `PermissionGuard` reads. Deliberately branchless beyond the
- * structural filter that separates route handlers (decorated with
- * `@Get`/`@Post`/...) from a controller's other methods; the declared/
- * undeclared decision itself lives entirely in `isRouteDeclared`.
+ * targets `PermissionGuard` reads. The declared/undeclared decision itself
+ * lives entirely in `isRouteDeclared`; this function only ever branches on
+ * *structure*, never on that decision: one `.filter()` separates route
+ * handlers (decorated with `@Get`/`@Post`/...) from a controller's other
+ * methods, and `firstPathSegment`/`joinPath` (their own pure, tested units)
+ * each carry a little branching of their own to shape the reported path
+ * string — never the verdict.
  *
  * Path segments are assembled from three metadata layers — module (set by
  * `RouterModule.register(...)`, e.g. `PresentationModule` mounting
@@ -59,6 +79,13 @@ const joinPath = (...segments: string[]): string =>
  * and method (`@Get(...)` etc.) — the same three Nest itself concatenates
  * when it registers the live route. Reported for readability only: this
  * check's verdict (declared vs. undeclared) never depends on the path string.
+ *
+ * One controller's metadata is read per iteration inside its own
+ * `try/catch`: a controller this can't read (a `Scope.REQUEST` controller
+ * whose `wrapper.instance` isn't populated before a request, say) is
+ * skipped and logged, not allowed to blank out the other 190-odd routes'
+ * worth of report. See `reportRouteAccessGaps` for the outer, whole-scan
+ * fallback this backs up.
  */
 export function enumerateRoutes(app: INestApplication): RouteRef[] {
   const modulesContainer = app.get(ModulesContainer);
@@ -70,30 +97,38 @@ export function enumerateRoutes(app: INestApplication): RouteRef[] {
     const modulePath = firstPathSegment(Reflect.getMetadata(modulePathKey, module.metatype));
 
     return [...module.controllers.values()].flatMap((wrapper) => {
-      const controllerClass = wrapper.metatype as new (...args: unknown[]) => unknown;
-      const instance = wrapper.instance as Record<string, (...args: unknown[]) => unknown>;
-      const prototype = Object.getPrototypeOf(instance) as object;
-      const controllerPath = firstPathSegment(Reflect.getMetadata(PATH_METADATA, controllerClass));
+      try {
+        const controllerClass = wrapper.metatype as new (...args: unknown[]) => unknown;
+        const instance = wrapper.instance as Record<string, (...args: unknown[]) => unknown>;
+        const prototype = Object.getPrototypeOf(instance) as object;
+        const controllerPath = firstPathSegment(Reflect.getMetadata(PATH_METADATA, controllerClass));
 
-      return metadataScanner
-        .getAllMethodNames(prototype)
-        .map((methodName) => prototype[methodName as keyof typeof prototype] as unknown as (
-          ...args: unknown[]
-        ) => unknown)
-        .filter((handler) => Reflect.getMetadata(METHOD_METADATA, handler) !== undefined)
-        .map((handler): RouteRef => ({
-          method: RequestMethod[Reflect.getMetadata(METHOD_METADATA, handler) as RequestMethod],
-          path: joinPath(
-            modulePath,
-            controllerPath,
-            firstPathSegment(Reflect.getMetadata(PATH_METADATA, handler)),
-          ),
-          access: {
-            requires: reflector.getAllAndOverride<string[]>(REQUIRES_KEY, [handler, controllerClass]),
-            roles: reflector.getAllAndOverride<string[]>(ROLES_KEY, [handler, controllerClass]),
-            isPublic: reflector.getAllAndOverride<boolean>(IS_PUBLIC_KEY, [handler, controllerClass]),
-          },
-        }));
+        return metadataScanner
+          .getAllMethodNames(prototype)
+          .map((methodName) => prototype[methodName as keyof typeof prototype] as unknown as (
+            ...args: unknown[]
+          ) => unknown)
+          .filter((handler) => Reflect.getMetadata(METHOD_METADATA, handler) !== undefined)
+          .map((handler): RouteRef => ({
+            method: RequestMethod[Reflect.getMetadata(METHOD_METADATA, handler) as RequestMethod],
+            path: joinPath(
+              modulePath,
+              controllerPath,
+              firstPathSegment(Reflect.getMetadata(PATH_METADATA, handler)),
+            ),
+            access: {
+              requires: reflector.getAllAndOverride<string[]>(REQUIRES_KEY, [handler, controllerClass]),
+              roles: reflector.getAllAndOverride<string[]>(ROLES_KEY, [handler, controllerClass]),
+              isPublic: reflector.getAllAndOverride<boolean>(IS_PUBLIC_KEY, [handler, controllerClass]),
+            },
+          }));
+      } catch (err) {
+        logger.error(
+          `route-access check could not read controller "${wrapper.name}" — skipping it, not the whole scan.`,
+          err instanceof Error ? err.stack : String(err),
+        );
+        return [];
+      }
     });
   });
 }
@@ -106,8 +141,13 @@ export function enumerateRoutes(app: INestApplication): RouteRef[] {
  *
  * Never fatal — same shape as `reportIndexBuildFailures` /
  * `reportTenantsWithoutRoles`: `main.ts` calls `bootstrap()` with no
- * `.catch()`, so an error here (a router-internals shape Nest changed
- * underneath us, say) must not stop `app.listen()` from being reached.
+ * `.catch()`, so an error here must not stop `app.listen()` from being
+ * reached. A single unreadable controller is already handled inside
+ * `enumerateRoutes` without losing the rest of the report; this outer
+ * `try/catch` is the last-resort fallback for a failure in the walk itself
+ * (e.g. `app.get(ModulesContainer)` throwing) — deliberately logged with
+ * different wording, since "the whole scan didn't run" is a materially
+ * different, worse case than "one controller was skipped."
  */
 export function reportRouteAccessGaps(app: INestApplication): void {
   try {
@@ -120,7 +160,7 @@ export function reportRouteAccessGaps(app: INestApplication): void {
     logger.warn(`${gaps.length} of ${routes.length} route(s) declare no access control`);
   } catch (err) {
     logger.error(
-      'route-access check failed to run — skipping, not blocking boot.',
+      'route-access check failed to run at all — skipping the whole report, not blocking boot.',
       err instanceof Error ? err.stack : String(err),
     );
   }
