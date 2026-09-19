@@ -13,6 +13,7 @@ import { RolesGuard } from '@core/presentation/guards/roles.guard';
 import { MongooseInfrastructureModule } from '@infrastructure/database/mongoose/mongoose.module';
 import { PresentationModule } from '@presentation/presentation.module';
 import { SharedModule } from '@module-shared/shared.module';
+import { PermissionModule } from '@application/permissions/permission.module';
 
 @Module({
   imports: [
@@ -27,6 +28,10 @@ import { SharedModule } from '@module-shared/shared.module';
     }),
     SharedModule,
     MongooseInfrastructureModule,
+    // Global, so a future `APP_GUARD` (PermissionGuard, Task 8) can inject
+    // PermissionResolver from the root injector — must be imported above the
+    // guard providers below.
+    PermissionModule,
     PresentationModule,
   ],
   providers: [
