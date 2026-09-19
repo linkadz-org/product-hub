@@ -11,9 +11,17 @@ interface CacheEntry {
   perms: Set<Permission>;
 }
 
-// Frozen so a caller mutating the returned Set can't corrupt every other
-// cached fail-closed entry — every fail-closed path returns this same instance.
-const EMPTY: Set<Permission> = Object.freeze(new Set<Permission>());
+/**
+ * A fresh, empty permission set for a fail-closed resolution. `Object.freeze`
+ * on a `Set` only freezes its *properties* — the internal slots `.add()`/
+ * `.delete()` mutate are untouched, so a frozen shared instance would still
+ * let a caller mutate it (and corrupt every other cached fail-closed entry).
+ * Returning a new `Set` per call is what actually makes each resolution
+ * independent.
+ */
+function emptyPermissionSet(): Set<Permission> {
+  return new Set<Permission>();
+}
 
 /**
  * Resolves what a user may do, right now, from the database — never from the
@@ -53,7 +61,7 @@ export class PermissionResolver {
       this.logger.warn(
         `Missing tenantId or userId (tenant=${tenantId || '<empty>'}, user=${userId || '<empty>'}) — denying all`,
       );
-      return EMPTY;
+      return emptyPermissionSet();
     }
 
     const cacheKey = `${tenantId}:${userId}`;
@@ -102,12 +110,12 @@ export class PermissionResolver {
         `Failed to look up role key (tenant=${tenantId}, user=${userId}) — denying all`,
         err instanceof Error ? err.stack : String(err),
       );
-      return EMPTY;
+      return emptyPermissionSet();
     }
 
     if (!roleKey) {
       this.logger.warn(`No role key for user (tenant=${tenantId}, user=${userId}) — denying all`);
-      return EMPTY;
+      return emptyPermissionSet();
     }
 
     let role;
@@ -118,14 +126,14 @@ export class PermissionResolver {
         `Failed to load role "${roleKey}" (tenant=${tenantId}, user=${userId}) — denying all`,
         err instanceof Error ? err.stack : String(err),
       );
-      return EMPTY;
+      return emptyPermissionSet();
     }
 
     if (!role) {
       this.logger.warn(
         `Unknown role key "${roleKey}" (tenant=${tenantId}, user=${userId}) — denying all`,
       );
-      return EMPTY;
+      return emptyPermissionSet();
     }
 
     return new Set(role.permissions as Permission[]);

@@ -102,10 +102,21 @@ describe('PermissionResolver', () => {
     expect(users.findRoleKey).not.toHaveBeenCalled();
   });
 
-  it('returns the same frozen empty instance on every fail-closed path', async () => {
+  it('returns a fresh empty set on every fail-closed path, not a shared instance', async () => {
     const a = await resolver.permissionsFor('', 'u1');
     const b = await resolver.permissionsFor('t1', '');
-    expect(a).toBe(b);
-    expect(Object.isFrozen(a)).toBe(true);
+    expect(a).not.toBe(b);
+    expect(a.size).toBe(0);
+    expect(b.size).toBe(0);
+  });
+
+  it('mutating a returned fail-closed set does not affect a subsequent resolution', async () => {
+    const a = await resolver.permissionsFor('', 'u1');
+    a.add(Permission.ISSUE_WRITE);
+    expect(a.has(Permission.ISSUE_WRITE)).toBe(true);
+
+    const b = await resolver.permissionsFor('t1', '');
+    expect(b.has(Permission.ISSUE_WRITE)).toBe(false);
+    expect(b.size).toBe(0);
   });
 });

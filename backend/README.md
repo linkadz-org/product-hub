@@ -47,3 +47,37 @@ curl -X POST http://localhost:3000/v1/auth/login \
   -d '{"email":"aaron@acme.co","password":"secret123"}'
 # → { token }, then send: Authorization: Bearer <token>
 ```
+
+## Upgrading to per-tenant roles
+
+Tenants created before the custom-roles feature landed have no `roles`
+collection document. Deploying the permission-checking code without seeding
+those tenants first locks every one of their users out of every
+permission-gated route (roughly 145 of 199).
+
+1. **Run the backfill against production before deploying this code:**
+   ```bash
+   npm run migrate:default-roles:apply
+   ```
+   The script only writes a `roles` collection the old code never reads, so
+   it is forward-compatible — running it ahead of the release removes the
+   lockout window entirely. `npm run migrate:default-roles` (no `--apply`) is
+   the dry run; it prints the same deploy order below.
+2. **After deploying, check the boot log:** `[RoleSeed]` must report zero
+   tenants without roles, and `[RouteAccess]` must report `0 of N`.
+3. **A tenant backfilled after the deploy** stays denied for up to
+   `PERMISSION_CACHE_TTL_MS` (30s) more per running instance, because
+   permission-cache invalidation (`PermissionResolver`) is process-local.
+
+See `backend/scripts/backfill-default-roles.ts` for the script itself.
+
+**Custom roles must not be assigned to real users yet.** 22 sites still branch
+on the JWT role string instead of the resolved permission set — the three
+activity comment use-cases, api-key use-cases, saved-view use-cases, mcp
+use-cases, plus the `isAdmin`/`canDeleteBug` plumbing in
+`issues.controller.ts` and `activity-log.controller.ts` — and the frontend
+derives `isAdmin`/`canWrite`/`canManageDelivery` the same way. A user on a
+custom role holding all 40 permissions still cannot moderate comments, see
+workspace API keys, edit a shared saved view, or delete a bug over MCP. The
+five seeded roles (`admin` · `product` · `tester` · `developer` · `guest`)
+are unaffected.

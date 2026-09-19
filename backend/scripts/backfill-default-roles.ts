@@ -28,6 +28,24 @@
  * duplicate string would be stored verbatim.
  *
  * A prod run needs an explicit MONGODB_URI (it won't silently hit localhost).
+ *
+ * ── DEPLOY ORDER (read this before shipping the custom-roles-permissions code) ──
+ *
+ * Run `npm run migrate:default-roles:apply` against production **before**
+ * deploying this code. This backfill only writes a `roles` collection the old
+ * code never reads, so it is forward-compatible — running it ahead of the
+ * release removes the lockout window entirely.
+ *
+ * Deploying first means every user in an unseeded tenant is denied every
+ * permission-gated route (roughly 145 of 199) until the migration runs.
+ *
+ * After deploying, check the boot log: `[RoleSeed]` must report zero tenants
+ * without roles, and `[RouteAccess]` must report `0 of N`.
+ *
+ * A tenant backfilled *after* the deploy stays denied for up to
+ * `PERMISSION_CACHE_TTL_MS` (30s) more per running instance, because
+ * permission-cache invalidation (`PermissionResolver`) is process-local.
+ * ──────────────────────────────────────────────────────────────────────────
  */
 import { MongoClient } from 'mongodb';
 import { v4 as uuid } from 'uuid';
@@ -158,6 +176,20 @@ async function main(): Promise<void> {
     console.log(`${result.wouldCreate} tenant(s) have no roles document at all.`);
     console.log('\nDry run — nothing written. To seed for real:');
     console.log('  npm run migrate:default-roles:apply');
+    console.log('\n──── DEPLOY ORDER ────');
+    console.log('1. Run `npm run migrate:default-roles:apply` against production');
+    console.log('   BEFORE deploying this code. This backfill only writes a `roles`');
+    console.log('   collection the old code never reads, so it is forward-compatible —');
+    console.log('   running it ahead of the release removes the lockout window entirely.');
+    console.log('2. Deploying first means every user in an unseeded tenant is denied');
+    console.log('   every permission-gated route (roughly 145 of 199) until the');
+    console.log('   migration runs.');
+    console.log('3. After deploying, check the boot log: `[RoleSeed]` must report zero');
+    console.log('   tenants without roles, and `[RouteAccess]` must report `0 of N`.');
+    console.log('4. A tenant backfilled AFTER the deploy stays denied for up to');
+    console.log('   PERMISSION_CACHE_TTL_MS (30s) more per running instance, because');
+    console.log('   permission-cache invalidation is process-local.');
+    console.log('──────────────────────');
   }
 }
 
