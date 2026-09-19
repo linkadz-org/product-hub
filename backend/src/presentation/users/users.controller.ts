@@ -15,6 +15,7 @@ import { AuthUser, Roles } from '@core/decorators';
 import { JwtPayload, Role } from '@core/interfaces';
 import { EntityNotFoundException } from '@core/exceptions';
 import { IServiceListResponse, ServiceResponse } from '@core/helpers';
+import { ROLE_NOT_FOUND, roleErrorBody } from '@application/roles/domain/role-error-codes';
 import {
   CreateUserUseCase,
   GetUsersUseCase,
@@ -134,7 +135,15 @@ export class UsersController {
     @Body() dto: CreateUserDto,
   ): Promise<UserResponseDto> {
     const result = await this.createUser.execute({ tenantId: auth.tenantId, dto });
-    if (result.isFailure) throw new EntityNotFoundException(result.error as string);
+    if (result.isFailure) {
+      const msg = result.error as string;
+      // A rejected role key is a 400 on the offending field — the user itself
+      // isn't missing, its referenced role is. `roleErrorBody` adds a
+      // machine-readable `code` so the settings form can translate it instead
+      // of showing the English message, the same path `teamErrorBody` uses.
+      if (msg === ROLE_NOT_FOUND) throw new BadRequestException(roleErrorBody(msg));
+      throw new EntityNotFoundException(msg);
+    }
     return UserMapper.toResponseDto(result.getValue());
   }
 
@@ -163,7 +172,13 @@ export class UsersController {
       tenantId: auth.tenantId,
       dto,
     });
-    if (result.isFailure) throw new EntityNotFoundException(result.error as string);
+    if (result.isFailure) {
+      const msg = result.error as string;
+      // Only a missing user is a 404. A rejected role key is a 400 — see the
+      // matching comment in `create` above.
+      if (msg === ROLE_NOT_FOUND) throw new BadRequestException(roleErrorBody(msg));
+      throw new EntityNotFoundException(msg);
+    }
     return UserMapper.toResponseDto(result.getValue());
   }
 

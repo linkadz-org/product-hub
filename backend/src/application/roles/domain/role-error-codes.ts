@@ -9,20 +9,23 @@
  */
 export const ROLE_NOT_FOUND = 'Role not found';
 
-export const ROLE_ERRORS = {
+export const RoleErrorCode = {
   NOT_FOUND: 'ROLE_NOT_FOUND',
 } as const;
 
-export type RoleErrorCodeValue = (typeof ROLE_ERRORS)[keyof typeof ROLE_ERRORS];
+export type RoleErrorCodeValue = (typeof RoleErrorCode)[keyof typeof RoleErrorCode];
 
 /** Keyed by the message each rule fails with, so the two can never disagree. */
 const CODE_BY_MESSAGE: Record<string, RoleErrorCodeValue> = {
-  [ROLE_NOT_FOUND]: ROLE_ERRORS.NOT_FOUND,
+  [ROLE_NOT_FOUND]: RoleErrorCode.NOT_FOUND,
 };
 
 /**
  * The error body for a rejected role-related write: always the message, plus
- * a `code` when the rejection is one a client can translate.
+ * a `code` when the rejection is one a client can translate. Fed straight to
+ * `BadRequestException`, whose object form is passed through by
+ * `AllExceptionsFilter` (which copies `code` onto the envelope) — the same
+ * path `teamErrorBody` uses.
  */
 export function roleErrorBody(message: string): { message: string; code?: string } {
   const code = CODE_BY_MESSAGE[message];
