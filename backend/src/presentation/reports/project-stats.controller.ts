@@ -1,7 +1,7 @@
 import { Controller, Get, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
-import { AuthUser } from '@core/decorators';
-import { JwtPayload } from '@core/interfaces';
+import { AuthUser, Requires } from '@core/decorators';
+import { JwtPayload, Permission } from '@core/interfaces';
 import { GetProjectStatsUseCase } from '@application/reports/use-cases';
 import { ProjectStatsResponseDto } from '@application/reports/dtos/project-stats.response.dto';
 
@@ -12,6 +12,7 @@ export class ProjectStatsController {
   constructor(private readonly getStats: GetProjectStatsUseCase) {}
 
   @Get()
+  @Requires(Permission.PROJECT_READ)
   @ApiOperation({ summary: 'Batch report rollups for the given project ids' })
   async stats(
     @AuthUser() auth: JwtPayload,

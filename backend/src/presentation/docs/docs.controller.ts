@@ -1,8 +1,8 @@
 import { Body, Controller, Delete, Get, Param, Patch, Post, Put, Query, Res } from '@nestjs/common';
 import type { Response } from 'express';
 import { ApiBearerAuth, ApiOperation, ApiProduces, ApiTags } from '@nestjs/swagger';
-import { AuthUser, Roles } from '@core/decorators';
-import { JwtPayload, Role } from '@core/interfaces';
+import { AuthUser, Requires } from '@core/decorators';
+import { JwtPayload, Permission } from '@core/interfaces';
 import { EntityNotFoundException } from '@core/exceptions';
 import {
   CreateDocUseCase,
@@ -79,6 +79,7 @@ export class DocsController {
   ) {}
 
   @Get()
+  @Requires(Permission.DOC_READ)
   @ApiOperation({ summary: 'List docs' })
   async list(@AuthUser() auth: JwtPayload): Promise<DocResponseDto[]> {
     const result = await this.getDocs.execute({ tenantId: auth.tenantId });
@@ -90,6 +91,7 @@ export class DocsController {
    * before `:id` so "links" isn't swallowed as a doc id.
    */
   @Get('links')
+  @Requires(Permission.DOC_READ)
   @ApiOperation({ summary: 'Doc pages linked to an issue or roadmap item' })
   async linked(
     @AuthUser() auth: JwtPayload,
@@ -103,7 +105,7 @@ export class DocsController {
   }
 
   @Post()
-  @Roles(Role.ADMIN, Role.TESTER, Role.PRODUCT)
+  @Requires(Permission.DOC_WRITE)
   @ApiOperation({ summary: 'Create a doc (starts with one page)' })
   async create(
     @AuthUser() auth: JwtPayload,
@@ -124,7 +126,7 @@ export class DocsController {
    * is a new doc, and anyone who may write one may copy one.
    */
   @Post(':id/duplicate')
-  @Roles(Role.ADMIN, Role.TESTER, Role.PRODUCT)
+  @Requires(Permission.DOC_WRITE)
   @ApiOperation({ summary: 'Duplicate a doc with every page in it' })
   async duplicate(
     @AuthUser() auth: JwtPayload,
@@ -143,6 +145,7 @@ export class DocsController {
   }
 
   @Get(':id')
+  @Requires(Permission.DOC_READ)
   @ApiOperation({ summary: 'Get a doc with its page tree (no page bodies)' })
   async findOne(@AuthUser() auth: JwtPayload, @Param('id') id: string): Promise<DocResponseDto> {
     const result = await this.getDoc.execute({ id, tenantId: auth.tenantId });
@@ -152,7 +155,7 @@ export class DocsController {
   }
 
   @Patch(':id')
-  @Roles(Role.ADMIN, Role.TESTER, Role.PRODUCT)
+  @Requires(Permission.DOC_WRITE)
   @ApiOperation({ summary: 'Update doc meta (title, symbol, cover)' })
   async update(
     @AuthUser() auth: JwtPayload,
@@ -165,7 +168,7 @@ export class DocsController {
   }
 
   @Post(':id/share')
-  @Roles(Role.ADMIN, Role.PRODUCT)
+  @Requires(Permission.DOC_MANAGE)
   @ApiOperation({ summary: 'Toggle a doc public read-only link (admin/product)' })
   async share(
     @AuthUser() auth: JwtPayload,
@@ -182,7 +185,7 @@ export class DocsController {
   }
 
   @Delete(':id')
-  @Roles(Role.ADMIN, Role.PRODUCT)
+  @Requires(Permission.DOC_MANAGE)
   @ApiOperation({ summary: 'Delete a doc and all its pages (admin/product)' })
   async remove(@AuthUser() auth: JwtPayload, @Param('id') id: string): Promise<{ ok: true }> {
     const result = await this.deleteDoc.execute({
@@ -196,7 +199,7 @@ export class DocsController {
   }
 
   @Post(':id/pages')
-  @Roles(Role.ADMIN, Role.TESTER, Role.PRODUCT)
+  @Requires(Permission.DOC_WRITE)
   @ApiOperation({ summary: 'Add a page to a doc' })
   async addPage(
     @AuthUser() auth: JwtPayload,
@@ -214,7 +217,7 @@ export class DocsController {
   }
 
   @Put(':id/pages')
-  @Roles(Role.ADMIN, Role.TESTER, Role.PRODUCT)
+  @Requires(Permission.DOC_WRITE)
   @ApiOperation({ summary: 'Reorder / re-nest pages after a drag' })
   async movePages(
     @AuthUser() auth: JwtPayload,
@@ -232,6 +235,7 @@ export class DocsController {
   }
 
   @Get(':id/pages/:pageId')
+  @Requires(Permission.DOC_READ)
   @ApiOperation({ summary: 'Get one page with its body' })
   async page(
     @AuthUser() auth: JwtPayload,
@@ -253,6 +257,7 @@ export class DocsController {
    * page can export it — this adds no access, only a file format.
    */
   @Get(':id/pages/:pageId/pdf')
+  @Requires(Permission.DOC_READ)
   @ApiOperation({ summary: 'Export one page as a PDF' })
   @ApiProduces('application/pdf')
   async pagePdf(
@@ -283,7 +288,7 @@ export class DocsController {
   }
 
   @Patch(':id/pages/:pageId')
-  @Roles(Role.ADMIN, Role.TESTER, Role.PRODUCT)
+  @Requires(Permission.DOC_WRITE)
   @ApiOperation({ summary: 'Edit a page (title, symbol, cover, body, links)' })
   async editPage(
     @AuthUser() auth: JwtPayload,
@@ -303,7 +308,7 @@ export class DocsController {
   }
 
   @Delete(':id/pages/:pageId')
-  @Roles(Role.ADMIN, Role.TESTER, Role.PRODUCT)
+  @Requires(Permission.DOC_WRITE)
   @ApiOperation({ summary: 'Delete a page and every page nested under it' })
   async removePage(
     @AuthUser() auth: JwtPayload,
@@ -326,6 +331,7 @@ export class DocsController {
   // whole, and restorable without losing what's on the page now.
 
   @Get(':id/pages/:pageId/versions')
+  @Requires(Permission.DOC_READ)
   @ApiOperation({ summary: "List a page's saved versions, newest first" })
   async versions(
     @AuthUser() auth: JwtPayload,
@@ -342,6 +348,7 @@ export class DocsController {
   }
 
   @Get(':id/pages/:pageId/versions/:versionId')
+  @Requires(Permission.DOC_READ)
   @ApiOperation({ summary: 'Read one version, body included' })
   async version(
     @AuthUser() auth: JwtPayload,
@@ -360,7 +367,7 @@ export class DocsController {
   }
 
   @Post(':id/pages/:pageId/versions')
-  @Roles(Role.ADMIN, Role.TESTER, Role.PRODUCT)
+  @Requires(Permission.DOC_WRITE)
   @ApiOperation({ summary: 'Save the page as it stands right now' })
   async saveVersion(
     @AuthUser() auth: JwtPayload,
@@ -380,7 +387,7 @@ export class DocsController {
   }
 
   @Post(':id/pages/:pageId/versions/:versionId/restore')
-  @Roles(Role.ADMIN, Role.TESTER, Role.PRODUCT)
+  @Requires(Permission.DOC_WRITE)
   @ApiOperation({ summary: 'Put an old version back (the current one is saved first)' })
   async restoreVersion(
     @AuthUser() auth: JwtPayload,

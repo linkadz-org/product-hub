@@ -10,8 +10,8 @@ import {
   Query,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
-import { AuthUser, Roles } from '@core/decorators';
-import { JwtPayload, Role } from '@core/interfaces';
+import { AuthUser, Requires } from '@core/decorators';
+import { JwtPayload, Permission } from '@core/interfaces';
 import { EntityNotFoundException } from '@core/exceptions';
 import { AuditActor } from '@application/audit-log/domain/enums/audit.enums';
 import {
@@ -53,6 +53,7 @@ export class ReportsController {
   ) {}
 
   @Get()
+  @Requires(Permission.REPORT_READ)
   @ApiOperation({ summary: 'List a project’s feature reports (ordered)' })
   async list(
     @AuthUser() auth: JwtPayload,
@@ -68,7 +69,7 @@ export class ReportsController {
   }
 
   @Post()
-  @Roles(Role.ADMIN, Role.TESTER, Role.PRODUCT, Role.DEVELOPER)
+  @Requires(Permission.REPORT_WRITE)
   @ApiOperation({ summary: 'Add a feature report' })
   async create(
     @AuthUser() auth: JwtPayload,
@@ -85,7 +86,7 @@ export class ReportsController {
   }
 
   @Post('reorder')
-  @Roles(Role.ADMIN, Role.TESTER, Role.PRODUCT, Role.DEVELOPER)
+  @Requires(Permission.REPORT_WRITE)
   @ApiOperation({ summary: 'Reorder feature reports' })
   async reorder(
     @AuthUser() auth: JwtPayload,
@@ -101,6 +102,7 @@ export class ReportsController {
   }
 
   @Get(':id')
+  @Requires(Permission.REPORT_READ)
   @ApiOperation({ summary: 'Get a feature report (full document)' })
   async findOne(
     @AuthUser() auth: JwtPayload,
@@ -113,7 +115,7 @@ export class ReportsController {
   }
 
   @Patch(':id')
-  @Roles(Role.ADMIN, Role.TESTER, Role.PRODUCT, Role.DEVELOPER)
+  @Requires(Permission.REPORT_WRITE)
   @ApiOperation({ summary: 'Update report meta (title/label/status/group…)' })
   async update(
     @AuthUser() auth: JwtPayload,
@@ -132,7 +134,7 @@ export class ReportsController {
   }
 
   @Put(':id/sections')
-  @Roles(Role.ADMIN, Role.TESTER, Role.PRODUCT, Role.DEVELOPER)
+  @Requires(Permission.REPORT_WRITE)
   @ApiOperation({ summary: 'Replace the report document body (auto-save)' })
   async putSections(
     @AuthUser() auth: JwtPayload,
@@ -151,7 +153,7 @@ export class ReportsController {
   }
 
   @Post(':id/testcases/import')
-  @Roles(Role.ADMIN, Role.TESTER, Role.PRODUCT, Role.DEVELOPER)
+  @Requires(Permission.REPORT_WRITE)
   @ApiOperation({ summary: 'Import test cases (normalized xlsx/JSON rows)' })
   async import(
     @AuthUser() auth: JwtPayload,
@@ -170,7 +172,7 @@ export class ReportsController {
   }
 
   @Patch(':id/testcases/:shortId/result')
-  @Roles(Role.ADMIN, Role.TESTER, Role.PRODUCT, Role.DEVELOPER)
+  @Requires(Permission.REPORT_WRITE)
   @ApiOperation({ summary: 'Set a test case result (audited)' })
   async setCaseResult(
     @AuthUser() auth: JwtPayload,
@@ -190,7 +192,7 @@ export class ReportsController {
   }
 
   @Delete(':id')
-  @Roles(Role.ADMIN, Role.TESTER, Role.PRODUCT, Role.DEVELOPER)
+  @Requires(Permission.REPORT_DELETE)
   @ApiOperation({ summary: 'Delete a feature report (admin)' })
   async remove(
     @AuthUser() auth: JwtPayload,
