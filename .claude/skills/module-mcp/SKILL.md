@@ -1,6 +1,6 @@
 ---
 name: module-mcp
-description: Use when working on the MCP server — the Model Context Protocol surface at /v1/mcp that lets an AI assistant read workspace context and create/update/delete issues, subtasks, comments, backlog items and docs, and read cycle/velocity/bug analytics, authenticated by an API key whose scope (read-only | read-write | read-write-delete) gates every write. Related to module-api-keys, module-issues, module-activity, module-roadmaps, module-docs, module-cycles.
+description: Use when working on the MCP server — the Model Context Protocol surface at /v1/mcp that lets an AI assistant read workspace context, upload files, and create/update/delete issues, subtasks, comments, backlog items and docs, and read cycle/velocity/bug analytics, authenticated by an API key whose scope (read-only | read-write | read-write-delete) gates every write. Related to module-api-keys, module-issues, module-activity, module-roadmaps, module-docs, module-cycles, module-storage.
 ---
 
 # Module: MCP Server
@@ -15,8 +15,11 @@ subtasks), comments, roadmap backlog items and docs directly — without a brows
 calls funnel through the *same* application use-cases the web app uses (`CreateIssueUseCase`,
 `UpdateIssueUseCase`, `DeleteIssueUseCase`, `SetIssueStatusUseCase`, the issue-comment
 use-cases, `AddRoadmapItemUseCase`, `CreateDocUseCase`/`UpdateDocPageUseCase`, etc.), so a tool
-call and a click produce identical records. Every write is logged to an append-only MCP event
-history the workspace can review in Settings.
+call and a click produce identical records. It can also **put files in the tenant's storage**
+(`upload_file` / `create_upload_url`) and attach them to an issue or a comment. Every write is
+logged to an append-only MCP event history the workspace can review in Settings, and is stamped
+`actorType: AuditActor.API` so the app's own change timeline can tell a bot from a person (see
+[[module-activity-log]]).
 
 **Every write is gated by the calling key's scope** (`read-only` | `read-write` |
 `read-write-delete`, see [[module-api-keys]]): a read-only key may only read, and only a
@@ -27,17 +30,27 @@ ADMIN/PRODUCT, a personal task stays private to its owner).
 ## Where it lives
 - Backend presentation: `McpHttpController` (`POST/GET/DELETE /v1/mcp`, real Streamable-HTTP
   MCP JSON-RPC endpoint), `McpController` (plain REST mirror of the same use-cases:
-  `/mcp/context`, `/mcp/issues`, `/mcp/backlog-items`, `/mcp/docs`), `McpEventsController`
-  (`GET /mcp/events`, JWT-guarded, powers the Settings history view), `McpServerFactory`
-  (builds one `McpServer` per session and registers its tools), `McpSessionRegistry`
-  (in-memory Streamable-HTTP session map, 30 min idle timeout, 200-session cap, LRU eviction).
+  `/mcp/context`, `/mcp/issues`, `/mcp/backlog-items`, `/mcp/docs`, `/mcp/uploads`),
+  `McpUploadsController` (`POST /mcp/uploads/ticket/:ticket` — the **only** `@Public()`, key-less
+  MCP route; listed FIRST in `mcp.module.ts` so its literal path wins over broader `uploads`
+  routes), `McpEventsController` (`GET /mcp/events`, JWT-guarded, powers the Settings history
+  view), `McpServerFactory` (builds one `McpServer` per session and registers its tools),
+  `McpSessionRegistry` (in-memory Streamable-HTTP session map, 30 min idle timeout, 200-session
+  cap, LRU eviction), `mcp-request-url.ts` (`requestBaseUrl` — rebuilds the absolute URL the
+  request arrived on, honouring `x-forwarded-proto`/`x-forwarded-host`, so upload tickets need no
+  new env var).
 - Application: `backend/src/application/mcp/use-cases/mcp.use-cases.ts` —
   `GetMcpContextUseCase`, `McpSearchIssuesUseCase`, `McpGetIssueUseCase`, `McpCreateIssueUseCase`,
   `McpUpdateIssueUseCase`, `McpSetStatusUseCase`, `McpDeleteIssueUseCase`,
   `McpListCommentsUseCase`, `McpAddCommentUseCase`, `McpUpdateCommentUseCase`,
   `McpDeleteCommentUseCase`, `McpCreateBacklogItemUseCase`, `McpListBacklogItemsUseCase`,
   `McpCreateDocUseCase`, `McpUpdateDocUseCase`, `McpLinkIssuesUseCase`, `McpListLinksUseCase`,
-  `McpUnlinkIssuesUseCase`, `GetMcpEventsUseCase`. The four analytics use-cases —
+  `McpUnlinkIssuesUseCase`, `GetMcpEventsUseCase`, plus `mcpActorName` (exported helper: the key
+  OWNER's name, `keyName` only as fallback). The three upload use-cases live in their own files —
+  `McpUploadFileUseCase` (`use-cases/mcp-upload.use-case.ts`, base64 → `UploadMediaUseCase`,
+  `MCP_UPLOAD_MAX_BYTES = 7MB`) and `McpCreateUploadUrlUseCase` / `McpRedeemUploadTicketUseCase`
+  (`use-cases/mcp-upload-ticket.use-case.ts`, `MCP_UPLOAD_TICKET_TTL_SECONDS = 30 min`,
+  `MCP_UPLOAD_TICKET_MAX_BYTES = 250MB`, `MCP_UPLOAD_TICKET_SECRET`). The four analytics use-cases —
   `McpListCyclesUseCase`, `McpGetCycleBurndownUseCase`, `McpGetTeamVelocityUseCase`,
   `McpGetBugStatsUseCase` — live in their own file, `use-cases/mcp-analytics.use-cases.ts`, with
   the pure calculation for the last one (dimension folding, trend range/merge, the 10-bucket and
@@ -64,9 +77,13 @@ any of the write tools: `create_issue` | `update_issue` | `set_issue_status` | `
 a plain string so a new tool needs no migration; the four analytics tools never appear here,
 see Gotchas), `entity` (`McpEntity`: `task` | `bug` | `backlog-item` | `doc` | `comment` | `link` —
 the issue values are deliberately the same strings as `IssueKind` for icon selection),
-`entityId`, `entityRef` (`TSK-…`/`BUG-…`/`RM-…`, empty for docs/comments), `entityTitle`,
+`entityId`, `entityRef` (the team's ref, e.g. `ENG-14`/`QC-8`, or `RM-6`; empty for
+docs/comments), `entityTitle`,
 `contextLabel` (team name, roadmap title, doc tags, or the issue ref for a comment), `link`
-(in-app path). Reads (`search_issues`, `get_issue`, `list_comments`) log nothing.
+(in-app path). Reads (`search_issues`, `get_issue`, `list_comments`) log nothing — and neither do
+the two upload tools: storing bytes creates no workspace record, so the event is appended by the
+`update_issue`/`add_comment` call that attaches the file. `userId` is what
+`GetMcpEventsUseCase` filters on for non-admins.
 
 ## API surface
 - `GET /v1/mcp` / `POST /v1/mcp` / `DELETE /v1/mcp` — Streamable HTTP MCP JSON-RPC transport
@@ -80,6 +97,11 @@ the issue values are deliberately the same strings as `IssueKind` for icon selec
   column) · `DELETE /mcp/issues/:issue` (delete — refused while subtasks exist).
 - Comments: `GET /mcp/issues/:issue/comments` · `POST …/comments` (add; `mentions` by
   name/email) · `PATCH …/comments/:comment` · `DELETE …/comments/:comment`.
+- Uploads: `POST /v1/mcp/uploads` (base64 body → stored file + URL, write scope) ·
+  `POST /v1/mcp/uploads/url` (mint a ticket URL, write scope) ·
+  `POST /v1/mcp/uploads/ticket/:ticket` — **`@Public()`, no `x-api-key`**: multipart
+  (`AnyFilesInterceptor`, exactly one file) redeemed against the signed ticket, which carries the
+  tenant.
 - `POST /v1/mcp/backlog-items` — add a roadmap backlog item · `GET /v1/mcp/backlog-items` —
   browse the backlog (ref, RICE, status).
 - Links: `GET /v1/mcp/issues/:issue/links` (list an issue's relations) · `POST /v1/mcp/links`
@@ -91,15 +113,19 @@ the issue values are deliberately the same strings as `IssueKind` for icon selec
   sprint's burn-up series + breakdowns · `GET /v1/mcp/velocity` — a team's velocity across
   recent completed sprints · `GET /v1/mcp/bug-stats` — bug distribution by dimension plus
   opened/closed flow.
-- `GET /v1/mcp/events` — JWT-guarded (not API key) history of everything MCP has done;
-  read by the Settings screen only, so one key can never enumerate another's activity.
+- `GET /v1/mcp/events` — JWT-guarded (not API key), `@Roles(ADMIN, PRODUCT, DEVELOPER)`, history
+  of everything MCP has done. **ADMIN sees the whole tenant; every other role sees only events
+  whose `userId` is their own** (`GetMcpEventsUseCase` passes `scopeUserId` into
+  `IMcpEventRepository.findByTenant(tenantId, query, userId?)`), mirroring the API-key list
+  scoping in [[module-api-keys]]. No API key can read this route at all.
 
 Writes (`POST`/`PATCH`) require a key scope ≥ `read-write`; `DELETE` requires
 `read-write-delete` — enforced in the REST mirror by `guardWrite`/`guardDelete` and in the
 JSON-RPC tools by `gated`/`gatedDelete`. Reads are ungated.
 
-The **22 MCP tools** registered by `McpServerFactory` (same use-cases as the REST routes):
-`list_workspace`, `search_issues`, `get_issue`, `create_issue`, `update_issue`,
+The **24 MCP tools** registered by `McpServerFactory` (same use-cases as the REST routes):
+`list_workspace`, `upload_file`, `create_upload_url`,
+`search_issues`, `get_issue`, `create_issue`, `update_issue`,
 `set_issue_status`, `delete_issue`, `list_comments`, `add_comment`, `update_comment`,
 `delete_comment`, `create_backlog_item`, `list_backlog_items`, `create_doc`, `update_doc`,
 `link_issues`, `list_links`, `unlink_issues`, `list_cycles`, `get_cycle_burndown`,
@@ -110,6 +136,27 @@ on the subtask's ref. `link_issues` is **peer relations only** — `blocks`, `bl
 `related-to`, `duplicate-of`. A parent/child word there fails with a message naming
 `update_issue { parent }`, because hierarchy is the child's one `parentId`, never a link;
 see [[module-issue-links]].)
+
+## Uploading a file over MCP (two steps, always)
+Storing bytes and attaching them are **separate calls** — exactly like the web app. Nothing is
+attached by uploading; the tool descriptions say so because an assistant that uploads and stops
+has produced a file nobody will find.
+1. **Get a URL.** Either `upload_file` (bytes base64 in `data`, or a `data:<type>;base64,…` URL —
+   capped at `MCP_UPLOAD_MAX_BYTES` 7MB because the whole payload rides in the JSON-RPC body under
+   the API's 10MB `MAX_REQUEST_BODY_SIZE`), **or** the preferred `create_upload_url`, which mints a
+   *ticket* — a JWT signed with `MCP_UPLOAD_TICKET_SECRET`, valid 30 min — and returns
+   `{ uploadUrl, expiresInSeconds, maxBytes, curl }` where `curl` is a ready-to-run
+   `curl -sS -F "file=@<name>" <uploadUrl>`. The assistant runs it; bytes go disk → storage
+   without passing through model context.
+2. **Attach the returned `url`.** `create_issue`/`update_issue` `attachments[]`
+   (`McpAttachmentDto { url, name, contentType?, size? }`) for a bug, or `add_comment`/
+   `update_comment` `images[]` (plain URL strings) for a comment.
+
+The ticket is **bearer-style and tenant-scoped only** (`{ pur: 'mcp-upload', tnt }`): whoever holds
+the URL can store a file in that tenant's bucket until it expires — it cannot read, change or
+attach anything. Both paths go through `UploadMediaUseCase` ([[module-storage]]), so the tenant's
+configured provider, accepted types and per-type caps apply; the redeem route is deliberately NOT
+a presigned S3 PUT, which would bypass all of that and not work for Azure tenants.
 
 ## Relationships to other modules
 - [[module-issues]] — `create_issue`/`update_issue`/`set_issue_status`/`delete_issue` call
@@ -140,6 +187,13 @@ see [[module-issue-links]].)
 - [[module-docs]] — `create_doc` calls `CreateDocUseCase` then `UpdateDocPageUseCase` to write
   the body into the doc's first page; Markdown/HTML and ```mermaid fences are converted via
   `docBodyToHtml`.
+- [[module-storage]] — `upload_file` and the ticket-redeem route both call `UploadMediaUseCase`
+  (`ApplicationStorageModule` is imported by `application/mcp/mcp.module.ts`), so MCP uploads obey
+  the tenant's Settings → Storage provider, accepted types and size caps; there is no MCP-only
+  shortcut into the bucket.
+- [[module-activity-log]] / [[module-audit-log]] — every MCP write passes
+  `actorType: AuditActor.API` and `requesterName`/`createdByName` = `mcpActorName(actor, user)`,
+  so the app-side timeline shows one bot actor with the key owner's name, not the key's name.
 - [[module-users]] — assignee names/emails resolved via `IUserRepository`; the calling key's
   owner (`actor.userId`) is who every created record is attributed to.
 - [[module-api-keys]] — `ApiKeyGuard` / `ApiAuth` from `presentation/api-keys` authenticates
@@ -148,9 +202,15 @@ see [[module-issue-links]].)
   Keys created before the scope field are grandfathered to `read-write-delete` in the
   repository's `toDomain`, so existing integrations keep working; **new** keys default to
   `read-only`.
-- [[module-admin]] — `McpSection.tsx` (Settings → MCP tab) is the only frontend consumer of
-  `useMcpEvents`; it also drives `useGenerateApiKey` to hand out a key for the connection
-  snippet it builds.
+- [[module-admin]] — `McpSection.tsx` (Settings → MCP tab, visible to `canAccessIntegrations` =
+  ADMIN/PRODUCT/DEVELOPER) is the only frontend consumer of `useMcpEvents`; it also drives
+  `useGenerateApiKey`. Step 2 has a **client picker** (`McpClient` = `'claude-code' |
+  'antigravity'`, remembered in `localStorage['ph_mcp_client']`): Claude Code gets the
+  `claude mcp add --transport http … --header "x-api-key: …"` command, Antigravity gets a
+  `mcpServers` JSON block using **`serverUrl`** (not `url`) plus a `headers` object, because it has
+  no CLI and reads a shared config file. The endpoint itself is remembered in
+  `localStorage['ph_mcp_endpoint']`. The key-name field now prefills with the signed-in user's
+  name (`useAuth()`), since a key is per-person now.
 
 ## Gotchas & conventions
 - Session state is in-memory only (`McpSessionRegistry`) — does not survive a backend restart
@@ -169,6 +229,39 @@ see [[module-issue-links]].)
   `DeleteIssueUseCase` (and the comment use-cases' `issueId`) take a **uuid via `findById`** —
   only `GetIssueUseCase` accepts a ref. So the write wrappers call `resolveIssueRef` first and
   pass `issue.id`, never the raw `TSK-7`. Skip this and every write 400s with "not found".
+- **`create_upload_url` is `readOnlyHint: true` but still write-gated.** It is wrapped in
+  `gated(...)` in the factory and `guardWrite` in the REST mirror, because the ticket it hands out
+  authorises a write; the hint only tells a client it doesn't mutate a record. A `read-only` key
+  cannot mint one.
+- **`update_issue.attachments` and `update_comment.images` REPLACE the whole set** (`[]` clears
+  it), same rule as `assignee`/`labels`. That is why `get_issue` now returns `attachments[]` —
+  read them first and send the existing ones back alongside the new file, or you silently delete
+  everyone else's files.
+- **The ticket secret is derived, not `JWT_SECRET`.** `MCP_UPLOAD_TICKET_SECRET =
+  HMAC-SHA256(jwtConstants.secret, 'mcp-upload/v1')`, registered via `JwtModule.register` inside
+  `application/mcp/mcp.module.ts`. The redeem route is unauthenticated, so signing tickets with
+  the login secret would make every ticket a token minted with the login key. Don't "simplify"
+  this to reuse `JWT_SECRET`.
+- **The redeem route accepts any multipart field name** (`AnyFilesInterceptor`, not
+  `FileInterceptor('file')`) — multer rejects an unexpected field before the handler runs, and
+  "Unexpected field - image" never tells the assistant what the right name was. More than one file
+  is refused explicitly rather than silently keeping the first. `curl`'s
+  `application/octet-stream` placeholder is overridden by `contentTypeFromName(originalName)`.
+- **Never hardcode the API host for upload URLs.** `requestBaseUrl` derives it from the request
+  (`x-forwarded-proto` / `x-forwarded-host` first, since the API terminates plain HTTP behind a
+  proxy). `APP_BASE_URL` names the *web app*, not the API — using it hands out a broken URL.
+  `McpHttpController` puts it on `McpActorHolder.apiUrl` at session open; `McpController.uploadUrl`
+  derives it per request and strips its own `/uploads/url` tail.
+- **All five issue/backlog write wrappers must use `mcpActorName(actor, user)`** — the key
+  OWNER's name, `actor.keyName` only when the owner is gone. `mcp-actor-name.spec.ts` drives
+  `McpCreateIssueUseCase`/`McpUpdateIssueUseCase`/`McpSetStatusUseCase`/`McpDeleteIssueUseCase`/
+  `McpCreateBacklogItemUseCase` with one actor and fails if any site regresses to `keyName`: a bot
+  that files an issue and then closes it must read as one person, and `actorId` already points at
+  the owner. What marks it as a robot is `actorType: AuditActor.API`, not the name.
+- **Issue refs are per-team now** (`ENG-14`, `QC-103`), not the old kind-wide `TSK-n`/`BUG-n` —
+  see [[module-teams]]. `mcp.e2e-spec.ts` seeds its team from `DEFAULT_TEAMS` and asserts against
+  that team's `refPrefix` rather than a literal, because `create_issue` finds the landing team by
+  its `key` and mints from its prefix; a hand-written key makes tasks land team-less.
 - **`update_issue` has no `status` and no `team`.** `UpdateIssueDto` can't change either, so
   those fields would be silent no-ops — status moves go through `set_issue_status`. `assignee`
   and `labels` on `update_issue` **REPLACE** the whole set (not additive); the tool descriptions
@@ -203,4 +296,4 @@ see [[module-issue-links]].)
   `endDate`) is an MCP-only sentinel; the app's own filters have no equivalent.
 
 ## Related skills
-[[module-issues]] [[module-activity]] [[module-roadmaps]] [[module-teams]] [[module-docs]] [[module-users]] [[module-api-keys]] [[module-admin]] [[module-cycles]]
+[[module-issues]] [[module-activity]] [[module-roadmaps]] [[module-teams]] [[module-docs]] [[module-users]] [[module-api-keys]] [[module-admin]] [[module-cycles]] [[module-storage]] [[module-activity-log]] [[module-audit-log]]

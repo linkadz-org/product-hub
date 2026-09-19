@@ -12,7 +12,7 @@ Email/password authentication that doubles as workspace bootstrap: `register` cr
 
 ## Where it lives
 - Backend: `presentation/auth/auth.controller.ts` (routes) → `application/auth/use-cases/{register,login,get-me}.use-case.ts` → `IUserRepository`/`ITenantRepository`. JWT signing config in `application/auth/constants.ts` (`JWT_SECRET`, `JWT_EXPIRES_IN` env, defaults `dev-secret-change-me` / `7d`). Passport strategy in `application/auth/services/jwt.strategy.ts`. Cross-cutting guards/decorators live in `backend/libs/core` (shared lib, not this module's own folder): `presentation/guards/jwt-auth.guard.ts`, `presentation/guards/roles.guard.ts`, `decorators/{public,roles,auth-user}.decorator.ts`, `interfaces/{role.enum,jwt-payload}.ts`.
-- Frontend: `features/auth/{LoginPage,RegisterPage}.tsx` (forms) drive `lib/auth.tsx`'s `AuthProvider`/`useAuth()`, which calls `/auth/login`, `/auth/register`, `/auth/me` and derives role gates (`isAdmin`, `canWrite`, `canEditDelivery`, `canManageDelivery`) used app-wide instead of components re-checking `user.role`.
+- Frontend: `features/auth/{LoginPage,RegisterPage}.tsx` (forms) drive `lib/auth.tsx`'s `AuthProvider`/`useAuth()`, which calls `/auth/login`, `/auth/register`, `/auth/me` and derives role gates (`isAdmin`, `canWrite`, `canEditDelivery`, `canManageDelivery`, `canAccessIntegrations`) used app-wide instead of components re-checking `user.role`. The `AuthState` interface is **exported** so consumers can type a narrowed slice of it (`AdminSettingsPage`'s `visible: (auth: Pick<AuthState, …>) => boolean` tab predicate).
 
 ## Data model & key fields
 No auth-owned collection. `JwtPayload` (`backend/libs/core/interfaces/jwt-payload.interface.ts`): `userId, tenantId, email, name, role` — this is exactly what's signed into the token and exactly what's attached to `request.user`. `Role` enum (`core/interfaces/role.enum.ts`): `admin | tester | guest | product | developer`, shared as the single source of truth by the users domain.
@@ -33,8 +33,15 @@ No auth-owned collection. `JwtPayload` (`backend/libs/core/interfaces/jwt-payloa
 - Global guard order matters: `JwtAuthGuard` runs first (populates `request.user` or short-circuits on `@Public()`), then `RolesGuard` (no `@Roles` metadata = open to any authenticated user).
 - Suspension is enforced twice for different reasons: `LoginUseCase` blocks a suspended tenant from getting a new token; `JwtStrategy.isSuspended` re-checks on every request (30s in-memory memo per tenant) because tokens live 7 days — a workspace suspended mid-session is cut off within ~30s, not instantly. A tenant that no longer exists is treated as not-suspended (deletion is a separate concern).
 - `AuthResponseDto`/`UserResponseDto` are flat per CLAUDE.md convention — no nested DTO wrapping.
-- Frontend never reads `user.role` directly in feature code — it consumes the derived booleans (`isAdmin`, `canWrite`, `canEditDelivery`, `canManageDelivery`) off `useAuth()`, which mirror the backend's `@Roles` matrix and must be kept in sync with it by hand (no shared source between BE guard checks and this FE mirror).
+- Frontend never reads `user.role` directly in feature code — it consumes the derived booleans off `useAuth()`, which mirror the backend's `@Roles` matrix and must be kept in sync with it by hand (no shared source between BE guard checks and this FE mirror). The full set, with the roles each resolves to (`lib/auth.tsx`):
+  - `isAdmin` = `admin` — people, settings, deleting Roadmaps/OKRs
+  - `canWrite` = `admin | tester | product`
+  - `canEditDelivery` = `canWrite || developer`
+  - `canManageDelivery` = `admin | product` — archive/delete/share projects, delete bugs, assign work
+  - `canAccessIntegrations` = `canManageDelivery || developer` — Settings → API keys / MCP
+- `canAccessIntegrations` is the one gate that **widens** access to an otherwise admin-only page, so it has a matching nav concept: `NavItem.integrationsAlso` / `NavArea.integrationsAlso` (`layouts/sidebar/menuConfig.ts`, `classicMenuConfig.ts`). `adminOnly` alone would hide the Settings row from Product/Developer even though `AdminSettingsPage` shows them the API-keys and MCP tabs; `integrationsAlso` re-admits them while People and Design patterns stay `adminOnly`. Both sidebars and `ProfileMenu` filter with the same `!item.adminOnly || isAdmin || (item.integrationsAlso && canAccessIntegrations)` expression — change one and change all three. `Sidebar.tsx` additionally retargets the `more` area's landing path to `/admin/settings` for a non-admin who has it.
+- Errors from the API arrive as `ApiError` (`lib/api.ts`), an `Error` subclass that also carries the backend's stable `code` alongside `message`. Every existing `e.message` call site still works; only the handful of places that want a translated string branch on `code`, and they must fall back to `message` for codes they don't know.
 - Session hydration on load is a `GET /auth/me` call gated by a stored token (`lib/api`'s `setToken`); a failed call clears the token rather than erroring the app.
 
 ## Related skills
-[[module-tenants]] [[module-users]] [[module-teams]] [[module-collab]]
+[[module-tenants]] [[module-users]] [[module-teams]] [[module-collab]] [[module-admin]] [[module-api-keys]] [[module-mcp]]

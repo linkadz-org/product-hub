@@ -1,6 +1,6 @@
 ---
 name: module-projects
-description: Use when working on Projects — the "Testing" workspace container (backend/src/{presentation,application,infrastructure}/projects, frontend/src/features/projects) that owns feature reports, groups, and public sharing. Related to module-public, module-tenants, module-auth.
+description: Use when working on Projects — the "Testing" workspace container (backend/src/{presentation,application,infrastructure}/projects, frontend/src/features/projects) that owns feature reports, groups, public sharing, and is indexed for global search. Related to [[module-reports]], [[module-search]], [[module-public]], [[module-tenants]], [[module-auth]].
 ---
 
 # Module: Projects
@@ -36,7 +36,9 @@ topbar tabs the owner also jumps out to that initiative's Roadmap and Bugs board
 creator's name), `createdBy` (id, drives ownership), `sharedWith: string[]`,
 `pinned`, `environment` (enum `Environment`: development/staging/production),
 `publicEnabled` + `publicToken` (public read-only link), `deletedAt` (soft-delete/
-archive marker), `createdAt`/`updatedAt`.
+archive marker), `createdAt`/`updatedAt`, plus `searchText` — a derived, normalized
+`buildSearchText(title, subtitle)` recomputed in `ProjectRepository.toDocument()` and
+indexed as `{ tenantId, searchText }` (see [[module-search]]).
 
 `ProjectResponseDto` is flat per CLAUDE.md convention — it also inlines Dashboard
 rollups (`reportsTotal`, `reportsDone`, `reportsTesting`, `reportsInfo`, `progress`)
@@ -78,6 +80,13 @@ zero (`ZERO_STATS`) — no use-case wires real report counts in yet.
   (`bump(projects, r.projectId, ...)` in `cycle-burndown.ts`) — a Project's id
   surfaces in a team's cycle burndown even though Cycles has no stored relation
   to Projects.
+- **[[module-search]]** — a project is a hit type in `GET /v1/search`.
+  `ProjectSearchRepository` (`backend/src/infrastructure/search/repositories/project-search.repository.ts`)
+  matches `searchText`, filters with `activeProjectFilter` so a soft-deleted project never
+  surfaces, and maps a hit to `/testing/:id` with icon `projects` (no ref/shortId). The
+  reports/test-case searchers also read `ProjectDoc` to drop hits belonging to a deleted
+  project (`keepReportsOfLiveProjects`), so Projects' `deletedAt` is what keeps the whole
+  Testing side out of the palette.
 - **[[module-tenants]]** — every read/write is tenant-scoped (`tenantId` on the
   entity, checked in every use-case); slug uniqueness is per-tenant.
 - **[[module-auth]]** — `@AuthUser()`/`@Roles()` gate all authenticated endpoints;
@@ -97,6 +106,10 @@ zero (`ZERO_STATS`) — no use-case wires real report counts in yet.
   `<input>`), keyed by `project.title` so a successful save remounts it — don't
   turn it into a controlled input without re-checking the save-on-blur flow.
 
+- `searchText` is derived state — recomputed on every `toDocument()`, never written by a
+  use-case. Adding a searchable field means changing `ProjectRepository.toDocument()`, not
+  the entity.
+
 ## Related skills
 [[module-roadmaps]] [[module-bugs]] [[module-public]] [[module-tenants]] [[module-auth]]
-[[module-reports]] [[module-groups]]
+[[module-reports]] [[module-groups]] [[module-search]]

@@ -18,7 +18,7 @@ A Tenant is a single workspace ("Acme Product Team") — the isolation boundary 
 
 ## Data model & key fields
 `Tenant` collection (`backend/src/infrastructure/tenants/entities/tenant.schema.ts`), `_id` a uuid string:
-- `name` (required, ≤120), `slug` (optional, lowercase/dash pattern `^[a-z0-9][a-z0-9-]*$`, unique-sparse index — nothing routes on it yet, it's a shorter label for the console)
+- `name` (required, ≤120), `slug` (optional, `default: null`, lowercase/dash pattern `^[a-z0-9][a-z0-9-]*$`, unique **partial** index `partialFilterExpression: { slug: { $type: 'string' } }` — nothing routes on it yet, it's a shorter label for the console)
 - `status`: `TenantStatus.ACTIVE | SUSPENDED` (enum in `tenant.props.ts`). Missing/legacy rows default to `active` in both the schema default and the entity factory (`TenantEntity.create` treats `undefined` as active rather than failing validation).
 - `contactEmail`, `notes` (operator-only scratchpad, never shown to the tenant), `createdAt`/`updatedAt`.
 - Entity behaviors: `rename`, `update(patch)`, `suspend()`, `activate()`, `isSuspended` getter.
@@ -48,7 +48,10 @@ All under `@PlatformAuth()` (platform-console operator JWT, distinct from the te
 ## Gotchas & conventions
 - There is no tenant switcher or tenant-scoped admin page inside the main app by design — all tenant lifecycle operations are operator actions from saas-admin, authenticated by a separate platform-admin JWT (`PlatformAuth`), not the regular tenant JWT.
 - `status` must tolerate legacy documents with no field at all: the schema default, the entity factory's fallback, and the repository's `findAll` status filter (`{ $in: [ACTIVE, null] }` when filtering for active) all independently treat missing status as active — don't add a stricter check without preserving that.
-- `slug` is optional and not currently used for routing/lookup anywhere else in the codebase — it exists purely as an operator-facing shorter label; its uniqueness is enforced via a sparse index plus `existsBySlug`.
+- `slug` is optional and not currently used for routing/lookup anywhere else in the codebase — it exists purely as an operator-facing shorter label; its uniqueness is enforced via the partial index below plus `existsBySlug`.
+- **The slug index is PARTIAL, not sparse — do not "simplify" it back.** `sparse` only excludes documents where the field is *absent*, but `slug` declares `default: null`, so every tenant stores an explicit `null`, all of them land in the unique index, and the *second* slug-less tenant is rejected with `E11000 … index: slug_1 dup key: { slug: null }`. That was a production 500 on **both** creation paths — `RegisterUseCase` (never sends a slug) and the platform console (slug optional). Same partial-index pattern as `{tenantId, refPrefix}` in `team.schema.ts`.
+- **Migration gotcha:** Mongoose creates an index only when no index of that name exists — it never *redefines* one. A database still carrying the old `slug_1` keeps the broken definition forever and the schema fix silently does nothing. Drop it first with `backend/scripts/drop-tenant-slug-index.ts` (`npm run migrate:tenant-slug-index` for a dry run, `:apply` to drop); the app recreates it correctly on next boot via `autoIndex`. The script touches no document, is idempotent, and needs an explicit `MONGODB_URI` in prod. There is a brief theoretical uniqueness gap between drop and restart — restart the API promptly and verify with `db.tenants.getIndexes()`.
+- Index builds are awaited and *reported* at boot (`reportIndexBuildFailures` in `backend/src/infrastructure/database/mongoose/mongoose.module.ts`, called from `main.ts` before `app.listen`) but are deliberately **non-fatal** — check the `MongoIndexes` log line after a deploy rather than assuming a green boot means the unique indexes exist.
 - Suspending is reversible and non-destructive ("kept intact, but nobody in it can sign in") — never treat suspend as a soft-delete or vice versa.
 
 ## Related skills

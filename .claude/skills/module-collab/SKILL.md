@@ -1,6 +1,6 @@
 ---
 name: module-collab
-description: Use when working on Collab (Realtime editing) — the Hocuspocus/Yjs WebSocket server at collab/src that CRDT-syncs doc page bodies and mirrors them back to Mongo. Related to module-docs, module-auth.
+description: Use when working on Collab (Realtime editing) — the Hocuspocus/Yjs WebSocket server at collab/src that CRDT-syncs doc page bodies, mirrors them back to Mongo as HTML, and writes the `searchBody` field global search indexes doc pages on. Related to module-docs, module-search, module-auth.
 ---
 
 # Module: Collab (Realtime editing)
@@ -19,8 +19,8 @@ that merges concurrent edits and relays each editor's caret/selection
   is the single gate (`src/auth.ts`). `src/index.ts` connects Mongo and listens
   (default port 3002, `PORT` env).
 - Extensions wired in `server.ts`: `persistence` (load/store Yjs state),
-  `mirror` (Y.Doc → HTML back into Mongo), `presence` (in-memory viewer
-  registry), `http` (`/health`, `/presence`, `/reset`).
+  `mirror` (Y.Doc → HTML + `searchBody` back into Mongo), `presence` (in-memory
+  viewer registry), `http` (`/health`, `/presence`, `/reset`).
 - Conversion layer, copied verbatim from the browser's own code so client and
   server agree on shape: `src/blockDoc.ts` (CRDT block shape), `src/editorjs.ts`
   (HTML ⇄ blocks), `src/ydoc.ts` (Y.Doc ⇄ HTML: `ydocToHtml`,
@@ -28,15 +28,27 @@ that merges concurrent edits and relays each editor's caret/selection
   globals `editorjs.ts` needs to run outside a browser. `src/blocknote.ts`/
   `src/docHtml.ts` are the superseded BlockNote-era converters, kept only so
   old code compiles.
+- Search text layer, also verbatim-synced — but from the **backend**, not the
+  frontend: `src/searchText.ts` (`normalizeSearchText`, `buildSearchText`,
+  `SEARCH_BODY_MAX = 5000`) ← `backend/src/shared/utils/search-text.util.ts`,
+  and `src/plainText.ts` (`plainText`, `plainSnippet`) ←
+  `backend/src/shared/utils/plain-text.util.ts`. Both are import-free by design;
+  `mirror.ts` composes them into a local `computeSearchBody(html)`.
 - No frontend files live in `collab/`; the editor client is part of
   [[module-docs]]'s frontend feature and connects over WebSocket using the same
   API access token.
 
 ## Data model & key fields
 - `docpages` (Mongo, **owned by the API/backend**) — collab only reads/writes
-  `content`, `docId`, `tenantId`, `updatedAt`, `updatedBy`, `updatedByName`
-  (`PageRow` in `src/mongo.ts`). This is the HTML mirror, the truth for reading
-  (PDF export, public share, MCP, version snapshots).
+  `content`, `searchBody`, `docId`, `tenantId`, `updatedAt`, `updatedBy`,
+  `updatedByName` (`PageRow` in `src/mongo.ts`). This is the HTML mirror, the
+  truth for reading (PDF export, public share, MCP, version snapshots) **and
+  for global search**.
+- `searchBody` = `normalizeSearchText(plainText(html).slice(0, SEARCH_BODY_MAX))`
+  — identical to the backend's `computeSearchBody`
+  (`backend/src/shared/utils/search-body.util.ts`) and to
+  `DocPageRepository.toDocument()`. It is written in the *same* `$set` as
+  `content`, so the mirror can never leave the two out of step.
 - `docpagecrdts` (Mongo, **owned by collab**) — one row per page: `_id` = pageId,
   `tenantId`, `docId`, `state` (Binary, the full encoded Yjs update, not a
   diff), `revision` (incremented per write), `updatedAt` (`CrdtRow` in
@@ -66,6 +78,16 @@ plus a few plain HTTP endpoints on the same port (`src/http.ts`):
   docs feature owns `docpages`/page tree/version history/PDF/public share;
   this service only owns the CRDT log and keeps `docpages.content` in sync so
   every existing consumer of the HTML keeps working untouched.
+- [[module-search]] — **doc-page search depends on this service running.** The
+  websocket is the one write path to a page body that never goes through
+  Mongoose, so `mirror.ts` is the only thing that keeps `docpages.searchBody`
+  in step with what people actually type. If collab is down (or its mirror
+  write is skipped), the page still renders — global search just cannot find a
+  word of it. `DocPageSearchRepository.buildDocPageFilter` matches
+  `$or: [{searchText}, {searchBody}]`; `searchText` (the title) is written by
+  the backend repository, `searchBody` (the body) primarily by this service.
+  `backend/scripts/backfill-search-text.ts` is the recovery path for pages
+  written before the mirror learned this field.
 - [[module-auth]] — authenticates with the *same* JWT the REST API issues
   (`JWT_SECRET` must match byte-for-byte, `src/env.ts`); `TokenPayload`/roles
   mirror `backend/libs/core/interfaces/jwt-payload.interface.ts` and
@@ -93,10 +115,12 @@ plus a few plain HTTP endpoints on the same port (`src/http.ts`):
   extension to run >1 replica).
 - Client and server agree on the block schema because they run the *same code*,
   not a hand-kept-in-sync copy: `npm run sync` (`scripts/sync-shared.ts`) copies
-  `blockDoc.ts` and `editorjs.ts` verbatim from the frontend, stamping a
-  "GENERATED FILE — do not edit here" banner, and `npm run typecheck` runs
-  `sync-shared.ts --check` first, failing the build if a copy has drifted from
-  its source. Mermaid is its own Editor.js block type (`type: 'mermaid'`, `data:
+  four files verbatim — `editorjs.ts` and `blockDoc.ts` from the **frontend**,
+  `search-text.util.ts` → `src/searchText.ts` and `plain-text.util.ts` →
+  `src/plainText.ts` from the **backend** — stamping a "GENERATED FILE — do not
+  edit here" banner, and `npm run typecheck` runs `sync-shared.ts --check`
+  first, failing the build if a copy has drifted from its source. Mermaid is
+  its own Editor.js block type (`type: 'mermaid'`, `data:
   { code }`), round-tripped via `mermaid-block`/`mermaid-source` marker classes
   in the HTML — `codeBlock`+`language: mermaid` was the superseded BlockNote
   scheme (`blocknote.ts`/`docHtml.ts`), not the live one.
@@ -107,12 +131,29 @@ plus a few plain HTTP endpoints on the same port (`src/http.ts`):
   loud failure instead.
 - Body autosave via REST `PATCH` must not run alongside this service for the
   same page — both write `docpages.content` and the last write wins.
+- **`computeSearchBody` in `mirror.ts` is a deliberate literal duplicate, not a
+  synced file.** The two source utils sync verbatim because they are
+  import-free; their *composition* cannot, because this package is
+  `module`/`moduleResolution: NodeNext` (explicit `.js` on every relative
+  import) while the backend is `commonjs` (which rejects that extension on a
+  `.ts` source). One byte-identical file cannot satisfy both module systems, so
+  the one-line formula is re-declared on each side. **Nothing catches the two
+  drifting apart** — change `backend/src/shared/utils/search-body.util.ts` and
+  you must change `mirror.ts` by hand, or a page edited in realtime normalizes
+  differently from one edited via the API.
+- Never add an `import` to `src/searchText.ts` or `src/plainText.ts` (or to
+  their backend sources): the copies live in a different directory, so any
+  relative path would break on sync.
+- The mirror's read-before-write short-circuit (`current?.content === html →
+  return`) also skips the `searchBody` write. That is correct today because the
+  two are computed from the same `html`, but any future field derived from
+  something *other* than the body would be silently skipped by it.
 - Verification: `npm run smoke` (shape round-trip, no DB), `npm run verify`
   (real server + Mongo + WebSocket clients, asserts role gating, tenant
   isolation, presence, mirror correctness), `npm run corpus` (round-trips every
   real page's HTML, read-only), `npm run sync -- --check` (fails if
-  `blockDoc.ts`/`editorjs.ts` have drifted from their frontend source; also run
+  any of the four synced files has drifted from its source; also run
   as the first step of `npm run typecheck`).
 
 ## Related skills
-[[module-docs]] [[module-auth]]
+[[module-docs]] [[module-search]] [[module-auth]]

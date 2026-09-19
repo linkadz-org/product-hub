@@ -26,6 +26,11 @@ reports, or a doc — read-only. A fifth, unrelated endpoint lets CI/external to
   slim topbar, "view only" badge, theme toggle), `PublicIssueDialog.tsx` /
   `PublicRoadmapItemDialog.tsx` (read-only detail dialogs), `api.ts` (React Query hooks
   using the shared `apiGet`, which sends no Authorization header when unauthenticated).
+- Read-only is expressed by *withholding the write callback*, not by a separate component:
+  `PublicIssueDialog` renders the shared `IssueDetailMain` with `attachments={item.attachments}`
+  and **no** `onSaveAttachments` (files become download chips), `PublicDocPage` renders the
+  shared `@/components/AttachmentBar` with `canWrite={false}`, and `PublicTeamBoardPage`
+  passes `readOnly` to `IssueTimelineView` so the timeline can't be dragged.
 
 ## Data model & key fields
 Each shareable entity (`TeamEntity`, `RoadmapEntity`, `DocEntity`, `ProjectEntity`)
@@ -40,7 +45,10 @@ expose `findByPublicToken(token)` used by every `GetPublic*UseCase`.
 ## API surface
 - `GET /v1/public/teams/:token` — team + `issueType` + that team's issues (bug or task
   list, read from the unified `issues` collection with `userId: ''` so private personal
-  cards can't leak onto a shared board).
+  cards can't leak onto a shared board). `TeamMapper.toResponseDto` takes a **required**
+  `refPrefixLocked`, so this controller injects `ResolveTeamPrefixLockUseCase` and calls
+  `.one(tenantId, team)` — nothing is editable on a share link, but the flag must still be
+  true rather than a defaulted `false`.
 - `GET /v1/public/teams/:token/items/:itemId/comments` — comments for one card;
   re-verifies the issue belongs to that token's team (`isVisibleTo('', false)`) before
   returning, so a token can't be used to read other items in the same workspace.
@@ -77,6 +85,16 @@ which instead requires `@UseGuards(ApiKeyGuard)`.
 - The team-board endpoint intentionally passes `userId: ''` to `GetIssuesUseCase` — this
   is what keeps personal (non-team) tasks off a shared board; don't change it to a real
   user id.
+- A public viewer **does** see the issue ref (`PublicIssueDialog`'s dialog title is
+  `item.shortId || item.title`, e.g. `ENG-123`), the issue's own attachments, and the
+  comment thread. It does **not** see the [[module-activity-log]] change feed or code
+  links: `IssueDetailMain` renders `CodeLinksSection` with `subjectId={comments ? undefined : issueId}`
+  and synthesizes the "created by" line as `activityLead` instead of reading the feed,
+  precisely because a share token can't call those authed endpoints. Anything new added
+  to `IssueDetailMain` that fetches from an authed route must be gated the same way or it
+  will 401 on every public board.
+- A shared entity never gets a write path bolted on; if a shared component needs to be
+  read-only, pass `readOnly` / omit the `onSave*` callback rather than forking the component.
 
 ## Related skills
-[[module-teams]] [[module-roadmaps]] [[module-projects]] [[module-docs]] [[module-reports]] [[module-issues]] [[module-api-keys]] [[module-activity]] [[module-audit-log]]
+[[module-teams]] [[module-roadmaps]] [[module-projects]] [[module-docs]] [[module-reports]] [[module-issues]] [[module-api-keys]] [[module-activity]] [[module-activity-log]] [[module-audit-log]]
