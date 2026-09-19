@@ -130,3 +130,67 @@ export async function reportSearchTextBackfillHazard(connection: Connection): Pr
       '`npm run backfill:search-text -- --apply` (backend/scripts/backfill-search-text.ts) is run.',
   );
 }
+
+const roleSeedLogger = new Logger('RoleSeed');
+
+/**
+ * Deploy-order hazard for the custom-roles feature: every tenant created
+ * through `RegisterUseCase` or the platform console's `CreateTenantUseCase`
+ * gets its five default roles for free (`EnsureDefaultRolesUseCase`, called
+ * right after `EnsureDefaultTeamsUseCase`), but a tenant that predates that
+ * wiring has none until `backend/scripts/backfill-default-roles.ts` is run
+ * against it.
+ *
+ * Today that is merely inconvenient — nothing yet checks a user's `role`
+ * against a roles document. It becomes a **tenant-wide lockout** the moment
+ * Part 2 flips permission checks to deny-by-default: every user in an
+ * unseeded tenant would resolve zero permissions and be locked out of
+ * everything at once. So this is reported loudly at every boot, well before
+ * that flip, rather than being discovered the day it lands.
+ *
+ * Same non-fatal shape as `reportIndexBuildFailures`/
+ * `reportSearchTextBackfillHazard`: one bounded aggregate with
+ * `maxTimeMS(5000)`, wrapped in its own try/catch — `main.ts` calls
+ * `bootstrap()` with no `.catch()`, so an unhandled rejection here would stop
+ * `app.listen()` from ever being reached — and it never fails boot, only warns.
+ */
+export async function reportTenantsWithoutRoles(connection: Connection): Promise<void> {
+  const Tenant = connection.models['Tenant'];
+  const Role = connection.models['Role'];
+  if (!Tenant || !Role) return; // Not every process registers both models.
+
+  let missing: number;
+  try {
+    const result = await Tenant.aggregate([
+      {
+        $lookup: {
+          from: 'roles',
+          localField: '_id',
+          foreignField: 'tenantId',
+          as: 'roles',
+        },
+      },
+      { $match: { roles: { $size: 0 } } },
+      { $count: 'count' },
+    ])
+      .option({ maxTimeMS: 5000 })
+      .exec();
+    missing = result[0]?.count ?? 0;
+  } catch (err) {
+    roleSeedLogger.error(
+      'tenants-without-roles check failed to run (DB unavailable or too slow) — skipping, ' +
+        'not blocking boot. Re-check manually once the DB is healthy.',
+      err instanceof Error ? err.stack : String(err),
+    );
+    return;
+  }
+
+  if (missing === 0) {
+    roleSeedLogger.log('role seeding: every tenant has a roles document');
+    return;
+  }
+  roleSeedLogger.warn(
+    `${missing} tenant(s) have no roles document.\n` +
+      '           Run `npm run migrate:default-roles:apply` before enabling deny-by-default.',
+  );
+}

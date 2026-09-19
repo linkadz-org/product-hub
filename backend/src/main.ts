@@ -14,6 +14,7 @@ import { AppModule } from './app.module';
 import {
   reportIndexBuildFailures,
   reportSearchTextBackfillHazard,
+  reportTenantsWithoutRoles,
 } from './infrastructure/database/mongoose/mongoose.module';
 
 async function bootstrap() {
@@ -119,6 +120,9 @@ async function bootstrap() {
   // Same "boot, then verify" spot — see `reportSearchTextBackfillHazard` for
   // the deploy-order hazard this guards against.
   await reportSearchTextBackfillHazard(app.get<Connection>(getConnectionToken()));
+  // Same spot again — see `reportTenantsWithoutRoles` for the lockout hazard
+  // this guards against once Part 2 flips deny-by-default.
+  await reportTenantsWithoutRoles(app.get<Connection>(getConnectionToken()));
 
   await app.listen(port);
   Logger.log(

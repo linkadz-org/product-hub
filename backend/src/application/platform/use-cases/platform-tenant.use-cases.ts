@@ -9,6 +9,7 @@ import { UserEntity } from '@application/users/domain/entities/user.entity';
 import { QueryUserDto } from '@application/users/dtos/query-user.dto';
 import { IUserRepository } from '@application/users/repositories/user.repository';
 import { EnsureDefaultTeamsUseCase } from '@application/teams/use-cases/team.use-cases';
+import { EnsureDefaultRolesUseCase } from '@application/roles/use-cases/ensure-default-roles.use-case';
 import { SubscriptionEntity } from '../domain/entities/subscription.entity';
 import { SubscriptionStatus } from '../domain/entities/subscription.props';
 import {
@@ -152,6 +153,7 @@ export class CreateTenantUseCase
     private readonly subscriptions: ISubscriptionRepository,
     private readonly password: PasswordService,
     private readonly ensureTeams: EnsureDefaultTeamsUseCase,
+    private readonly ensureRoles: EnsureDefaultRolesUseCase,
   ) {}
 
   async execute({ dto }: { dto: CreateTenantDto }): Promise<Result<TenantResponseDto>> {
@@ -183,6 +185,7 @@ export class CreateTenantUseCase
 
     const tenantId = tenant.id.toString();
     await this.ensureTeams.execute({ tenantId });
+    await this.ensureRoles.execute(tenantId);
 
     const userResult = UserEntity.create({
       tenantId,

@@ -5,6 +5,7 @@ import { InfrastructurePlatformModule } from '@infrastructure/platform/platform.
 import { InfrastructureTenantsModule } from '@infrastructure/tenants/tenants.module';
 import { InfrastructureUsersModule } from '@infrastructure/users/users.module';
 import { ApplicationTeamsModule } from '@application/teams/teams.module';
+import { ApplicationRolesModule } from '@application/roles/roles.module';
 import { platformJwtConstants } from './constants';
 import { PlatformJwtStrategy } from './services/platform-jwt.strategy';
 import { EntitlementService } from './services/entitlement.service';
@@ -82,6 +83,7 @@ const useCases = [
     InfrastructureTenantsModule,
     InfrastructureUsersModule,
     ApplicationTeamsModule,
+    ApplicationRolesModule,
   ],
   providers: [PlatformJwtStrategy, EntitlementService, ...useCases],
   exports: [...useCases, EntitlementService],
