@@ -141,12 +141,12 @@ const roleSeedLogger = new Logger('RoleSeed');
  * wiring has none until `backend/scripts/backfill-default-roles.ts` is run
  * against it.
  *
- * Today that is merely inconvenient — nothing yet checks a user's `role`
- * against a roles document. It becomes a **tenant-wide lockout** the moment
- * Part 2 flips permission checks to deny-by-default: every user in an
- * unseeded tenant would resolve zero permissions and be locked out of
- * everything at once. So this is reported loudly at every boot, well before
- * that flip, rather than being discovered the day it lands.
+ * This is a **live tenant-wide lockout today**, not a future one — roughly
+ * 145 of 199 routes already carry `@Requires`, so every user in an unseeded
+ * tenant resolves zero permissions and gets 403 on every one of them right
+ * now. So this is reported loudly at every boot: run
+ * `npm run migrate:default-roles:apply` immediately against any tenant this
+ * reports.
  *
  * Same non-fatal shape as `reportIndexBuildFailures`/
  * `reportSearchTextBackfillHazard`: one bounded aggregate with
@@ -191,6 +191,7 @@ export async function reportTenantsWithoutRoles(connection: Connection): Promise
   }
   roleSeedLogger.warn(
     `${missing} tenant(s) have no roles document.\n` +
-      '           Run `npm run migrate:default-roles:apply` before enabling deny-by-default.',
+      '           Run `npm run migrate:default-roles:apply` immediately — users in these ' +
+      'tenants are currently denied every permission-gated route.',
   );
 }

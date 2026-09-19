@@ -25,6 +25,9 @@ import { PermissionResolver } from '@core/presentation/permission-resolver.servi
  *
  * Metadata is always read from both the handler and the class, matching the
  * old `RolesGuard` — several controllers decorate at class level only.
+ *
+ * `backend/test/permissions-parity.spec.ts`'s `decideVerdict` hand-mirrors
+ * this decision order against every route; keep the two in step.
  */
 @Injectable()
 export class PermissionGuard implements CanActivate {

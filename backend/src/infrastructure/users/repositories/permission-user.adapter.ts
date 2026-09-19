@@ -15,6 +15,12 @@ export class PermissionUserAdapter implements IPermissionUserPort {
   constructor(@InjectModel('User') private readonly model: Model<UserDoc>) {}
 
   async findRoleKey(tenantId: string, userId: string): Promise<string | null> {
+    // Mongoose strips `undefined` filter keys, so a missing tenantId/userId
+    // would otherwise turn this into a lookup unscoped by tenant. Fail closed
+    // structurally rather than rely on callers always supplying both.
+    if (!tenantId || !userId) {
+      return null;
+    }
     const doc = await this.model
       .findOne({ _id: userId, tenantId })
       .select({ role: 1 })

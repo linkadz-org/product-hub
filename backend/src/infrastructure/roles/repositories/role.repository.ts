@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
+import { isPermission } from '@core/interfaces';
 import { IRoleRepository } from '@application/roles/repositories/role.repository';
 import { RoleEntity } from '@application/roles/domain/entities/role.entity';
 import { RoleDoc } from '../entities/role.schema';
@@ -16,7 +17,12 @@ export class RoleRepository implements IRoleRepository {
       key: doc.key,
       name: doc.name,
       description: doc.description,
-      permissions: doc.permissions,
+      // Reads are tolerant of drift between stored permission strings and the
+      // current catalogue (a permission removed in a later release, a manual
+      // DB edit, a rollback): drop anything `RoleEntity.create` would reject
+      // rather than let the whole document — and every request for this
+      // tenant — fail. Writes stay strict via `RoleEntity.setPermissions`.
+      permissions: doc.permissions.filter(isPermission),
       isSystem: doc.isSystem,
       order: doc.order,
     });

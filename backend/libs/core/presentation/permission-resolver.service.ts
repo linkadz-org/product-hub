@@ -11,7 +11,9 @@ interface CacheEntry {
   perms: Set<Permission>;
 }
 
-const EMPTY: Set<Permission> = new Set();
+// Frozen so a caller mutating the returned Set can't corrupt every other
+// cached fail-closed entry — every fail-closed path returns this same instance.
+const EMPTY: Set<Permission> = Object.freeze(new Set<Permission>());
 
 /**
  * Resolves what a user may do, right now, from the database — never from the
@@ -43,6 +45,17 @@ export class PermissionResolver {
   ) {}
 
   async permissionsFor(tenantId: string, userId: string): Promise<Set<Permission>> {
+    // Structural tenant boundary: Mongoose strips `undefined` filter keys, so
+    // a principal missing either id would make `findByKey` match another
+    // tenant's role of the same key. Unreachable today (`JwtPayload` always
+    // carries both), but fail closed rather than rely on that staying true.
+    if (!tenantId || !userId) {
+      this.logger.warn(
+        `Missing tenantId or userId (tenant=${tenantId || '<empty>'}, user=${userId || '<empty>'}) — denying all`,
+      );
+      return EMPTY;
+    }
+
     const cacheKey = `${tenantId}:${userId}`;
     const cached = this.cache.get(cacheKey);
     if (cached && Date.now() - cached.at < PERMISSION_CACHE_TTL_MS) {
@@ -81,13 +94,33 @@ export class PermissionResolver {
   }
 
   private async resolve(tenantId: string, userId: string): Promise<Set<Permission>> {
-    const roleKey = await this.users.findRoleKey(tenantId, userId);
+    let roleKey: string | null;
+    try {
+      roleKey = await this.users.findRoleKey(tenantId, userId);
+    } catch (err) {
+      this.logger.error(
+        `Failed to look up role key (tenant=${tenantId}, user=${userId}) — denying all`,
+        err instanceof Error ? err.stack : String(err),
+      );
+      return EMPTY;
+    }
+
     if (!roleKey) {
       this.logger.warn(`No role key for user (tenant=${tenantId}, user=${userId}) — denying all`);
       return EMPTY;
     }
 
-    const role = await this.roles.findByKey(tenantId, roleKey);
+    let role;
+    try {
+      role = await this.roles.findByKey(tenantId, roleKey);
+    } catch (err) {
+      this.logger.error(
+        `Failed to load role "${roleKey}" (tenant=${tenantId}, user=${userId}) — denying all`,
+        err instanceof Error ? err.stack : String(err),
+      );
+      return EMPTY;
+    }
+
     if (!role) {
       this.logger.warn(
         `Unknown role key "${roleKey}" (tenant=${tenantId}, user=${userId}) — denying all`,

@@ -43,6 +43,16 @@ export enum Permission {
 
   USER_READ = 'user.read',
   USER_READ_DETAIL = 'user.read.detail',
+  /**
+   * Escalation-equivalent to `SETTINGS_MANAGE`: `PATCH /v1/users/:id` (the
+   * only route this gates) can set any user's `role` field, including
+   * `admin`, so a holder of `USER_MANAGE` can grant themselves (or anyone)
+   * every permission there is. Parity with the pre-RBAC world holds today
+   * only because the seeded `admin` role is the sole holder — the moment a
+   * Settings UI lets someone build a "user manager" role from the permission
+   * catalogue, granting just this one silently hands out full admin. Treat it
+   * as equivalent to `SETTINGS_MANAGE` when composing custom roles.
+   */
   USER_MANAGE = 'user.manage',
 
   APIKEY_MANAGE = 'apikey.manage',

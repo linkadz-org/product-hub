@@ -67,7 +67,8 @@ export const DEFAULT_ROLES: DefaultRole[] = [
   },
   {
     key: 'guest', name: 'Guest', order: 4,
-    description: 'Read-only in the product UI. Review and tighten after upgrade.',
+    description: 'Read-only on content; can react, link, upload and save views. '
+      + 'Review and tighten after upgrade.',
     permissions: [...OPEN_READS, ...COMMON_SIX],
   },
 ];

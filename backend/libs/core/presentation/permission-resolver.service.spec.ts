@@ -77,4 +77,35 @@ describe('PermissionResolver', () => {
   it('accepts a scope argument and ignores it for now', async () => {
     expect(await resolver.can('t1', 'u1', Permission.ISSUE_WRITE, 'team:x')).toBe(true);
   });
+
+  it('fails closed when the user lookup throws', async () => {
+    users.findRoleKey.mockRejectedValue(new Error('db down'));
+    const set = await resolver.permissionsFor('t1', 'u1');
+    expect(set.size).toBe(0);
+  });
+
+  it('fails closed when the role repository throws', async () => {
+    roles.findByKey.mockRejectedValue(new Error('malformed role document'));
+    const set = await resolver.permissionsFor('t1', 'u1');
+    expect(set.size).toBe(0);
+  });
+
+  it('fails closed when tenantId is missing', async () => {
+    const set = await resolver.permissionsFor('', 'u1');
+    expect(set.size).toBe(0);
+    expect(users.findRoleKey).not.toHaveBeenCalled();
+  });
+
+  it('fails closed when userId is missing', async () => {
+    const set = await resolver.permissionsFor('t1', '');
+    expect(set.size).toBe(0);
+    expect(users.findRoleKey).not.toHaveBeenCalled();
+  });
+
+  it('returns the same frozen empty instance on every fail-closed path', async () => {
+    const a = await resolver.permissionsFor('', 'u1');
+    const b = await resolver.permissionsFor('t1', '');
+    expect(a).toBe(b);
+    expect(Object.isFrozen(a)).toBe(true);
+  });
 });

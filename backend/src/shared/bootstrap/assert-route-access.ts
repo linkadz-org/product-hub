@@ -164,7 +164,14 @@ export function reportRouteAccessGaps(app: INestApplication): void {
     for (const gap of gaps) {
       logger.warn(`${gap.method} ${gap.path} declares no @Requires, @Roles, or @Public`);
     }
-    logger.warn(`${gaps.length} of ${routes.length} route(s) declare no access control`);
+    const summary = `${gaps.length} of ${routes.length} route(s) declare no access control`;
+    // A clean result (0 gaps) is the expected steady state Part 2 depends on —
+    // logging it at `warn` trains people to ignore the one line that matters.
+    if (gaps.length === 0) {
+      logger.log(summary);
+    } else {
+      logger.warn(summary);
+    }
   } catch (err) {
     logger.error(
       'route-access check failed to run at all — skipping the whole report, not blocking boot.',
