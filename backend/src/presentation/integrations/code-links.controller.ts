@@ -1,6 +1,6 @@
 import { Controller, Delete, Get, Post, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
-import { AuthUser, Requires } from '@core/decorators';
+import { AuthenticatedOnly, AuthUser, Requires } from '@core/decorators';
 import { JwtPayload, Permission } from '@core/interfaces';
 import {
   ConnectGitHubUseCase,
@@ -21,8 +21,12 @@ import {
  * The workspace-facing half of the GitHub link: reading what arrived, and the
  * admin screen that sets it up.
  *
- * Both reading and managing the connection require `INTEGRATION_MANAGE` —
- * matching the other credential sections in Settings.
+ * Managing the connection requires `INTEGRATION_MANAGE`, matching the other
+ * credential sections in Settings. Reading linked commits/PRs only requires
+ * being signed in: the list backs the "Development" panel that renders
+ * unconditionally on every issue and roadmap item detail page, for every
+ * role — narrowing it needs a read-shaped permission that doesn't exist yet,
+ * which is deliberately out of scope here.
  */
 @ApiTags('Integrations')
 @ApiBearerAuth('JWT-auth')
@@ -36,7 +40,7 @@ export class CodeLinksController {
   ) {}
 
   @Get()
-  @Requires(Permission.INTEGRATION_MANAGE)
+  @AuthenticatedOnly()
   @ApiOperation({ summary: 'Commits and pull requests linked to an issue or backlog item' })
   async list(
     @AuthUser() auth: JwtPayload,
