@@ -1,6 +1,11 @@
 // Point the app at the throwaway e2e database BEFORE AppModule's ConfigModule
 // reads it. process.env wins over any .env file, so this is authoritative.
-process.env.MONGODB_URI = 'mongodb://localhost:27017/producthub_e2e';
+// Honour an externally-supplied MONGODB_URI (CI, a different local setup);
+// otherwise default to this repo's own docker-compose Mongo, which runs
+// with root credentials and authSource=admin (docker-compose.yml) — a bare
+// `mongodb://localhost:27017/...` fails auth against that stack.
+process.env.MONGODB_URI = process.env.MONGODB_URI
+  || 'mongodb://producthub:producthub@localhost:27017/producthub_e2e?authSource=admin';
 process.env.JWT_SECRET = process.env.JWT_SECRET || 'e2e-test-secret';
 
 import { INestApplication, ValidationPipe, VersioningType } from '@nestjs/common';
@@ -18,6 +23,7 @@ import { TeamEntity } from '@application/teams/domain/entities/team.entity';
 import { DEFAULT_TEAMS, TeamIssueType } from '@application/teams/domain/enums/team.enums';
 import { DEFAULT_TASK_STATUSES } from '@application/tasks/domain/enums/task.enums';
 import { jwtConstants } from '@application/auth/constants';
+import { EnsureDefaultRolesUseCase } from '@application/roles/use-cases/ensure-default-roles.use-case';
 
 /**
  * End-to-end test of `GET /v1/search` against a real MongoDB. Boots the *real*
@@ -80,8 +86,15 @@ describe('Search (e2e)', () => {
   const createDoc = (title: string, tok = token) =>
     call('POST', '/v1/docs', { title }, { authorization: `Bearer ${tok}` });
 
-  /** Seeds one tenant with an admin user + default task team, returns a signed JWT. */
+  /** Seeds one tenant with an admin user + default task team, returns a signed JWT.
+   *
+   *  Also seeds the tenant's five default roles via `EnsureDefaultRolesUseCase`
+   *  — this harness never goes through `RegisterUseCase`, the only place that
+   *  normally does it, so without this every `@Requires(...)` route would 403
+   *  for every role (`PermissionResolver` fails closed on a tenant with no
+   *  `roles` documents at all). */
   async function seedTenant(tenantId: string, email: string): Promise<string> {
+    await app.get(EnsureDefaultRolesUseCase).execute(tenantId);
     const users = app.get<IUserRepository>(IUserRepository);
     const teams = app.get<ITeamRepository>(ITeamRepository);
     // NOT `app.get(JwtService)`: the app registers *two* independent JwtModules

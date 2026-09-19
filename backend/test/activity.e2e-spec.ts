@@ -1,6 +1,11 @@
 // Point the app at the throwaway e2e database BEFORE AppModule's ConfigModule
 // reads it. process.env wins over any .env file, so this is authoritative.
-process.env.MONGODB_URI = 'mongodb://localhost:27017/producthub_e2e';
+// Honour an externally-supplied MONGODB_URI (CI, a different local setup);
+// otherwise default to this repo's own docker-compose Mongo, which runs
+// with root credentials and authSource=admin (docker-compose.yml) — a bare
+// `mongodb://localhost:27017/...` fails auth against that stack.
+process.env.MONGODB_URI = process.env.MONGODB_URI
+  || 'mongodb://producthub:producthub@localhost:27017/producthub_e2e?authSource=admin';
 process.env.JWT_SECRET = process.env.JWT_SECRET || 'e2e-test-secret';
 
 import { INestApplication, ValidationPipe, VersioningType } from '@nestjs/common';
@@ -23,6 +28,7 @@ import { ApiKeyScope } from '@application/api-keys/domain/api-key.enums';
 import { IAuditLogRepository } from '@application/audit-log/repositories/audit-log.repository';
 import { AuditEntity } from '@application/audit-log/domain/enums/audit.enums';
 import { PaginationDto } from '@module-shared/modules/pagination/pagination.dto';
+import { EnsureDefaultRolesUseCase } from '@application/roles/use-cases/ensure-default-roles.use-case';
 
 /**
  * End-to-end test of the activity timeline against a real MongoDB. Boots the
@@ -106,12 +112,19 @@ describe('Activity (e2e)', () => {
   const mcp = (method: string, path: string, body?: unknown) =>
     call(method, path, body, { 'x-api-key': mcpKey });
 
-  /** Seeds a tenant with an admin + default task team; returns the admin's JWT/id. */
+  /** Seeds a tenant with an admin + default task team; returns the admin's JWT/id.
+   *
+   *  Also seeds the tenant's five default roles via `EnsureDefaultRolesUseCase`
+   *  — this harness never goes through `RegisterUseCase`, the only place that
+   *  normally does it, so without this every `@Requires(...)` route would 403
+   *  for every role (`PermissionResolver` fails closed on a tenant with no
+   *  `roles` documents at all). */
   async function seedTenant(
     tenantId: string,
     email: string,
     name: string,
   ): Promise<{ token: string; userId: string }> {
+    await app.get(EnsureDefaultRolesUseCase).execute(tenantId);
     const teams = app.get<ITeamRepository>(ITeamRepository);
     const engineering = DEFAULT_TEAMS.find((t) => t.issueType === TeamIssueType.TASK)!;
     const team = TeamEntity.create({

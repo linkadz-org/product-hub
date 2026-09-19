@@ -1,6 +1,11 @@
 // Point the app at the throwaway e2e database BEFORE AppModule's ConfigModule
 // reads it. process.env wins over any .env file, so this is authoritative.
-process.env.MONGODB_URI = 'mongodb://localhost:27017/producthub_e2e';
+// Honour an externally-supplied MONGODB_URI (CI, a different local setup);
+// otherwise default to this repo's own docker-compose Mongo, which runs
+// with root credentials and authSource=admin (docker-compose.yml) — a bare
+// `mongodb://localhost:27017/...` fails auth against that stack.
+process.env.MONGODB_URI = process.env.MONGODB_URI
+  || 'mongodb://producthub:producthub@localhost:27017/producthub_e2e?authSource=admin';
 process.env.JWT_SECRET = process.env.JWT_SECRET || 'e2e-test-secret';
 
 import { INestApplication, ValidationPipe, VersioningType } from '@nestjs/common';
