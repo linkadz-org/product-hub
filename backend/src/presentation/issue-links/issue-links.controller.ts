@@ -1,7 +1,7 @@
 import { Body, Controller, Delete, Get, HttpCode, Param, Post, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
-import { AuthUser } from '@core/decorators';
-import { JwtPayload } from '@core/interfaces';
+import { AuthUser, Requires } from '@core/decorators';
+import { JwtPayload, Permission } from '@core/interfaces';
 import { EntityNotFoundException } from '@core/exceptions';
 import {
   CreateIssueLinkUseCase,
@@ -23,6 +23,9 @@ export class IssueLinksController {
   ) {}
 
   @Get()
+  // Part 2: kind-aware — same deliberate placeholder as GET /issues. All five
+  // seeded roles hold both today, so declaring both preserves today's verdict.
+  @Requires(Permission.ISSUE_READ_TASK, Permission.ISSUE_READ_BUG)
   @ApiOperation({ summary: "An issue's relationships, resolved to the linked issue" })
   async list(
     @AuthUser() auth: JwtPayload,
@@ -36,6 +39,7 @@ export class IssueLinksController {
   }
 
   @Post()
+  @Requires(Permission.ISSUELINK_WRITE)
   @ApiOperation({ summary: "Link two issues (task↔bug allowed); returns the source issue's relations" })
   async create(
     @AuthUser() auth: JwtPayload,
@@ -59,6 +63,7 @@ export class IssueLinksController {
 
   @Delete(':id')
   @HttpCode(204)
+  @Requires(Permission.ISSUELINK_WRITE)
   @ApiOperation({ summary: 'Remove a relationship' })
   async remove(@AuthUser() auth: JwtPayload, @Param('id') id: string): Promise<void> {
     const result = await this.deleteLink.execute({ tenantId: auth.tenantId, id });

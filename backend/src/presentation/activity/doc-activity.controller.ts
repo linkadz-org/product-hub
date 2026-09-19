@@ -1,7 +1,7 @@
 import { Body, Controller, Delete, Get, Param, Patch, Post } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
-import { AuthUser, Roles } from '@core/decorators';
-import { JwtPayload, Role } from '@core/interfaces';
+import { AuthUser, Requires } from '@core/decorators';
+import { JwtPayload, Permission } from '@core/interfaces';
 import { EntityNotFoundException, ForbiddenDomainException } from '@core/exceptions';
 import {
   GetDocCommentsUseCase,
@@ -47,6 +47,7 @@ export class DocActivityController {
 
   /** Open threads per page — the badges in the doc's page rail, in one request. */
   @Get('comment-counts')
+  @Requires(Permission.DOC_READ)
   @ApiOperation({ summary: 'Unresolved thread counts for every page of a doc' })
   async counts(
     @AuthUser() auth: JwtPayload,
@@ -57,6 +58,7 @@ export class DocActivityController {
   }
 
   @Get('pages/:pageId/comments')
+  @Requires(Permission.DOC_READ)
   @ApiOperation({ summary: 'Comments on a doc page (resolved ones included)' })
   async list(
     @AuthUser() auth: JwtPayload,
@@ -67,7 +69,7 @@ export class DocActivityController {
   }
 
   @Post('pages/:pageId/comments')
-  @Roles(Role.ADMIN, Role.TESTER, Role.PRODUCT, Role.DEVELOPER)
+  @Requires(Permission.COMMENT_WRITE)
   @ApiOperation({ summary: 'Comment on a passage (or on the page, with no anchor)' })
   async create(
     @AuthUser() auth: JwtPayload,
@@ -88,7 +90,7 @@ export class DocActivityController {
   }
 
   @Patch('pages/:pageId/comments/:commentId')
-  @Roles(Role.ADMIN, Role.TESTER, Role.PRODUCT, Role.DEVELOPER)
+  @Requires(Permission.COMMENT_WRITE)
   @ApiOperation({ summary: 'Edit a comment (author or admin)' })
   async update(
     @AuthUser() auth: JwtPayload,
@@ -114,7 +116,7 @@ export class DocActivityController {
 
   /** Resolve / reopen. Addressed to any comment in the thread; lands on its root. */
   @Post('pages/:pageId/comments/:commentId/resolve')
-  @Roles(Role.ADMIN, Role.TESTER, Role.PRODUCT, Role.DEVELOPER)
+  @Requires(Permission.COMMENT_WRITE)
   @ApiOperation({ summary: 'Resolve or reopen a thread (author or admin)' })
   async resolve(
     @AuthUser() auth: JwtPayload,
@@ -140,7 +142,7 @@ export class DocActivityController {
   }
 
   @Delete('pages/:pageId/comments/:commentId')
-  @Roles(Role.ADMIN, Role.TESTER, Role.PRODUCT, Role.DEVELOPER)
+  @Requires(Permission.COMMENT_WRITE)
   @ApiOperation({ summary: 'Delete a comment — a thread root takes its replies with it' })
   async remove(
     @AuthUser() auth: JwtPayload,

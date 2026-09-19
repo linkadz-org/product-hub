@@ -1,7 +1,7 @@
 import { Body, Controller, Delete, Get, Param, Patch, Post } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
-import { AuthUser, Roles } from '@core/decorators';
-import { JwtPayload, Role } from '@core/interfaces';
+import { AuthUser, Requires } from '@core/decorators';
+import { JwtPayload, Permission } from '@core/interfaces';
 import { EntityNotFoundException, ForbiddenDomainException } from '@core/exceptions';
 import {
   GetIssueCommentsUseCase,
@@ -32,6 +32,10 @@ export class IssueActivityController {
   ) {}
 
   @Get()
+  // Part 2: kind-aware — same deliberate placeholder as GET /issues. A comment
+  // thread hangs off an issue whose kind isn't known here; all five seeded
+  // roles hold both today, so declaring both preserves today's verdict.
+  @Requires(Permission.ISSUE_READ_TASK, Permission.ISSUE_READ_BUG)
   @ApiOperation({ summary: 'List an issue’s activity (comments)' })
   async list(
     @AuthUser() auth: JwtPayload,
@@ -42,7 +46,7 @@ export class IssueActivityController {
   }
 
   @Post()
-  @Roles(Role.ADMIN, Role.TESTER, Role.PRODUCT, Role.DEVELOPER)
+  @Requires(Permission.COMMENT_WRITE)
   @ApiOperation({ summary: 'Add a comment (bug mentions notify the inbox)' })
   async create(
     @AuthUser() auth: JwtPayload,
@@ -61,7 +65,7 @@ export class IssueActivityController {
   }
 
   @Patch(':commentId')
-  @Roles(Role.ADMIN, Role.TESTER, Role.PRODUCT, Role.DEVELOPER)
+  @Requires(Permission.COMMENT_WRITE)
   @ApiOperation({ summary: 'Edit a comment (author or admin)' })
   async update(
     @AuthUser() auth: JwtPayload,
@@ -86,7 +90,7 @@ export class IssueActivityController {
   }
 
   @Delete(':commentId')
-  @Roles(Role.ADMIN, Role.TESTER, Role.PRODUCT, Role.DEVELOPER)
+  @Requires(Permission.COMMENT_WRITE)
   @ApiOperation({ summary: 'Delete a comment (author or admin)' })
   async remove(
     @AuthUser() auth: JwtPayload,

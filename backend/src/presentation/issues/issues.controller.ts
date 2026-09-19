@@ -9,8 +9,8 @@ import {
   Query,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
-import { AuthUser, Roles } from '@core/decorators';
-import { JwtPayload, Role } from '@core/interfaces';
+import { AuthUser, Requires } from '@core/decorators';
+import { JwtPayload, Permission, Role } from '@core/interfaces';
 import { EntityNotFoundException } from '@core/exceptions';
 import { IServiceListResponse, ServiceResponse } from '@core/helpers';
 import {
@@ -46,6 +46,12 @@ export class IssuesController {
   ) {}
 
   @Get()
+  // Part 2: kind-aware. Bugs and tasks share this route (`?kind=`), so for now a
+  // caller must hold both read permissions; a later plan makes this route
+  // kind-aware, at which point holding only one of the two must be enough to
+  // read that kind. All five seeded roles hold both today, so this is a
+  // no-op on today's verdict.
+  @Requires(Permission.ISSUE_READ_TASK, Permission.ISSUE_READ_BUG)
   @ApiOperation({ summary: 'List issues (filter by kind, team, assignee, status, backlog item…)' })
   async list(
     @AuthUser() auth: JwtPayload,
@@ -61,7 +67,7 @@ export class IssuesController {
   }
 
   @Post()
-  @Roles(Role.ADMIN, Role.TESTER, Role.PRODUCT, Role.DEVELOPER)
+  @Requires(Permission.ISSUE_WRITE)
   @ApiOperation({ summary: 'Create an issue (task or bug)' })
   async create(
     @AuthUser() auth: JwtPayload,
@@ -78,6 +84,8 @@ export class IssuesController {
   }
 
   @Get(':id')
+  // Part 2: kind-aware — same placeholder as the list route above.
+  @Requires(Permission.ISSUE_READ_TASK, Permission.ISSUE_READ_BUG)
   @ApiOperation({ summary: 'Get an issue' })
   async findOne(
     @AuthUser() auth: JwtPayload,
@@ -97,7 +105,7 @@ export class IssuesController {
   }
 
   @Patch(':id')
-  @Roles(Role.ADMIN, Role.TESTER, Role.PRODUCT, Role.DEVELOPER)
+  @Requires(Permission.ISSUE_WRITE)
   @ApiOperation({ summary: 'Update an issue' })
   async update(
     @AuthUser() auth: JwtPayload,
@@ -117,7 +125,7 @@ export class IssuesController {
   }
 
   @Patch(':id/status')
-  @Roles(Role.ADMIN, Role.TESTER, Role.PRODUCT, Role.DEVELOPER)
+  @Requires(Permission.ISSUE_WRITE)
   @ApiOperation({ summary: 'Move an issue to another status column' })
   async changeStatus(
     @AuthUser() auth: JwtPayload,
@@ -137,7 +145,7 @@ export class IssuesController {
   }
 
   @Delete(':id')
-  @Roles(Role.ADMIN, Role.TESTER, Role.PRODUCT, Role.DEVELOPER)
+  @Requires(Permission.ISSUE_DELETE)
   @ApiOperation({ summary: 'Delete an issue (deleting a bug is admin/product only)' })
   async remove(
     @AuthUser() auth: JwtPayload,
