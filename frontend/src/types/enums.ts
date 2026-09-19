@@ -21,6 +21,63 @@ export enum Role {
   DEVELOPER = 'developer',
 }
 
+/** Mirrors backend/libs/core/interfaces/permission.enum.ts — keep in sync.
+ *  A backend test fails if these two lists drift. */
+export enum Permission {
+  ISSUE_READ_TASK = 'issue.read.task',
+  ISSUE_READ_BUG = 'issue.read.bug',
+  ISSUE_WRITE = 'issue.write',
+  ISSUE_DELETE = 'issue.delete',
+
+  COMMENT_WRITE = 'comment.write',
+  COMMENT_MODERATE = 'comment.moderate',
+
+  REPORT_READ = 'report.read',
+  REPORT_WRITE = 'report.write',
+  REPORT_DELETE = 'report.delete',
+
+  PROJECT_READ = 'project.read',
+  PROJECT_WRITE = 'project.write',
+  PROJECT_MANAGE = 'project.manage',
+
+  GROUP_WRITE = 'group.write',
+
+  DOC_READ = 'doc.read',
+  DOC_WRITE = 'doc.write',
+  DOC_MANAGE = 'doc.manage',
+
+  ROADMAP_READ = 'roadmap.read',
+  ROADMAP_WRITE = 'roadmap.write',
+  ROADMAP_MANAGE = 'roadmap.manage',
+  ROADMAP_DELETE = 'roadmap.delete',
+
+  OKR_READ = 'okr.read',
+  OKR_WRITE = 'okr.write',
+  OKR_DELETE = 'okr.delete',
+
+  TEAM_READ = 'team.read',
+  TEAM_MANAGE = 'team.manage',
+
+  CYCLE_READ = 'cycle.read',
+  CYCLE_MANAGE = 'cycle.manage',
+
+  USER_READ = 'user.read',
+  USER_READ_DETAIL = 'user.read.detail',
+  USER_MANAGE = 'user.manage',
+
+  APIKEY_MANAGE = 'apikey.manage',
+  MCP_READ = 'mcp.read',
+  SETTINGS_MANAGE = 'settings.manage',
+  INTEGRATION_MANAGE = 'integration.manage',
+  UPLOAD_CREATE = 'upload.create',
+
+  SAVEDVIEW_WRITE = 'savedview.write',
+  SAVEDVIEW_SHARE = 'savedview.share',
+  ISSUELINK_WRITE = 'issuelink.write',
+  REACTION_WRITE = 'reaction.write',
+  ACTIVITY_READ = 'activity.read',
+}
+
 export enum ProjectEnvironment {
   DEVELOPMENT = 'development',
   STAGING = 'staging',
