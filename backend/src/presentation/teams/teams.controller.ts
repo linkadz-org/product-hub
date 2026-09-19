@@ -9,8 +9,8 @@ import {
   Put,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
-import { AuthUser, Roles } from '@core/decorators';
-import { JwtPayload, Role } from '@core/interfaces';
+import { AuthUser, Requires } from '@core/decorators';
+import { JwtPayload, Permission } from '@core/interfaces';
 import { EntityNotFoundException } from '@core/exceptions';
 import {
   CreateTeamUseCase,
@@ -51,6 +51,7 @@ export class TeamsController {
   ) {}
 
   @Get()
+  @Requires(Permission.TEAM_READ)
   @ApiOperation({ summary: 'List teams (any authenticated user — drives the nav)' })
   async list(@AuthUser() auth: JwtPayload): Promise<TeamResponseDto[]> {
     const teams = (await this.getTeams.execute({ tenantId: auth.tenantId })).getValue();
@@ -60,7 +61,7 @@ export class TeamsController {
   }
 
   @Post()
-  @Roles(Role.ADMIN, Role.PRODUCT)
+  @Requires(Permission.TEAM_MANAGE)
   @ApiOperation({ summary: 'Add a team' })
   async create(
     @AuthUser() auth: JwtPayload,
@@ -73,7 +74,7 @@ export class TeamsController {
   }
 
   @Patch(':id')
-  @Roles(Role.ADMIN, Role.PRODUCT)
+  @Requires(Permission.TEAM_MANAGE)
   @ApiOperation({ summary: 'Rename or archive a team (defaults cannot be archived)' })
   async update(
     @AuthUser() auth: JwtPayload,
@@ -99,7 +100,7 @@ export class TeamsController {
   }
 
   @Put(':id/statuses')
-  @Roles(Role.ADMIN, Role.PRODUCT)
+  @Requires(Permission.TEAM_MANAGE)
   @ApiOperation({
     summary: "Replace a team's board columns (built-ins can be renamed/reordered, not removed)",
   })
@@ -119,7 +120,7 @@ export class TeamsController {
   }
 
   @Put(':id/labels')
-  @Roles(Role.ADMIN, Role.PRODUCT)
+  @Requires(Permission.TEAM_MANAGE)
   @ApiOperation({ summary: "Replace a team's item labels (shared by its tasks/bugs; may be empty)" })
   async setLabels(
     @AuthUser() auth: JwtPayload,
@@ -137,7 +138,7 @@ export class TeamsController {
   }
 
   @Put(':id/custom-fields')
-  @Roles(Role.ADMIN, Role.PRODUCT)
+  @Requires(Permission.TEAM_MANAGE)
   @ApiOperation({ summary: "Replace a team's custom fields (shared by its tasks/bugs; may be empty)" })
   async setCustomFields(
     @AuthUser() auth: JwtPayload,
@@ -155,7 +156,7 @@ export class TeamsController {
   }
 
   @Post(':id/share')
-  @Roles(Role.ADMIN, Role.PRODUCT)
+  @Requires(Permission.TEAM_MANAGE)
   @ApiOperation({ summary: 'Toggle a team board public read-only link (admin/product)' })
   async share(
     @AuthUser() auth: JwtPayload,
