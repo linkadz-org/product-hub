@@ -1,7 +1,7 @@
 import { Body, Controller, Delete, Get, Param, Post } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
-import { AuthUser, Roles } from '@core/decorators';
-import { JwtPayload, Role } from '@core/interfaces';
+import { AuthUser, Requires } from '@core/decorators';
+import { JwtPayload, Permission } from '@core/interfaces';
 import { EntityNotFoundException } from '@core/exceptions';
 import {
   GenerateApiKeyUseCase,
@@ -22,7 +22,7 @@ export class ApiKeysController {
   ) {}
 
   @Get()
-  @Roles(Role.ADMIN, Role.PRODUCT, Role.DEVELOPER)
+  @Requires(Permission.APIKEY_MANAGE)
   @ApiOperation({ summary: "List API keys (masked; admin sees all, others see only their own)" })
   async list(@AuthUser() auth: JwtPayload): Promise<ApiKeyResponseDto[]> {
     const result = await this.getKeys.execute({
@@ -34,7 +34,7 @@ export class ApiKeysController {
   }
 
   @Post()
-  @Roles(Role.ADMIN, Role.PRODUCT, Role.DEVELOPER)
+  @Requires(Permission.APIKEY_MANAGE)
   @ApiOperation({ summary: 'Generate an API key (secret shown once)' })
   async create(
     @AuthUser() auth: JwtPayload,
@@ -51,7 +51,7 @@ export class ApiKeysController {
   }
 
   @Delete(':id')
-  @Roles(Role.ADMIN, Role.PRODUCT, Role.DEVELOPER)
+  @Requires(Permission.APIKEY_MANAGE)
   @ApiOperation({ summary: 'Revoke an API key (admin can revoke any; others only their own)' })
   async remove(
     @AuthUser() auth: JwtPayload,

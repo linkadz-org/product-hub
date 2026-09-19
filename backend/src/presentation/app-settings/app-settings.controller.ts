@@ -1,7 +1,7 @@
 import { BadRequestException, Body, Controller, Get, Put } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
-import { AuthUser, Roles } from '@core/decorators';
-import { JwtPayload, Role } from '@core/interfaces';
+import { AuthUser, Requires } from '@core/decorators';
+import { JwtPayload, Permission } from '@core/interfaces';
 import { BugStatusConfig } from '@application/bugs/domain/enums/bug.enums';
 import { TaskStatusConfig } from '@application/tasks/domain/enums/task.enums';
 import {
@@ -68,7 +68,7 @@ export class AppSettingsController {
   }
 
   @Get()
-  @Roles(Role.ADMIN)
+  @Requires(Permission.SETTINGS_MANAGE)
   @ApiOperation({ summary: 'Get tenant settings (admin)' })
   async get(@AuthUser() auth: JwtPayload): Promise<AppSettingsResponseDto> {
     const result = await this.getSettings.execute({ tenantId: auth.tenantId });
@@ -76,6 +76,7 @@ export class AppSettingsController {
   }
 
   @Get('bug-statuses')
+  @Requires(Permission.TEAM_READ)
   @ApiOperation({ summary: 'Get the tenant bug board columns (any authenticated user)' })
   async getBugStatuses(@AuthUser() auth: JwtPayload): Promise<BugStatusConfig[]> {
     const result = await this.getSettings.execute({ tenantId: auth.tenantId });
@@ -83,6 +84,7 @@ export class AppSettingsController {
   }
 
   @Get('task-statuses')
+  @Requires(Permission.TEAM_READ)
   @ApiOperation({ summary: 'Get the tenant task board columns (any authenticated user)' })
   async getTaskStatuses(@AuthUser() auth: JwtPayload): Promise<TaskStatusConfig[]> {
     const result = await this.getSettings.execute({ tenantId: auth.tenantId });
@@ -90,7 +92,7 @@ export class AppSettingsController {
   }
 
   @Put('webhooks')
-  @Roles(Role.ADMIN)
+  @Requires(Permission.SETTINGS_MANAGE)
   @ApiOperation({ summary: 'Replace webhook configuration (admin)' })
   async putWebhooks(
     @AuthUser() auth: JwtPayload,
@@ -101,7 +103,7 @@ export class AppSettingsController {
   }
 
   @Put('bug-statuses')
-  @Roles(Role.ADMIN)
+  @Requires(Permission.SETTINGS_MANAGE)
   @ApiOperation({ summary: 'Rename / recolor / reorder / add bug board columns (admin)' })
   async putBugStatuses(
     @AuthUser() auth: JwtPayload,
@@ -115,7 +117,7 @@ export class AppSettingsController {
   }
 
   @Put('task-statuses')
-  @Roles(Role.ADMIN)
+  @Requires(Permission.SETTINGS_MANAGE)
   @ApiOperation({ summary: 'Rename / recolor / reorder / add task board columns (admin)' })
   async putTaskStatuses(
     @AuthUser() auth: JwtPayload,
@@ -129,7 +131,7 @@ export class AppSettingsController {
   }
 
   @Put('storage')
-  @Roles(Role.ADMIN)
+  @Requires(Permission.SETTINGS_MANAGE)
   @ApiOperation({ summary: 'Update cloud-storage config for media uploads (admin)' })
   async putStorage(
     @AuthUser() auth: JwtPayload,

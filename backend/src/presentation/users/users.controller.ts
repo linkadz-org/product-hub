@@ -11,8 +11,8 @@ import {
   BadRequestException,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
-import { AuthUser, Roles } from '@core/decorators';
-import { JwtPayload, Role } from '@core/interfaces';
+import { AuthenticatedOnly, AuthUser, Requires } from '@core/decorators';
+import { JwtPayload, Permission } from '@core/interfaces';
 import { EntityNotFoundException } from '@core/exceptions';
 import { IServiceListResponse, ServiceResponse } from '@core/helpers';
 import { ROLE_NOT_FOUND, roleErrorBody } from '@application/roles/domain/role-error-codes';
@@ -58,6 +58,7 @@ export class UsersController {
 
   // Self-service — declared before ':id' routes. Any authenticated user.
   @Put('me/password')
+  @AuthenticatedOnly()
   @ApiOperation({ summary: 'Change your own password' })
   async changeOwnPassword(
     @AuthUser() auth: JwtPayload,
@@ -72,6 +73,7 @@ export class UsersController {
   // the client first (`/uploads`); this only stores the resulting URL. Reads the
   // owner from the token, so a user can only change their own.
   @Put('me/avatar')
+  @AuthenticatedOnly()
   @ApiOperation({ summary: 'Set or remove your avatar' })
   async putMyAvatar(
     @AuthUser() auth: JwtPayload,
@@ -88,6 +90,7 @@ export class UsersController {
   // Personal-board columns are private to each user. Both routes read the owner
   // from the token, so no one can see or edit another person's board.
   @Get('me/personal-statuses')
+  @AuthenticatedOnly()
   @ApiOperation({ summary: 'Get your private personal-board columns' })
   async getMyPersonalStatuses(
     @AuthUser() auth: JwtPayload,
@@ -98,6 +101,7 @@ export class UsersController {
   }
 
   @Put('me/personal-statuses')
+  @AuthenticatedOnly()
   @ApiOperation({ summary: 'Add / rename / recolour / reorder / remove your personal-board columns' })
   async putMyPersonalStatuses(
     @AuthUser() auth: JwtPayload,
@@ -111,7 +115,7 @@ export class UsersController {
   @Get()
   // Read-only people list — any member needs it to @-mention teammates and see
   // assignee names. Writes (create/update/delete) stay admin-only below.
-  @Roles(Role.ADMIN, Role.PRODUCT, Role.TESTER, Role.DEVELOPER)
+  @Requires(Permission.USER_READ)
   @ApiOperation({ summary: 'List users in your tenant' })
   async list(
     @AuthUser() auth: JwtPayload,
@@ -128,7 +132,7 @@ export class UsersController {
   }
 
   @Post()
-  @Roles(Role.ADMIN)
+  @Requires(Permission.USER_MANAGE)
   @ApiOperation({ summary: 'Create a user in your tenant' })
   async create(
     @AuthUser() auth: JwtPayload,
@@ -148,7 +152,7 @@ export class UsersController {
   }
 
   @Get(':id')
-  @Roles(Role.ADMIN, Role.PRODUCT)
+  @Requires(Permission.USER_READ_DETAIL)
   @ApiOperation({ summary: 'Get a user by id' })
   async findOne(
     @AuthUser() auth: JwtPayload,
@@ -160,7 +164,7 @@ export class UsersController {
   }
 
   @Patch(':id')
-  @Roles(Role.ADMIN)
+  @Requires(Permission.USER_MANAGE)
   @ApiOperation({ summary: 'Update a user (name / role)' })
   async update(
     @AuthUser() auth: JwtPayload,
@@ -186,7 +190,7 @@ export class UsersController {
   // with a name/role update. No email infra exists, so the new password is set
   // directly and the admin relays it to the user out-of-band.
   @Patch(':id/password')
-  @Roles(Role.ADMIN)
+  @Requires(Permission.USER_MANAGE)
   @ApiOperation({ summary: "Reset another user's password" })
   async resetPassword(
     @AuthUser() auth: JwtPayload,
@@ -203,7 +207,7 @@ export class UsersController {
   }
 
   @Delete(':id')
-  @Roles(Role.ADMIN)
+  @Requires(Permission.USER_MANAGE)
   @ApiOperation({ summary: 'Delete a user' })
   async remove(
     @AuthUser() auth: JwtPayload,

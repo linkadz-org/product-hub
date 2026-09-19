@@ -1,6 +1,6 @@
 import { Body, Controller, Get, Post } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
-import { AuthUser, Public } from '@core/decorators';
+import { AuthenticatedOnly, AuthUser, Public } from '@core/decorators';
 import { JwtPayload } from '@core/interfaces';
 import {
   ConflictException,
@@ -48,6 +48,7 @@ export class AuthController {
   }
 
   @Get('me')
+  @AuthenticatedOnly()
   @ApiBearerAuth('JWT-auth')
   @ApiOperation({ summary: 'Get the current authenticated user' })
   async me(@AuthUser() auth: JwtPayload): Promise<UserResponseDto> {

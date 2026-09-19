@@ -11,8 +11,8 @@ import {
   Post,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
-import { AuthUser, Roles } from '@core/decorators';
-import { JwtPayload, Role } from '@core/interfaces';
+import { AuthUser, Requires } from '@core/decorators';
+import { JwtPayload, Permission } from '@core/interfaces';
 import {
   RoleErrorCode,
   RoleUseCaseError,
@@ -28,10 +28,8 @@ import { CreateRoleDto, DeleteRoleDto, UpdateRoleDto } from '@application/roles/
 import { RoleResponseDto } from '@application/roles/dtos/role.response.dto';
 
 /**
- * All four routes carry `@Roles(Role.ADMIN)` for now. Task 10 converts them
- * to `@Requires(Permission.SETTINGS_MANAGE)` alongside the other settings
- * routes, once `@Requires` exists (Task 8) — deliberately not done here so
- * the migration stays uniform across every settings route at once.
+ * All four routes carry `@Requires(Permission.SETTINGS_MANAGE)`, alongside
+ * the other settings routes.
  */
 @ApiTags('Roles')
 @ApiBearerAuth('JWT-auth')
@@ -45,14 +43,14 @@ export class RolesController {
   ) {}
 
   @Get()
-  @Roles(Role.ADMIN)
+  @Requires(Permission.SETTINGS_MANAGE)
   @ApiOperation({ summary: 'List the tenant\'s roles (system + custom)' })
   async list(@AuthUser() auth: JwtPayload): Promise<RoleResponseDto[]> {
     return this.listRoles.execute({ tenantId: auth.tenantId });
   }
 
   @Post()
-  @Roles(Role.ADMIN)
+  @Requires(Permission.SETTINGS_MANAGE)
   @ApiOperation({ summary: 'Create a custom role' })
   async create(
     @AuthUser() auth: JwtPayload,
@@ -66,7 +64,7 @@ export class RolesController {
   }
 
   @Patch(':key')
-  @Roles(Role.ADMIN)
+  @Requires(Permission.SETTINGS_MANAGE)
   @ApiOperation({ summary: 'Rename or re-permission a role (system roles can be edited, not deleted)' })
   async update(
     @AuthUser() auth: JwtPayload,
@@ -81,7 +79,7 @@ export class RolesController {
   }
 
   @Delete(':key')
-  @Roles(Role.ADMIN)
+  @Requires(Permission.SETTINGS_MANAGE)
   @ApiOperation({ summary: 'Delete a custom role (system roles cannot be deleted)' })
   async remove(
     @AuthUser() auth: JwtPayload,

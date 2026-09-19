@@ -1,7 +1,7 @@
 import { Controller, Delete, Get, Post, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
-import { AuthUser, Roles } from '@core/decorators';
-import { JwtPayload, Role } from '@core/interfaces';
+import { AuthUser, Requires } from '@core/decorators';
+import { JwtPayload, Permission } from '@core/interfaces';
 import {
   ConnectGitHubUseCase,
   DisconnectGitHubUseCase,
@@ -21,8 +21,7 @@ import {
  * The workspace-facing half of the GitHub link: reading what arrived, and the
  * admin screen that sets it up.
  *
- * Reads are open to any authenticated member — linked commits are shown on the
- * detail pages everyone already uses. Managing the connection is admin-only,
+ * Both reading and managing the connection require `INTEGRATION_MANAGE` —
  * matching the other credential sections in Settings.
  */
 @ApiTags('Integrations')
@@ -37,6 +36,7 @@ export class CodeLinksController {
   ) {}
 
   @Get()
+  @Requires(Permission.INTEGRATION_MANAGE)
   @ApiOperation({ summary: 'Commits and pull requests linked to an issue or backlog item' })
   async list(
     @AuthUser() auth: JwtPayload,
@@ -50,7 +50,7 @@ export class CodeLinksController {
   }
 
   @Get('github')
-  @Roles(Role.ADMIN)
+  @Requires(Permission.INTEGRATION_MANAGE)
   @ApiOperation({ summary: "The workspace's GitHub connection (admin)" })
   async github(@AuthUser() auth: JwtPayload): Promise<GitHubConnectionDto> {
     const result = await this.getConnection.execute({ tenantId: auth.tenantId });
@@ -58,7 +58,7 @@ export class CodeLinksController {
   }
 
   @Post('github/connect')
-  @Roles(Role.ADMIN)
+  @Requires(Permission.INTEGRATION_MANAGE)
   @ApiOperation({
     summary: 'Mint a webhook URL and signing secret (admin). Repeating this replaces both.',
   })
@@ -68,7 +68,7 @@ export class CodeLinksController {
   }
 
   @Delete('github')
-  @Roles(Role.ADMIN)
+  @Requires(Permission.INTEGRATION_MANAGE)
   @ApiOperation({ summary: 'Disconnect GitHub — the webhook URL stops answering (admin)' })
   async disconnectGitHub(@AuthUser() auth: JwtPayload): Promise<GitHubConnectionDto> {
     const result = await this.disconnect.execute({ tenantId: auth.tenantId });
