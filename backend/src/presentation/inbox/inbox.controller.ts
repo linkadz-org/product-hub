@@ -1,6 +1,6 @@
 import { Body, Controller, Get, Post } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
-import { AuthUser } from '@core/decorators';
+import { AuthUser, AuthenticatedOnly } from '@core/decorators';
 import { JwtPayload } from '@core/interfaces';
 import {
   GetInboxUseCase,
@@ -21,6 +21,8 @@ export class InboxController {
   ) {}
 
   @Get()
+  // Own data only — the caller's own inbox.
+  @AuthenticatedOnly()
   @ApiOperation({ summary: 'Your inbox — mentions + assigned bugs' })
   async inbox(@AuthUser() auth: JwtPayload): Promise<InboxResponseDto> {
     const result = await this.getInbox.execute({ tenantId: auth.tenantId, userId: auth.userId });
@@ -28,6 +30,7 @@ export class InboxController {
   }
 
   @Post('seen')
+  @AuthenticatedOnly()
   @ApiOperation({ summary: 'Mark all notifications read' })
   async seen(@AuthUser() auth: JwtPayload): Promise<{ ok: true }> {
     await this.markSeen.execute({ userId: auth.userId, tenantId: auth.tenantId });
@@ -35,6 +38,7 @@ export class InboxController {
   }
 
   @Post('read')
+  @AuthenticatedOnly()
   @ApiOperation({ summary: 'Mark one notification read (by its key)' })
   async read(
     @AuthUser() auth: JwtPayload,

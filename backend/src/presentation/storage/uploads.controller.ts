@@ -8,8 +8,8 @@ import {
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { ApiBearerAuth, ApiConsumes, ApiOperation, ApiTags } from '@nestjs/swagger';
-import { AuthUser, Roles } from '@core/decorators';
-import { JwtPayload, Role } from '@core/interfaces';
+import { AuthUser, Requires } from '@core/decorators';
+import { JwtPayload, Permission } from '@core/interfaces';
 import {
   UploadMediaUseCase,
   UploadedMediaResult,
@@ -32,6 +32,7 @@ export class UploadsController {
   ) {}
 
   @Post()
+  @Requires(Permission.UPLOAD_CREATE)
   @UseInterceptors(FileInterceptor('file', { limits: { fileSize: HARD_LIMIT_BYTES } }))
   @ApiConsumes('multipart/form-data')
   @ApiOperation({ summary: 'Upload an image or short video to the tenant storage' })
@@ -49,7 +50,7 @@ export class UploadsController {
   }
 
   @Post('test-connection')
-  @Roles(Role.ADMIN)
+  @Requires(Permission.SETTINGS_MANAGE)
   @ApiOperation({ summary: 'Check whether the storage credentials work (admin)' })
   async testConnection(
     @AuthUser() auth: JwtPayload,

@@ -1,7 +1,7 @@
 import { Controller, Get, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
-import { AuthUser } from '@core/decorators';
-import { JwtPayload, Role } from '@core/interfaces';
+import { AuthUser, Requires } from '@core/decorators';
+import { JwtPayload, Permission, Role } from '@core/interfaces';
 import { EntityNotFoundException } from '@core/exceptions';
 import { IServiceListResponse, ServiceResponse } from '@core/helpers';
 import { PaginationDto } from '@module-shared/modules/pagination/pagination.dto';
@@ -17,6 +17,7 @@ export class ActivityLogController {
   constructor(private readonly getActivity: GetActivityUseCase) {}
 
   @Get()
+  @Requires(Permission.ACTIVITY_READ)
   @ApiOperation({ summary: "One object's change history (behind its own visibility guard)" })
   async list(
     @AuthUser() auth: JwtPayload,

@@ -1,6 +1,6 @@
 import { Body, Controller, Delete, Get, Param, Post } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
-import { AuthUser } from '@core/decorators';
+import { AuthUser, AuthenticatedOnly } from '@core/decorators';
 import { JwtPayload } from '@core/interfaces';
 import { EntityNotFoundException } from '@core/exceptions';
 import {
@@ -24,6 +24,8 @@ export class FavouritesController {
   ) {}
 
   @Get()
+  // Own data only — the caller's own favourites.
+  @AuthenticatedOnly()
   @ApiOperation({ summary: 'Your pinned entities (sidebar favourites)' })
   async list(@AuthUser() auth: JwtPayload): Promise<FavouriteResponseDto[]> {
     const result = await this.getFavourites.execute({
@@ -35,6 +37,7 @@ export class FavouritesController {
   }
 
   @Post()
+  @AuthenticatedOnly()
   @ApiOperation({ summary: 'Pin an entity' })
   async add(
     @AuthUser() auth: JwtPayload,
@@ -52,6 +55,7 @@ export class FavouritesController {
   }
 
   @Delete(':kind/:refId')
+  @AuthenticatedOnly()
   @ApiOperation({ summary: 'Unpin an entity' })
   async remove(
     @AuthUser() auth: JwtPayload,

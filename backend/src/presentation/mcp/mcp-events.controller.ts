@@ -1,7 +1,7 @@
 import { Controller, Get, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
-import { AuthUser, Roles } from '@core/decorators';
-import { JwtPayload, Role } from '@core/interfaces';
+import { AuthUser, Requires } from '@core/decorators';
+import { JwtPayload, Permission } from '@core/interfaces';
 import { IServiceListResponse, ServiceResponse } from '@core/helpers';
 import { PaginationDto } from '@module-shared/modules/pagination/pagination.dto';
 import { GetMcpEventsUseCase } from '@application/mcp/use-cases';
@@ -21,7 +21,7 @@ export class McpEventsController {
   constructor(private readonly getEvents: GetMcpEventsUseCase) {}
 
   @Get('events')
-  @Roles(Role.ADMIN, Role.PRODUCT, Role.DEVELOPER)
+  @Requires(Permission.MCP_READ)
   @ApiOperation({
     summary: 'Items created via MCP (history; admin sees all, others see only their own)',
   })

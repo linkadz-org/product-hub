@@ -1,7 +1,7 @@
 import { Body, Controller, Delete, Get, Param, Patch, Post, Put } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
-import { AuthUser } from '@core/decorators';
-import { JwtPayload } from '@core/interfaces';
+import { AuthUser, AuthenticatedOnly, Requires } from '@core/decorators';
+import { JwtPayload, Permission } from '@core/interfaces';
 import { EntityNotFoundException, ForbiddenDomainException, ValidationException } from '@core/exceptions';
 import {
   CreateSavedViewUseCase,
@@ -35,6 +35,9 @@ export class SavedViewsController {
   ) {}
 
   @Get()
+  // A user's own views plus shared ones — owner checks are already enforced
+  // inside the use-case, so this only needs a signed-in caller.
+  @AuthenticatedOnly()
   @ApiOperation({ summary: 'List saved views visible to me (mine + shared)' })
   async list(@AuthUser() auth: JwtPayload): Promise<SavedViewResponseDto[]> {
     const result = await this.listSavedViews.execute({
@@ -45,6 +48,7 @@ export class SavedViewsController {
   }
 
   @Post()
+  @Requires(Permission.SAVEDVIEW_WRITE)
   @ApiOperation({ summary: 'Create a saved view (owned by me)' })
   async create(
     @AuthUser() auth: JwtPayload,
@@ -71,6 +75,7 @@ export class SavedViewsController {
   }
 
   @Patch(':id')
+  @Requires(Permission.SAVEDVIEW_WRITE)
   @ApiOperation({ summary: 'Rename / reshare / update the query of a saved view (owner or admin)' })
   async update(
     @AuthUser() auth: JwtPayload,
@@ -92,6 +97,7 @@ export class SavedViewsController {
   }
 
   @Delete(':id')
+  @Requires(Permission.SAVEDVIEW_WRITE)
   @ApiOperation({ summary: 'Delete a saved view (owner or admin)' })
   async remove(@AuthUser() auth: JwtPayload, @Param('id') id: string): Promise<{ ok: true }> {
     const result = await this.deleteSavedView.execute({
@@ -104,6 +110,7 @@ export class SavedViewsController {
   }
 
   @Put('reorder')
+  @Requires(Permission.SAVEDVIEW_WRITE)
   @ApiOperation({ summary: 'Reorder my own saved views (ids not mine are ignored)' })
   async reorder(
     @AuthUser() auth: JwtPayload,
