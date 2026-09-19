@@ -11,7 +11,7 @@ export class RoleRepository implements IRoleRepository {
 
   private toDomain(doc: RoleDoc): RoleEntity {
     return RoleEntity.create({
-      id: doc._id.toString(),
+      id: doc._id,
       tenantId: doc.tenantId,
       key: doc.key,
       name: doc.name,
@@ -24,6 +24,7 @@ export class RoleRepository implements IRoleRepository {
 
   private toDocument(role: RoleEntity): Partial<RoleDoc> {
     return {
+      _id: role.id,
       tenantId: role.tenantId,
       key: role.key,
       name: role.name,
@@ -51,11 +52,11 @@ export class RoleRepository implements IRoleRepository {
   async save(role: RoleEntity): Promise<RoleEntity> {
     const doc = this.toDocument(role);
     const saved = await this.model
-      .findOneAndUpdate(
-        role.id ? { _id: role.id } : { tenantId: role.tenantId, key: role.key },
-        doc,
-        { upsert: true, setDefaultsOnInsert: true, new: true },
-      )
+      .findOneAndUpdate({ tenantId: role.tenantId, key: role.key }, doc, {
+        upsert: true,
+        setDefaultsOnInsert: true,
+        new: true,
+      })
       .lean<RoleDoc>()
       .exec();
     return this.toDomain(saved as RoleDoc);

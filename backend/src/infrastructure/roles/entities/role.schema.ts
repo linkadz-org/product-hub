@@ -1,18 +1,32 @@
-import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
-import { Document } from 'mongoose';
+import { Schema } from 'mongoose';
+import { v4 as uuid } from 'uuid';
 
-@Schema({ collection: 'roles', timestamps: true })
-export class RoleDoc extends Document {
-  @Prop({ required: true, index: true }) tenantId: string;
-  @Prop({ required: true }) key: string;
-  @Prop({ required: true }) name: string;
-  @Prop({ default: '' }) description: string;
-  @Prop({ type: [String], default: [] }) permissions: string[];
-  @Prop({ default: false }) isSystem: boolean;
-  @Prop({ default: 0 }) order: number;
-  createdAt?: Date;
-  updatedAt?: Date;
+export interface RoleDoc {
+  _id: string;
+  tenantId: string;
+  key: string;
+  name: string;
+  description: string;
+  permissions: string[];
+  isSystem: boolean;
+  order: number;
+  createdAt: Date;
+  updatedAt: Date;
 }
 
-export const RoleSchema = SchemaFactory.createForClass(RoleDoc);
+export const RoleSchema = new Schema<RoleDoc>(
+  {
+    _id: { type: String, default: () => uuid() },
+    tenantId: { type: String, required: true, index: true },
+    key: { type: String, required: true },
+    name: { type: String, required: true },
+    description: { type: String, default: '' },
+    // Plain [String], not an enum — adding a catalogue value needs no migration.
+    permissions: { type: [String], default: [] },
+    isSystem: { type: Boolean, default: false },
+    order: { type: Number, default: 0 },
+  },
+  { collection: 'roles', timestamps: true },
+);
+
 RoleSchema.index({ tenantId: 1, key: 1 }, { unique: true });
