@@ -2,6 +2,7 @@ import { Body, Controller, Delete, Get, Param, Patch, Post, Put } from '@nestjs/
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { AuthUser, AuthenticatedOnly, Requires } from '@core/decorators';
 import { JwtPayload, Permission } from '@core/interfaces';
+import { PermissionResolver } from '@core/presentation/permission-resolver.service';
 import { EntityNotFoundException, ForbiddenDomainException, ValidationException } from '@core/exceptions';
 import {
   CreateSavedViewUseCase,
@@ -32,7 +33,21 @@ export class SavedViewsController {
     private readonly updateSavedView: UpdateSavedViewUseCase,
     private readonly deleteSavedView: DeleteSavedViewUseCase,
     private readonly reorderSavedViews: ReorderSavedViewsUseCase,
+    // Required, never `@Optional()`: `canMutateSavedView` is the only thing
+    // standing between a request and another user's view, and an absent
+    // resolver would leave it with no permission set to consult.
+    private readonly permissions: PermissionResolver,
   ) {}
+
+  /** The actor every saved-view use-case takes: the caller's id plus what the
+   *  **database** says they may do right now (the JWT's role string is 7 days
+   *  stale and is never consulted). */
+  private async actorFor(auth: JwtPayload) {
+    return {
+      id: auth.userId,
+      permissions: await this.permissions.permissionsFor(auth.tenantId, auth.userId),
+    };
+  }
 
   @Get()
   // A user's own views plus shared ones — owner checks are already enforced
@@ -42,7 +57,7 @@ export class SavedViewsController {
   async list(@AuthUser() auth: JwtPayload): Promise<SavedViewResponseDto[]> {
     const result = await this.listSavedViews.execute({
       tenantId: auth.tenantId,
-      actor: { id: auth.userId, role: auth.role },
+      actor: await this.actorFor(auth),
     });
     return SavedViewMapper.toDtoArray(result.getValue());
   }
@@ -56,7 +71,7 @@ export class SavedViewsController {
   ): Promise<SavedViewResponseDto> {
     const result = await this.createSavedView.execute({
       tenantId: auth.tenantId,
-      actor: { id: auth.userId, role: auth.role },
+      actor: await this.actorFor(auth),
       dto: {
         name: dto.name,
         icon: dto.icon,
@@ -76,7 +91,7 @@ export class SavedViewsController {
 
   @Patch(':id')
   @Requires(Permission.SAVEDVIEW_WRITE)
-  @ApiOperation({ summary: 'Rename / reshare / update the query of a saved view (owner or admin)' })
+  @ApiOperation({ summary: 'Rename / reshare / update the query of a saved view (owner, or savedview.manage)' })
   async update(
     @AuthUser() auth: JwtPayload,
     @Param('id') id: string,
@@ -85,7 +100,7 @@ export class SavedViewsController {
     const result = await this.updateSavedView.execute({
       tenantId: auth.tenantId,
       id,
-      actor: { id: auth.userId, role: auth.role },
+      actor: await this.actorFor(auth),
       dto: {
         name: dto.name,
         shared: dto.shared,
@@ -98,12 +113,12 @@ export class SavedViewsController {
 
   @Delete(':id')
   @Requires(Permission.SAVEDVIEW_WRITE)
-  @ApiOperation({ summary: 'Delete a saved view (owner or admin)' })
+  @ApiOperation({ summary: 'Delete a saved view (owner, or savedview.manage)' })
   async remove(@AuthUser() auth: JwtPayload, @Param('id') id: string): Promise<{ ok: true }> {
     const result = await this.deleteSavedView.execute({
       tenantId: auth.tenantId,
       id,
-      actor: { id: auth.userId, role: auth.role },
+      actor: await this.actorFor(auth),
     });
     if (result.isFailure) throw this.toHttpError(result.error as string);
     return { ok: true };
@@ -118,7 +133,7 @@ export class SavedViewsController {
   ): Promise<SavedViewResponseDto[]> {
     const result = await this.reorderSavedViews.execute({
       tenantId: auth.tenantId,
-      actor: { id: auth.userId, role: auth.role },
+      actor: await this.actorFor(auth),
       ids: dto.ids,
     });
     return SavedViewMapper.toDtoArray(result.getValue());

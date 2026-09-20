@@ -510,8 +510,16 @@ export const CAPABILITIES: Capability[] = [
       'e162e97 saved-view.use-cases.ts:19 (canMutateSavedView) — ' +
       '`view.ownerId === actor.id || actor.role === Role.ADMIN`',
     expect: ADMIN_ONLY,
-    run: (role) =>
-      canMutateSavedView({ ownerId: OTHER, shared: true }, { id: ME, role: role as Role })
+    run: async (role) =>
+      canMutateSavedView(
+        { ownerId: OTHER, shared: true },
+        {
+          id: ME,
+          // The real resolver over the seeded catalogue — the same set the
+          // controller hands the use-case in production.
+          permissions: await resolverFor(role).permissionsFor(TENANT, ME),
+        },
+      )
         ? 'allow'
         : 'deny',
   },

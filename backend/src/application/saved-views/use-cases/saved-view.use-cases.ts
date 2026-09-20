@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { IUsecaseExecute, Role } from '@core/interfaces';
+import { IUsecaseExecute, Permission } from '@core/interfaces';
 import { Result } from '@shared/logic/result';
 import { SavedViewEntity } from '../domain/entities/saved-view.entity';
 import { ISavedViewRepository } from '../repositories/saved-view.repository';
@@ -7,16 +7,27 @@ import { SAVED_VIEW_PER_USER_MAX, SavedViewQuery } from '../domain/saved-view.ty
 
 export interface SavedViewActor {
   id: string;
-  role: Role;
+  /**
+   * The actor's *currently resolved* permission set, from
+   * `PermissionResolver.permissionsFor` — never derived from the JWT's role
+   * string. Required, not optional: an absent set would make the override
+   * below fail open for every caller.
+   */
+  permissions: ReadonlySet<Permission>;
 }
 
-/** Chủ sở hữu, hoặc admin. Không có ngoại lệ nào khác — người khác dùng được
- *  view shared, nhưng không được sửa nó dưới chân chủ nhân. */
+/** Chủ sở hữu, hoặc người giữ `savedview.manage`. Không có ngoại lệ nào khác —
+ *  người khác dùng được view shared, nhưng không được sửa nó dưới chân chủ nhân.
+ *
+ *  Deliberately **not** `SAVEDVIEW_SHARE`: that value sits in the set every
+ *  seeded role holds, so wiring the override to it would let a guest delete
+ *  anyone's shared view. `SAVEDVIEW_MANAGE` is seeded to `admin` alone, which
+ *  is exactly who could do this before. */
 export function canMutateSavedView(
   view: { ownerId: string; shared: boolean },
   actor: SavedViewActor,
 ): boolean {
-  return view.ownerId === actor.id || actor.role === Role.ADMIN;
+  return view.ownerId === actor.id || actor.permissions.has(Permission.SAVEDVIEW_MANAGE);
 }
 
 /** View của tôi trước theo `order` của tôi; view shared của người khác xếp sau

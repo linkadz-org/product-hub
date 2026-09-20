@@ -1,4 +1,5 @@
-import { Role } from '@core/interfaces';
+import { Permission } from '@core/interfaces';
+import { DEFAULT_ROLES } from '@application/roles/domain/default-roles';
 import { IssueKind } from '@application/issues/domain/enums/issue.enums';
 import { SavedViewEntity } from '../domain/entities/saved-view.entity';
 import { ISavedViewRepository } from '../repositories/saved-view.repository';
@@ -64,9 +65,13 @@ class FakeSavedViewRepository implements ISavedViewRepository {
   }
 }
 
-const owner: SavedViewActor = { id: 'owner', role: Role.TESTER };
-const nonOwner: SavedViewActor = { id: 'other', role: Role.TESTER };
-const admin: SavedViewActor = { id: 'admin', role: Role.ADMIN };
+/** Permissions exactly as the seeded role catalogue grants them. */
+const permsOf = (roleKey: string): ReadonlySet<Permission> =>
+  new Set((DEFAULT_ROLES.find((r) => r.key === roleKey)?.permissions ?? []) as Permission[]);
+
+const owner: SavedViewActor = { id: 'owner', permissions: permsOf('tester') };
+const nonOwner: SavedViewActor = { id: 'other', permissions: permsOf('tester') };
+const admin: SavedViewActor = { id: 'admin', permissions: permsOf('admin') };
 
 describe('UpdateSavedViewUseCase permission matrix', () => {
   let repo: FakeSavedViewRepository;

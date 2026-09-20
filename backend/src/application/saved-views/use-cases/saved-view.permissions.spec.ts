@@ -1,24 +1,30 @@
 import { canMutateSavedView, sortSavedViews } from './saved-view.use-cases';
-// Đã kiểm chứng: Role nằm ở @core/interfaces (issues.controller.ts:13)
-import { Role } from '@core/interfaces';
+import { Permission } from '@core/interfaces';
+import { DEFAULT_ROLES } from '@application/roles/domain/default-roles';
 
 const view = (ownerId: string, shared = false) => ({ ownerId, shared });
 
+/** The permission set a *seeded* role really has — read from the same
+ *  catalogue a fresh tenant is provisioned with, so these rows assert the
+ *  outcome a real tenant gets rather than a hand-written list. */
+const permsOf = (roleKey: string): ReadonlySet<Permission> =>
+  new Set((DEFAULT_ROLES.find((r) => r.key === roleKey)?.permissions ?? []) as Permission[]);
+
 describe('canMutateSavedView', () => {
   it('chủ sở hữu sửa được view của mình', () => {
-    expect(canMutateSavedView(view('u1'), { id: 'u1', role: Role.TESTER })).toBe(true);
+    expect(canMutateSavedView(view('u1'), { id: 'u1', permissions: permsOf('tester') })).toBe(true);
   });
 
   it('người khác KHÔNG sửa được view riêng tư', () => {
-    expect(canMutateSavedView(view('u1'), { id: 'u2', role: Role.TESTER })).toBe(false);
+    expect(canMutateSavedView(view('u1'), { id: 'u2', permissions: permsOf('tester') })).toBe(false);
   });
 
   it('người khác KHÔNG sửa được view shared', () => {
-    expect(canMutateSavedView(view('u1', true), { id: 'u2', role: Role.PRODUCT })).toBe(false);
+    expect(canMutateSavedView(view('u1', true), { id: 'u2', permissions: permsOf('product') })).toBe(false);
   });
 
-  it('admin sửa được mọi view', () => {
-    expect(canMutateSavedView(view('u1', true), { id: 'u2', role: Role.ADMIN })).toBe(true);
+  it('người giữ savedview.manage (admin) sửa được mọi view', () => {
+    expect(canMutateSavedView(view('u1', true), { id: 'u2', permissions: permsOf('admin') })).toBe(true);
   });
 });
 
