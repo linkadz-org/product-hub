@@ -26,7 +26,12 @@ import { GetMcpContextUseCase } from '@application/mcp/use-cases';
 import type { McpActor } from '@application/mcp/use-cases';
 import { McpController } from './mcp.controller';
 import { McpServerFactory } from './mcp-server.factory';
-import { mcpReadRoutes, mcpReadTools } from '../../../test/mcp-surface';
+import {
+  NON_MIRROR_READS,
+  mcpControllerWith,
+  mcpReadRoutes,
+  mcpReadTools,
+} from '../../../test/mcp-surface';
 
 /** The role at the heart of this task: mints keys, may use MCP, holds not one
  *  domain read. Built from the real catalogue, resolved by the real resolver. */
@@ -51,27 +56,12 @@ function resolverForRole(roleKey: string): PermissionResolver {
 
 /* ── The REST mirror ──────────────────────────────────────────────────────── */
 
-/** `McpController`'s collaborators, in constructor order. */
-const DEPS = [
-  'getContext', 'createIssue', 'getIssue', 'updateIssue', 'setStatus', 'deleteIssue',
-  'listComments', 'addComment', 'updateComment', 'deleteComment', 'createBacklogItem',
-  'createDoc', 'updateDoc', 'searchIssues', 'listBacklogItems', 'linkIssues', 'listLinks',
-  'unlinkIssues', 'listCycles', 'cycleBurndown', 'velocity', 'bugStats', 'uploadFile',
-  'createUploadUrl',
-] as const;
+type DepName = string;
 
-type DepName = (typeof DEPS)[number];
-
-function controllerWith(
+const controllerWith = (
   resolver: PermissionResolver,
-  stubs: Partial<Record<DepName, unknown>>,
-): McpController {
-  const args = DEPS.map((d) => stubs[d] ?? { execute: jest.fn() });
-  return new (McpController as unknown as new (...a: unknown[]) => McpController)(
-    ...args,
-    resolver,
-  );
-}
+  stubs: Record<DepName, unknown>,
+): McpController => mcpControllerWith(resolver, stubs);
 
 const req = {
   apiAuth: {
@@ -115,12 +105,19 @@ const PER_BLOCK_ROUTES = ['GET /mcp/context'];
 const PER_BLOCK_TOOLS = ['list_workspace'];
 
 describe('MCP reads — every one is classified', () => {
-  it('every @Get is either domain-gated here or gated per block', () => {
+  it('every @Get under /mcp is domain-gated here, gated per block, or a classified exception', () => {
     const derived = mcpReadRoutes().map((r) => r.signature).sort();
-    const classified = [...DOMAIN_READ_ROUTES.map(([r]) => r), ...PER_BLOCK_ROUTES].sort();
+    const classified = [
+      ...DOMAIN_READ_ROUTES.map(([r]) => r),
+      ...PER_BLOCK_ROUTES,
+      // Not API-key reads at all — the transport and the JWT event feed.
+      // Classified once in `mcp-surface`, where the reason lives.
+      ...NON_MIRROR_READS.map((r) => r.signature),
+    ].sort();
 
-    // An eleventh read route fails here naming itself, until someone says
-    // which domain permission it needs.
+    // An eleventh read route — on ANY @Controller('mcp') class, not just the
+    // REST mirror — fails here naming itself, until someone says which
+    // domain permission it needs.
     expect(classified).toEqual(derived);
   });
 

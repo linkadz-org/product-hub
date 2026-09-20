@@ -24,7 +24,13 @@ import { DEFAULT_ROLES } from '@application/roles/domain/default-roles';
 import { ApiKeyScope } from '@application/api-keys/domain/api-key.enums';
 import { GetMcpContextUseCase } from '@application/mcp/use-cases';
 import { McpController } from './mcp.controller';
-import { mcpReadRoutes } from '../../../test/mcp-surface';
+import {
+  NON_MIRROR_READS,
+  mcpControllerWith,
+  mcpControllers,
+  mcpReadRoutes,
+  mcpRoutes,
+} from '../../../test/mcp-surface';
 
 /** A real resolver over the seeded catalogue — never a boolean stub. */
 function resolverFor(roleKey: string): PermissionResolver {
@@ -37,24 +43,10 @@ function resolverFor(roleKey: string): PermissionResolver {
   );
 }
 
-/** `McpController`'s collaborators, in constructor order. */
-const DEPS = [
-  'getContext', 'createIssue', 'getIssue', 'updateIssue', 'setStatus', 'deleteIssue',
-  'listComments', 'addComment', 'updateComment', 'deleteComment', 'createBacklogItem',
-  'createDoc', 'updateDoc', 'searchIssues', 'listBacklogItems', 'linkIssues', 'listLinks',
-  'unlinkIssues', 'listCycles', 'cycleBurndown', 'velocity', 'bugStats', 'uploadFile',
-  'createUploadUrl',
-] as const;
+type DepName = string;
 
-type DepName = (typeof DEPS)[number];
-
-function controllerFor(roleKey: string, stubs: Partial<Record<DepName, unknown>>) {
-  const args = DEPS.map((d) => stubs[d] ?? { execute: jest.fn() });
-  return new (McpController as unknown as new (...a: unknown[]) => McpController)(
-    ...args,
-    resolverFor(roleKey),
-  );
-}
+const controllerFor = (roleKey: string, stubs: Record<DepName, unknown>): McpController =>
+  mcpControllerWith(resolverFor(roleKey), stubs);
 
 const req = {
   apiAuth: {
@@ -93,18 +85,47 @@ const READ_ROUTES: [route: string, dep: DepName, call: (c: McpController) => Pro
 ];
 
 describe('MCP REST mirror — the enumeration is the whole read surface', () => {
-  it('covers every @Get McpController declares — derived, not counted', () => {
+  it('covers every @Get under the /mcp prefix — derived, not counted', () => {
     const derived = mcpReadRoutes().map((r) => r.signature).sort();
-    const enumerated = READ_ROUTES.map(([route]) => route).sort();
+    const enumerated = [
+      ...READ_ROUTES.map(([route]) => route),
+      ...NON_MIRROR_READS.map((r) => r.signature),
+    ].sort();
 
-    // Equality both ways: a route added to the controller and forgotten here
-    // fails, and so does a route left here after the controller dropped it.
+    // Equality both ways: a route added to ANY @Controller('mcp') class and
+    // forgotten here fails, and so does a route left here after the
+    // controller dropped it. The prefix is the unit, not one class — a
+    // @Get added to McpHttpController used to slip past entirely.
     expect(enumerated).toEqual(derived);
+  });
+
+  it('walks the module, not a single class — several controllers share the prefix', () => {
+    // If this ever collapses to one, the derivation has silently narrowed
+    // back to `McpController` and a @Get elsewhere under /mcp is invisible.
+    expect(mcpControllers().length).toBeGreaterThan(1);
+    expect(new Set(mcpRoutes().map((r) => r.controller)).size).toBeGreaterThan(1);
   });
 
   it('names a handler for each, so the derivation cannot be satisfied by an empty scan', () => {
     expect(mcpReadRoutes().length).toBeGreaterThan(0);
     expect(mcpReadRoutes().every((r) => typeof r.handler === 'string' && r.handler)).toBe(true);
+  });
+
+  it('the classified exceptions are real routes, and none of them is the REST mirror', () => {
+    const derived = mcpReadRoutes();
+    for (const { signature, controller } of NON_MIRROR_READS) {
+      const route = derived.find((r) => r.signature === signature);
+      // A stale exception would otherwise excuse a route that no longer
+      // exists — and quietly excuse a future one that reuses its URL.
+      expect(route).toBeDefined();
+      expect(route?.controller).toBe(controller);
+      expect(route?.controller).not.toBe('McpController');
+    }
+  });
+
+  it('every route the enumeration DOES call belongs to McpController', () => {
+    const mirror = mcpReadRoutes().filter((r) => r.controller === 'McpController');
+    expect(mirror.map((r) => r.signature).sort()).toEqual(READ_ROUTES.map(([r]) => r).sort());
   });
 });
 

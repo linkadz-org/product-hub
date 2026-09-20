@@ -19,10 +19,11 @@
  * `tsconfig.build.json`), and is imported only by specs.
  */
 import { RequestMethod } from '@nestjs/common';
-import { METHOD_METADATA, PATH_METADATA } from '@nestjs/common/constants';
+import { METHOD_METADATA, MODULE_METADATA, PATH_METADATA } from '@nestjs/common/constants';
 import { ApiKeyScope } from '../src/application/api-keys/domain/api-key.enums';
 import type { McpActor } from '../src/application/mcp/use-cases';
 import { McpController } from '../src/presentation/mcp/mcp.controller';
+import { McpPresentationModule } from '../src/presentation/mcp/mcp.module';
 import { McpServerFactory } from '../src/presentation/mcp/mcp-server.factory';
 
 const METHOD_NAME: Record<number, string> = {
@@ -39,7 +40,25 @@ export interface McpRouteRef {
   /** The controller method, so a spec can call the handler it found. */
   handler: string;
   method: string;
+  /** Which class mounts it — four of them share the `mcp` prefix. */
+  controller: string;
 }
+
+/** The URL prefix the whole MCP surface lives under. */
+const MCP_PREFIX = 'mcp';
+
+type ControllerClass = new (...args: never[]) => unknown;
+
+/** Thrown rather than returning an empty set: a derivation that silently
+ *  finds nothing is a green suite over an ungated surface, which is the one
+ *  failure mode this file exists to prevent. */
+const broken = (why: string): never => {
+  throw new Error(
+    `mcp-surface derivation failed: ${why}. The framework metadata this reads ` +
+      '(Nest @Module/@Controller, the MCP SDK registry) has moved — fix the ' +
+      'derivation rather than letting the gate specs pass on an empty set.',
+  );
+};
 
 /** Nest stores a path as a string or an array of aliases; one segment is
  *  enough to name the route. */
@@ -47,13 +66,38 @@ const firstPath = (value: unknown): string =>
   (Array.isArray(value) ? value[0] : (value as string | undefined)) ?? '';
 
 /**
- * Every route `McpController` declares, read off the decorator metadata Nest
- * itself routes on — so a handler that exists but was left out of a spec's
- * list is visible here, and one that was renamed cannot quietly drop out.
+ * Every class the MCP module mounts under the `mcp` prefix.
+ *
+ * Deriving from `McpController` alone answered "did you gate the routes on
+ * this class", not "on this URL prefix" — and four classes carry
+ * `@Controller('mcp')`: the REST mirror, the JSON-RPC transport
+ * (`McpHttpController`), the ticket upload route (`McpUploadsController`)
+ * and the JWT event feed (`McpEventsController`). An eleventh `@Get` added
+ * to any of them tomorrow has to be classified, not just one of them.
  */
-export function mcpRoutes(): McpRouteRef[] {
-  const proto = McpController.prototype as unknown as Record<string, unknown>;
-  const base = firstPath(Reflect.getMetadata(PATH_METADATA, McpController));
+export function mcpControllers(): ControllerClass[] {
+  const declared = Reflect.getMetadata(MODULE_METADATA.CONTROLLERS, McpPresentationModule) as
+    | ControllerClass[]
+    | undefined;
+  if (!Array.isArray(declared) || declared.length === 0) {
+    broken('McpPresentationModule declares no controllers');
+  }
+  const mounted = (declared as ControllerClass[]).filter(
+    (c) => firstPath(Reflect.getMetadata(PATH_METADATA, c)) === MCP_PREFIX,
+  );
+  // `McpController` is the surface every gate spec calls into; if the prefix
+  // filter no longer finds it, the filter is what broke.
+  if (!mounted.includes(McpController as unknown as ControllerClass)) {
+    broken(`no @Controller('${MCP_PREFIX}') class matched — McpController was not among them`);
+  }
+  return mounted;
+}
+
+/** Every route one controller declares, read off the decorator metadata Nest
+ *  itself routes on. */
+function routesOf(controller: ControllerClass): McpRouteRef[] {
+  const proto = controller.prototype as unknown as Record<string, unknown>;
+  const base = firstPath(Reflect.getMetadata(PATH_METADATA, controller));
 
   return Object.getOwnPropertyNames(proto)
     .filter((name) => name !== 'constructor')
@@ -64,13 +108,60 @@ export function mcpRoutes(): McpRouteRef[] {
       if (verb === undefined) return [];
       const method = METHOD_NAME[verb] ?? `M${verb}`;
       const path = firstPath(Reflect.getMetadata(PATH_METADATA, fn));
-      const signature = `${method} /${[base, path].filter(Boolean).join('/')}`;
-      return [{ signature, handler, method }];
+      // A bare `@Get()` stores '/' — joined naively that reads `/mcp//`.
+      const segments = [base, path].map((p) => p.replace(/^\/+|\/+$/g, '')).filter(Boolean);
+      const signature = `${method} /${segments.join('/')}`;
+      return [{ signature, handler, method, controller: controller.name }];
     });
 }
 
-/** The REST mirror's read surface — every `@Get`, derived. */
+/**
+ * Every route mounted under `/mcp`, whichever class declares it — so a
+ * handler left out of a spec's list is visible here, and one that was
+ * renamed cannot quietly drop out.
+ */
+export function mcpRoutes(): McpRouteRef[] {
+  const routes = mcpControllers().flatMap((c) => {
+    const found = routesOf(c);
+    // A controller with no routes at all means the method metadata moved,
+    // not that someone mounted an empty class.
+    if (!found.length) broken(`${c.name} declares no routes`);
+    return found;
+  });
+  if (!routes.length) broken('no routes derived from the mcp controllers');
+  return routes;
+}
+
+/** The read surface — every `@Get` under the prefix, derived. */
 export const mcpReadRoutes = (): McpRouteRef[] => mcpRoutes().filter((r) => r.method === 'GET');
+
+/**
+ * The `@Get`s under `/mcp` that are **not** part of the API-key REST mirror,
+ * with why. The gate specs enumerate `McpController`'s reads and call each
+ * one; these two cannot be called that way and are gated elsewhere, so they
+ * are classified here — once, for both specs — rather than being invisible
+ * to the derivation.
+ *
+ * Adding a row here is a deliberate act of classification: it says "this URL
+ * is not an API-key read, and here is what does gate it".
+ */
+export const NON_MIRROR_READS: { signature: string; controller: string; why: string }[] = [
+  {
+    signature: 'GET /mcp',
+    controller: 'McpHttpController',
+    why:
+      'The JSON-RPC transport itself (the SSE stream of an open session). It ' +
+      'carries no data of its own — every read it serves goes through a tool, ' +
+      'and the tools are gated in mcp-server.factory.ts.',
+  },
+  {
+    signature: 'GET /mcp/events',
+    controller: 'McpEventsController',
+    why:
+      'The MCP history feed, read by the web app over JWT — not an API-key ' +
+      'surface. Gated by the global JwtAuthGuard plus @Requires(mcp.read).',
+  },
+];
 
 export interface McpToolRef {
   name: string;
@@ -119,29 +210,39 @@ export const mcpReadTools = (): string[] =>
     .filter((t) => t.readOnly)
     .map((t) => t.name);
 
-/** `McpController`'s collaborators, in constructor order. */
-export const MCP_CONTROLLER_DEPS = [
-  'getContext', 'createIssue', 'getIssue', 'updateIssue', 'setStatus', 'deleteIssue',
-  'listComments', 'addComment', 'updateComment', 'deleteComment', 'createBacklogItem',
-  'createDoc', 'updateDoc', 'searchIssues', 'listBacklogItems', 'linkIssues', 'listLinks',
-  'unlinkIssues', 'listCycles', 'cycleBurndown', 'velocity', 'bugStats', 'uploadFile',
-  'createUploadUrl',
-] as const;
-
-export type McpDepName = (typeof MCP_CONTROLLER_DEPS)[number];
-
 /**
- * An `McpController` with real gates and stubbed use-cases. The resolver is
- * the caller's — a real `PermissionResolver`, never a boolean stub, so a
- * spec exercises the same resolution production does.
+ * An `McpController` with real gates and stubbed use-cases.
+ *
+ * Built **by field name**, not by constructor position. A positional list of
+ * the twenty-four collaborators had to be kept in step with the constructor
+ * by hand, in three files, and a reorder would have misaligned every stub
+ * silently — the same class of problem the route derivation above exists to
+ * remove. Nest declares each collaborator as a parameter property, so the
+ * field names are the contract; assigning them onto the prototype needs no
+ * list at all, and a renamed field fails loudly at the call site that names
+ * it.
+ *
+ * The resolver is the caller's — a real `PermissionResolver`, never a
+ * boolean stub, so a spec exercises the same resolution production does.
  */
 export function mcpControllerWith(
   permissions: unknown,
-  stubs: Partial<Record<McpDepName, unknown>>,
+  stubs: Record<string, unknown>,
 ): McpController {
-  const args = MCP_CONTROLLER_DEPS.map((d) => stubs[d] ?? { execute: jest.fn() });
-  return new (McpController as unknown as new (...a: unknown[]) => McpController)(
-    ...args,
-    permissions,
-  );
+  const controller = Object.create(McpController.prototype) as McpController;
+  Object.assign(controller, stubs, { permissions });
+  // A mistyped stub key would otherwise leave the collaborator `undefined`
+  // and the refusal assertions would pass for the wrong reason.
+  return new Proxy(controller, {
+    get(target, prop, receiver) {
+      const value = Reflect.get(target, prop, receiver) as unknown;
+      if (value === undefined && typeof prop === 'string' && !(prop in McpController.prototype)) {
+        // `then` is probed by the runtime when a value is awaited; it is not
+        // a missing collaborator.
+        if (prop === 'then') return undefined;
+        broken(`no stub provided for McpController's '${prop}' collaborator`);
+      }
+      return value;
+    },
+  }) as McpController;
 }
