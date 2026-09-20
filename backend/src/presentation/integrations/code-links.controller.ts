@@ -3,7 +3,6 @@ import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { AuthenticatedOnly, AuthUser, Requires } from '@core/decorators';
 import { JwtPayload, Permission } from '@core/interfaces';
 import { PermissionResolver } from '@core/presentation/permission-resolver.service';
-import { IssueKind } from '@application/issues/domain/enums/issue.enums';
 import { readableIssueKinds } from '@application/issues/domain/issue-read-access';
 import {
   ConnectGitHubUseCase,
@@ -35,7 +34,8 @@ import {
  * names and commit subjects quote the issue's ref and title. So the caller's
  * per-kind issue read is resolved here and applied inside the use-case, per
  * subject: an issue of an unreadable kind answers with the empty list a
- * subject with no commits gives.
+ * subject with no commits gives. A backlog item's rows quote its `RM-…` ref
+ * and title the same way, so flat `roadmap.read` is resolved here too.
  */
 @ApiTags('Integrations')
 @ApiBearerAuth('JWT-auth')
@@ -51,10 +51,6 @@ export class CodeLinksController {
     private readonly permissions: PermissionResolver,
   ) {}
 
-  private async readableKinds(auth: JwtPayload): Promise<IssueKind[]> {
-    return readableIssueKinds(await this.permissions.permissionsFor(auth.tenantId, auth.userId));
-  }
-
   @Get()
   @AuthenticatedOnly()
   @ApiOperation({ summary: 'Commits and pull requests linked to an issue or backlog item' })
@@ -62,10 +58,14 @@ export class CodeLinksController {
     @AuthUser() auth: JwtPayload,
     @Query() query: GetCodeLinksQueryDto,
   ): Promise<CodeLinkResponseDto[]> {
+    const held = await this.permissions.permissionsFor(auth.tenantId, auth.userId);
     const result = await this.getLinks.execute({
       tenantId: auth.tenantId,
       subjectId: query.subjectId,
-      readableKinds: await this.readableKinds(auth),
+      readableKinds: readableIssueKinds(held),
+      // Flat, unlike the issue read: `roadmap.read` doesn't vary by roadmap,
+      // and the rows say which subject they belong to themselves.
+      canReadRoadmapItems: held.has(Permission.ROADMAP_READ),
     });
     return result.getValue();
   }

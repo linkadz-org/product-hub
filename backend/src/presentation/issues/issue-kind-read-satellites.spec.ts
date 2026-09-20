@@ -246,9 +246,9 @@ describe('kind-aware reads on the paths that reach an issue by id', () => {
    * and is unaffected.
    */
   describe('GET /code-links', () => {
-    const row = (subjectId: string) => ({
+    const row = (subjectId: string, subjectType: 'issue' | 'roadmap_item' = 'issue') => ({
       id: 'cl-1',
-      subjectType: 'issue',
+      subjectType,
       subjectId,
       kind: 'commit',
       repo: 'acme/app',
@@ -279,9 +279,11 @@ describe('kind-aware reads on the paths that reach an issue by id', () => {
       issue: IssueEntity | null,
       perms: Permission[],
       withRows?: string,
+      subjectType: 'issue' | 'roadmap_item' = 'issue',
     ): CodeLinksController {
       const links = {
-        findForSubject: async (_t: string, id: string) => (id === withRows ? [row(id)] : []),
+        findForSubject: async (_t: string, id: string) =>
+          id === withRows ? [row(id, subjectType)] : [],
       };
       const issues = { findById: async () => issue };
       return new CodeLinksController(
@@ -322,9 +324,15 @@ describe('kind-aware reads on the paths that reach an issue by id', () => {
     });
 
     it('serves a subject that is not an issue at all — a roadmap item', async () => {
-      // `findById` on the issue store misses, exactly as it does for a ghost.
-      // A roadmap item's links must still render, so the miss cannot refuse.
-      const c = controller(null, [...TASK_ONLY, Permission.ISSUE_READ_BUG], 'item-1');
+      // `findById` on the issue store misses, exactly as it does for a ghost —
+      // but the *row* says `roadmap_item`, so the miss says nothing and the
+      // panel still renders. Its own gate is flat `roadmap.read`.
+      const c = controller(
+        null,
+        [...TASK_ONLY, Permission.ISSUE_READ_BUG, Permission.ROADMAP_READ],
+        'item-1',
+        'roadmap_item',
+      );
       await expect(c.list(auth(), { subjectId: 'item-1' } as never)).resolves.toHaveLength(1);
     });
 

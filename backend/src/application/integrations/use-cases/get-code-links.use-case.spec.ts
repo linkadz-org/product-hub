@@ -109,6 +109,7 @@ describe('GetCodeLinksUseCase', () => {
         tenantId: 't1',
         subjectId,
         readableKinds: TASK_ONLY,
+        canReadRoadmapItems: true,
       });
 
     it.each([
@@ -131,6 +132,7 @@ describe('GetCodeLinksUseCase', () => {
         tenantId: 't1',
         subjectId: 'task-1',
         readableKinds: TASK_ONLY,
+        canReadRoadmapItems: true,
       });
       expect(result.getValue().map((r) => r.subjectId)).toEqual(['task-1']);
     });
@@ -140,6 +142,7 @@ describe('GetCodeLinksUseCase', () => {
         tenantId: 't1',
         subjectId: 'existing-bug',
         readableKinds: BOTH_KINDS,
+        canReadRoadmapItems: true,
       });
       expect(result.getValue().map((r) => r.id)).toEqual(['cl-1']);
     });
@@ -150,9 +153,64 @@ describe('GetCodeLinksUseCase', () => {
         tenantId: 't1',
         subjectId: 'no-such-id',
         readableKinds: TASK_ONLY,
+        canReadRoadmapItems: true,
       });
       expect(b.issueLookups()).toBe(0);
     });
   });
 
+
+  describe('a roadmap-item subject, read by someone without roadmap.read', () => {
+    const item = (subjectId: string, id: string, tenantId = 't1') =>
+      row({
+        id,
+        tenantId,
+        subjectId,
+        subjectType: CodeLinkSubject.ROADMAP_ITEM,
+        roadmapId: 'rm-1',
+        title: 'feat(RM-7): the unreleased pricing experiment',
+        branch: 'feat/RM-7-pricing-experiment',
+      });
+    const rows = {
+      't1:existing-item': [item('existing-item', 'cl-1')],
+      't1:deleted-item': [item('deleted-item', 'cl-2')],
+      't2:other-tenant-item': [item('other-tenant-item', 'cl-3', 't2')],
+    };
+    // A roadmap item is never in the issue store — every lookup would be a
+    // miss, which is exactly the fall-through this route keeps for them.
+    const ask = (subjectId: string, canReadRoadmapItems: boolean) =>
+      build({ rows }).uc.execute({
+        tenantId: 't1',
+        subjectId,
+        readableKinds: BOTH_KINDS,
+        canReadRoadmapItems,
+      });
+
+    it.each([
+      ['an existing item', 'existing-item'],
+      ['a ghost id', 'no-such-id'],
+      ['a deleted item whose links were orphaned', 'deleted-item'],
+      ["another tenant's item", 'other-tenant-item'],
+    ])('answers the empty list for %s', async (_label, subjectId) => {
+      const result = await ask(subjectId, false);
+      expect(result.isSuccess).toBe(true);
+      expect(result.getValue()).toEqual([]);
+    });
+
+    it("returns the item's links to a reader who holds roadmap.read", async () => {
+      const result = await ask('existing-item', true);
+      expect(result.getValue().map((r) => r.id)).toEqual(['cl-1']);
+    });
+
+    it('does not consult the issue store for a roadmap-item subject', async () => {
+      const b = build({ rows });
+      await b.uc.execute({
+        tenantId: 't1',
+        subjectId: 'existing-item',
+        readableKinds: BOTH_KINDS,
+        canReadRoadmapItems: true,
+      });
+      expect(b.issueLookups()).toBe(0);
+    });
+  });
 });

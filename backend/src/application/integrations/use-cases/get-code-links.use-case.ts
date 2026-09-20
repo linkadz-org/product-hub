@@ -18,6 +18,19 @@ export interface GetCodeLinksRequest {
    * list would read as "everything", which is what this route did before.
    */
   readableKinds: readonly IssueKind[];
+  /**
+   * Whether this caller holds `roadmap.read`. Required, never optional, for
+   * the same reason `readableKinds` is: an omitted flag would read as
+   * "everything".
+   *
+   * A boolean rather than a roadmap lookup. `roadmap.read` is **flat** — it
+   * does not vary by roadmap — and the rows already say `subjectType:
+   * 'roadmap_item'` about themselves, so `IRoadmapRepository.findByItemId`
+   * could only tell us *which* roadmap embeds the item, which no rule here
+   * consults. Tenant scoping is already done at the query. The lookup would
+   * be a read per panel render that changes no answer.
+   */
+  canReadRoadmapItems: boolean;
 }
 
 /**
@@ -51,7 +64,10 @@ export interface GetCodeLinksRequest {
  * empty list an existing unreadable bug answers.
  *
  * A `roadmap_item` row never consults the issue store — that subject simply
- * isn't an issue, and the store missing on it says nothing.
+ * isn't an issue, and the store missing on it says nothing. It is gated on
+ * flat `roadmap.read` instead: its branch names and commit subjects quote the
+ * item's `RM-…` ref and title just as loudly, and an item's own detail page
+ * is behind that permission.
  */
 @Injectable()
 export class GetCodeLinksUseCase
@@ -79,7 +95,7 @@ export class GetCodeLinksUseCase
     const visible: typeof rows = [];
     for (const row of rows) {
       if (row.subjectType === CodeLinkSubject.ROADMAP_ITEM) {
-        visible.push(row);
+        if (req.canReadRoadmapItems) visible.push(row);
         continue;
       }
       if (issueReadable === undefined) {
