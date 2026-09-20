@@ -97,6 +97,7 @@ import {
   assertMayWrite,
   bugStatsReads,
   ISSUE_READS,
+  ISSUE_READS_WITH_TEAM_NAME,
   ReadRequirement,
 } from './mcp-scope';
 
@@ -455,7 +456,7 @@ export class McpServerFactory {
       },
       (dto) =>
         run<McpIssueResponseDto[]>(
-          (actor) => gatedRead(actor, this.permissions, [ISSUE_READS], () => this.searchIssues.execute({ actor, dto })),
+          (actor) => gatedRead(actor, this.permissions, [...ISSUE_READS_WITH_TEAM_NAME], () => this.searchIssues.execute({ actor, dto })),
           (issues) =>
             issues.length
               ? `${issues.length} issue(s):\n\n${issues.map((i) => this.describeIssue(i)).join('\n\n')}`
@@ -546,7 +547,7 @@ export class McpServerFactory {
       },
       (dto) =>
         run<McpIssueDetailResponseDto>(
-          (actor) => gatedRead(actor, this.permissions, [ISSUE_READS], () => this.getIssue.execute({ actor, dto })),
+          (actor) => gatedRead(actor, this.permissions, [...ISSUE_READS_WITH_TEAM_NAME], () => this.getIssue.execute({ actor, dto })),
           (issue) => this.describeIssueDetail(issue),
         ),
     );

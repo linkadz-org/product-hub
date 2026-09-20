@@ -260,10 +260,117 @@ describe('MCP REST mirror — a read needs the domain permission, not just mcp.r
     );
   });
 
+  /**
+   * Task 12, Fix 3 — an MCP issue read is **richer than its HTTP twin**.
+   *
+   * `McpIssueResponseDto` and `McpIssueDetailResponseDto` both carry
+   * `teamName` on every issue they return. The HTTP twin returns no
+   * `teamName` at all: the app reads names from `GET /teams`, which is
+   * `@Requires(team.read)`. So MCP's issue reads hand back the team directory
+   * one issue at a time, and `search_issues`' `didYouMean('team', …)` is only
+   * the visible half of it — narrowing the error alone would have left the
+   * data path open. Both reads declare `team.read`.
+   *
+   * The four-way comparison a narrowed read owes: an existing team, a name
+   * matching nothing, an archived team and another workspace's team must all
+   * answer the same. They do, because the gate runs before a single team is
+   * looked up — the message cannot vary with what exists.
+   */
+  describe('an issue read carries teamName, so it needs team.read', () => {
+    const issuesOnly = () =>
+      resolverForPermissions([
+        ...KEY_MINTER_ONLY,
+        Permission.ISSUE_READ_TASK,
+        Permission.ISSUE_READ_BUG,
+      ]);
+
+    const FOUR_WAY: [label: string, team: string][] = [
+      ['an existing team', 'Engineering'],
+      ['a name matching nothing', 'no-such-team'],
+      ['an archived team', 'Retired Squad'],
+      ["another workspace's team", 'Acme Platform'],
+    ];
+
+    it.each(FOUR_WAY)(
+      'search_issues filtered by %s is refused, enumerating no team',
+      async (_label, team) => {
+        const stub = { execute: jest.fn() };
+        const c = controllerWith(issuesOnly(), { searchIssues: stub });
+
+        const err = await c.search(req, { team } as never).catch((e: Error) => e);
+
+        expect(stub.execute).not.toHaveBeenCalled();
+        expect((err as Error).message).toContain('team.read');
+        expect((err as Error).message).not.toContain('Available:');
+      },
+    );
+
+    it('answers all four the same — nothing in the refusal varies with what exists', async () => {
+      const messages = new Set<string>();
+      for (const [, team] of FOUR_WAY) {
+        const c = controllerWith(issuesOnly(), { searchIssues: { execute: jest.fn() } });
+        const err = await c.search(req, { team } as never).catch((e: Error) => e);
+        messages.add((err as Error).message);
+      }
+      expect(messages.size).toBe(1);
+    });
+
+    it('refuses an unfiltered search too — every row it returns carries teamName', async () => {
+      const stub = { execute: jest.fn() };
+      const c = controllerWith(issuesOnly(), { searchIssues: stub });
+
+      const err = await c.search(req, {} as never).catch((e: Error) => e);
+
+      expect(stub.execute).not.toHaveBeenCalled();
+      expect((err as Error).message).toContain('team.read');
+    });
+
+    it('refuses get_issue for the same reason — the detail DTO carries teamName', async () => {
+      const stub = { execute: jest.fn() };
+      const c = controllerWith(issuesOnly(), { getIssue: stub });
+
+      const err = await c.getOne(req, 'ENG-1').catch((e: Error) => e);
+
+      expect(stub.execute).not.toHaveBeenCalled();
+      expect((err as Error).message).toContain('team.read');
+    });
+
+    it.each(['listComments', 'listLinks'])(
+      'does not demand team.read of %s — neither reply carries a team name',
+      async (dep) => {
+        const stub = { execute: jest.fn().mockResolvedValue(Result.ok({})) };
+        const c = controllerWith(issuesOnly(), { [dep]: stub });
+
+        await (dep === 'listComments' ? c.comments(req, 'ENG-1') : c.links(req, 'ENG-1'));
+        expect(stub.execute).toHaveBeenCalled();
+      },
+    );
+
+    it.each(['admin', 'product', 'developer'])(
+      'seeded %s still reads issues — all three hold team.read',
+      async (roleKey) => {
+        for (const call of [
+          (c: McpController) => c.search(req, { team: 'Engineering' } as never),
+          (c: McpController) => c.getOne(req, 'ENG-1'),
+        ]) {
+          const stub = { execute: jest.fn().mockResolvedValue(Result.ok({})) };
+          const c = controllerWith(resolverForRole(roleKey), {
+            searchIssues: stub,
+            getIssue: stub,
+          });
+          await call(c);
+          expect(stub.execute).toHaveBeenCalled();
+        }
+      },
+    );
+  });
+
   it('either issue read admits an issue read — the two kinds are separate permissions', async () => {
     const stub = { execute: jest.fn().mockResolvedValue(Result.ok({})) };
     const c = controllerWith(
-      resolverForPermissions([...KEY_MINTER_ONLY, Permission.ISSUE_READ_BUG]),
+      // `team.read` alongside, because an issue read also returns `teamName`
+      // (Task 12, Fix 3); this case is about the *kind* pair being an any-of.
+      resolverForPermissions([...KEY_MINTER_ONLY, Permission.ISSUE_READ_BUG, Permission.TEAM_READ]),
       { searchIssues: stub },
     );
 

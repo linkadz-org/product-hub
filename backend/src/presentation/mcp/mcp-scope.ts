@@ -72,6 +72,12 @@ export async function assertMayWrite(
 }
 
 /**
+ * One thing a read must clear: a single permission (all-of) or a list of
+ * alternatives (any-of, the `@RequiresAny` shape).
+ */
+export type ReadRequirement = Permission | readonly Permission[];
+
+/**
  * The `@RequiresAny(issue.read.task, issue.read.bug)` pair, as one
  * requirement. Tasks and bugs are one collection but two permissions, so an
  * issue read admits a caller holding *either* and then narrows the rows to
@@ -84,10 +90,27 @@ export const ISSUE_READS: readonly Permission[] = [
 ];
 
 /**
- * One thing a read must clear: a single permission (all-of) or a list of
- * alternatives (any-of, the `@RequiresAny` shape).
+ * What an issue read that returns `teamName` must clear: the kind pair,
+ * **and** `team.read`.
+ *
+ * `McpIssueResponseDto` and `McpIssueDetailResponseDto` both carry `teamName`
+ * on every issue. Their HTTP twins carry none — the app reads names from
+ * `GET /teams`, which is `@Requires(team.read)` — so these two reads hand
+ * back the team directory one issue at a time, to someone the app refuses it.
+ * `search_issues`' `didYouMean('team', …)` enumeration is the visible half of
+ * the same thing; narrowing the message alone would have left the data path
+ * open, so the gate holds both.
+ *
+ * All three seeded roles that can reach MCP (`admin`, `product`, `developer`)
+ * hold `team.read` — it is in `OPEN_READS_GRANTED` — and `tester`/`guest`
+ * hold no `mcp.read`, so no seeded role changes.
+ *
+ * `list_comments` and `list_links` are not here: neither reply names a team.
  */
-export type ReadRequirement = Permission | readonly Permission[];
+export const ISSUE_READS_WITH_TEAM_NAME: readonly ReadRequirement[] = [
+  ISSUE_READS,
+  Permission.TEAM_READ,
+];
 
 /** Any one of `anyOf` admits the caller. Names them all when none does, so an
  *  admin can grant whichever fits rather than guess. */

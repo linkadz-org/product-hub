@@ -96,6 +96,7 @@ import {
   assertMayWrite,
   bugStatsReads,
   ISSUE_READS,
+  ISSUE_READS_WITH_TEAM_NAME,
   ReadRequirement,
 } from './mcp-scope';
 
@@ -379,7 +380,7 @@ export class McpController {
     @Query() query: McpSearchIssuesDto,
   ): Promise<McpIssueResponseDto[]> {
     const actor = actorOf(req);
-    await guardRead(actor, this.permissions, ISSUE_READS);
+    await guardRead(actor, this.permissions, ...ISSUE_READS_WITH_TEAM_NAME);
     const result = await this.searchIssues.execute({ actor, dto: query });
     if (result.isFailure) throw new ValidationException(result.error as string);
     return result.getValue();
@@ -392,7 +393,7 @@ export class McpController {
     @Param('issue') issue: string,
   ): Promise<McpIssueDetailResponseDto> {
     const actor = actorOf(req);
-    await guardRead(actor, this.permissions, ISSUE_READS);
+    await guardRead(actor, this.permissions, ...ISSUE_READS_WITH_TEAM_NAME);
     const result = await this.getIssue.execute({ actor, dto: { issue } });
     if (result.isFailure) throw new ValidationException(result.error as string);
     return result.getValue();
