@@ -139,7 +139,9 @@ export function IssueTimelineView({
   const teamFor = teamForOverride ?? teamForHook;
   const [peek, setPeek] = useState<IssuePeek | null>(null);
 
-  const { canWrite } = useAuth();
+  // Dragging a bar reschedules the issue, which is `issue.write` — the same
+  // permission that edits it everywhere else, not the roadmap write.
+  const { canEditDelivery: canWrite } = useAuth();
   const update = useUpdateIssue();
   const editable = !readOnly && canWrite;
   // Dates just dragged, laid over the fetched issue until the refetch agrees: the

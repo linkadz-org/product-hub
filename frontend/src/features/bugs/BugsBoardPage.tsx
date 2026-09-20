@@ -31,6 +31,7 @@ import {
   BugStatus,
   IssueKind,
   TeamIssueType,
+  Permission,
 } from '@/types/enums';
 import type { TaskLabelConfig } from '@/types/enums';
 import type { BugDto, CycleDto, TeamDto } from '@/types/dto';
@@ -112,7 +113,7 @@ interface BugsBoardPageProps {
 }
 
 export function BugsBoardPage({ teamId, teamName, titleIcon, shareTeam }: BugsBoardPageProps = {}) {
-  const { user, canEditDelivery: canWrite, canManageDelivery } = useAuth();
+  const { user, has, canEditDelivery: canWrite, canManageDelivery } = useAuth();
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
   const projectId = params.get('projectId') || undefined;
@@ -181,7 +182,10 @@ export function BugsBoardPage({ teamId, teamName, titleIcon, shareTeam }: BugsBo
   const labelsFor = useTeamLabelsLookup();
 
   // People + projects are only needed to label the filter options.
-  const { data: usersData } = useUsers({ limit: 100 }, canManageDelivery);
+  // The people list is GET /v1/users, which is @Requires(USER_READ) — not
+  // user.read.detail (that is GET /users/:id) and not team.manage, which used
+  // to leave the assignee picker and filter empty for tester and developer.
+  const { data: usersData } = useUsers({ limit: 100 }, has(Permission.USER_READ));
   const { data: projectsData } = useProjects({ limit: 100 });
 
   // `?sv=<id>` names a saved view to open — same contract as the workspace

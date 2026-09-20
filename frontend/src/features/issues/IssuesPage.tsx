@@ -39,6 +39,7 @@ import {
   type BugSeverity,
   type TaskLabelConfig,
   type TeamStatusConfig,
+  Permission,
 } from '@/types/enums';
 import type { BugDto, CycleDto, IssueDto, TaskDto } from '@/types/dto';
 import { IssueCycleChip } from '@/features/cycles/CycleControls';
@@ -176,7 +177,7 @@ export type IssueScope = 'all' | 'mine';
  * - `/issues/me` (`scope="mine"`) — only what's assigned to me.
  */
 export function IssuesPage({ scope }: { scope: IssueScope }) {
-  const { user, canEditDelivery: canWrite, canManageDelivery } = useAuth();
+  const { user, has, canEditDelivery: canWrite, canManageDelivery } = useAuth();
   const isAll = scope === 'all';
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
@@ -284,7 +285,10 @@ export function IssuesPage({ scope }: { scope: IssueScope }) {
 
   // Only needed to label the filter options. Both scopes need people now: even
   // "Assigned to me" can be narrowed by who *opened* the issue.
-  const { data: usersData } = useUsers({ limit: 100 }, canManageDelivery);
+  // The people list is GET /v1/users, which is @Requires(USER_READ) — not
+  // user.read.detail (that is GET /users/:id) and not team.manage, which used
+  // to leave the assignee picker and filter empty for tester and developer.
+  const { data: usersData } = useUsers({ limit: 100 }, has(Permission.USER_READ));
   const { data: projectsData } = useProjects({ limit: 100 });
   const { data: roadmaps } = useRoadmaps();
 

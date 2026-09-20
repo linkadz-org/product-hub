@@ -8,7 +8,7 @@ import { CenteredPageLayout } from '@/layouts/shared';
 import { t } from '@/i18n';
 import { cn } from '@/lib/utils';
 import { useAuth } from '@/lib/auth';
-import { CycleMode, CycleStatus } from '@/types/enums';
+import { CycleMode, CycleStatus, Permission } from '@/types/enums';
 import type { CycleDto } from '@/types/dto';
 import { useTeams } from '@/features/teams/api';
 import { TeamIconPicker } from '@/features/teams/TeamIconPicker';
@@ -32,7 +32,12 @@ import { addDays, cycleName, cycleStatusBadge, cycleTimeHint, dayDiff, shortDay 
 export function TeamCyclesPage() {
   const { teamId } = useParams<{ teamId: string }>();
   const { data: teams, isLoading: teamsLoading } = useTeams();
-  const { canManageDelivery } = useAuth();
+  // Planning, starting, completing a sprint and setting its goal are all
+  // `cycle.manage` (team-cycles.controller.ts:83,102,122,149) — not the
+  // `team.manage` this page used to borrow, which left the whole page
+  // read-only for a role the API would have accepted.
+  const { has } = useAuth();
+  const canManageCycles = has(Permission.CYCLE_MANAGE);
   // The cycle whose insights drawer is open ('' = closed).
   const [insightsId, setInsightsId] = useState('');
 
@@ -73,7 +78,7 @@ export function TeamCyclesPage() {
   // team, cycles on, and someone allowed to shape delivery. The API enforces the
   // same rules — this just doesn't offer a button that would be rejected.
   const canPlan =
-    canManageDelivery && team.cyclesEnabled && team.cycleMode === CycleMode.MANUAL;
+    canManageCycles && team.cyclesEnabled && team.cycleMode === CycleMode.MANUAL;
 
   return (
     <IssueBoardLayout
@@ -81,7 +86,7 @@ export function TeamCyclesPage() {
       subtitle={t('cycles.title')}
       titleIcon={<TeamIconPicker team={team} readOnly size={22} className="text-muted-foreground" />}
       actions={
-        canManageDelivery ? (
+        canManageCycles ? (
           <>
             <Button asChild variant="ghost" size="sm">
               <Link to={settingsTo}>
@@ -120,7 +125,7 @@ export function TeamCyclesPage() {
                 {t('cycles.newCycle')}
               </Button>
             ) : (
-              canManageDelivery && (
+              canManageCycles && (
                 <Button asChild variant="outline" size="sm" className="mt-4">
                   <Link to={settingsTo}>{t('cycles.openSettings')}</Link>
                 </Button>
@@ -138,7 +143,7 @@ export function TeamCyclesPage() {
                   <CycleRow
                     cycle={c}
                     teamId={team.id}
-                    canManageDelivery={canManageDelivery}
+                    canManageCycles={canManageCycles}
                     onOpenGoal={() => setInsightsId(c.id)}
                     onEdit={canPlan ? () => plan.openEdit(c) : undefined}
                     onDelete={canPlan ? () => plan.deleteCycle(c) : undefined}
@@ -197,14 +202,14 @@ export function TeamCyclesPage() {
 function CycleRow({
   cycle,
   teamId,
-  canManageDelivery,
+  canManageCycles,
   onOpenGoal,
   onEdit,
   onDelete,
 }: {
   cycle: CycleDto;
   teamId: string;
-  canManageDelivery: boolean;
+  canManageCycles: boolean;
   onOpenGoal: () => void;
   onEdit?: () => void;
   onDelete?: () => void;
@@ -216,7 +221,7 @@ function CycleRow({
   const goal = cycle.description?.trim();
   // Offer "add a goal" only where it can still steer the work — a finished cycle
   // with no goal stays quiet rather than nagging down the whole history.
-  const showGoal = !!goal || (canManageDelivery && cycle.status !== CycleStatus.COMPLETED);
+  const showGoal = !!goal || (canManageCycles && cycle.status !== CycleStatus.COMPLETED);
 
   const name = cycleName(cycle);
   const actions = !!(onEdit || onDelete);
@@ -296,7 +301,7 @@ function CycleRow({
         <button
           type="button"
           onClick={onOpenGoal}
-          aria-label={canManageDelivery ? t('cycles.goal.edit') : t('cycles.goal.title')}
+          aria-label={canManageCycles ? t('cycles.goal.edit') : t('cycles.goal.title')}
           className="group flex w-full items-start gap-2 border-t px-4 py-2.5 text-left transition-colors hover:bg-accent/40"
         >
           <Target className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" aria-hidden />
@@ -308,7 +313,7 @@ function CycleRow({
           >
             {goal || t('cycles.goal.add')}
           </span>
-          {canManageDelivery && (
+          {canManageCycles && (
             <Pencil
               className="mt-0.5 size-3.5 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100"
               aria-hidden

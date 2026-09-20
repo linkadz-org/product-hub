@@ -21,7 +21,7 @@ import {
 import { t } from '@/i18n';
 import { cn } from '@/lib/utils';
 import { useAuth } from '@/lib/auth';
-import { CycleStatus } from '@/types/enums';
+import { CycleStatus, Permission } from '@/types/enums';
 import type { CycleBurndownDto, CycleBurndownGroup, CycleDto, TeamDto } from '@/types/dto';
 import { useProjects } from '@/features/projects/api';
 import { useCycleBurndown, useCycles, useFocusedCycle, useUpdateCycle } from './api';
@@ -223,7 +223,7 @@ export function CycleInsightsDrawer({
  * called out in the hint so it's an expectation, not a surprise.
  */
 function CycleGoal({ team, cycle }: { team: TeamDto; cycle: CycleDto }) {
-  const { canManageDelivery } = useAuth();
+  const { has } = useAuth();
   const update = useUpdateCycle();
   const saved = cycle.description ?? '';
   const [draft, setDraft] = useState(saved);
@@ -236,7 +236,7 @@ function CycleGoal({ team, cycle }: { team: TeamDto; cycle: CycleDto }) {
     </div>
   );
 
-  if (!canManageDelivery) {
+  if (!has(Permission.CYCLE_MANAGE)) {
     return (
       <section className="mb-5">
         {heading}

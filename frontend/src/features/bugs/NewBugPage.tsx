@@ -58,7 +58,9 @@ import { useCreateBug } from './api';
 export function NewBugPage() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
-  const { canManageDelivery } = useAuth();
+  // Setting an assignee is part of creating the bug, so it is `issue.write`.
+  // On team.manage an issue.write role filed every bug unassigned.
+  const { canEditDelivery } = useAuth();
   useEscapeBack();
 
   // The column a "+ Add" came from, and the team whose board opened this — both
@@ -262,7 +264,7 @@ export function NewBugPage() {
             {/* Assigning is a manager's call on the detail page, so it is here too
                 — for everyone else the bug files unassigned, as the old dialog
                 always did, rather than showing a field they can't use. */}
-            {canManageDelivery && (
+            {canEditDelivery && (
               <PropField bare label={t('bugs.assignee')}>
                 <AssigneeField
                   multiple

@@ -47,6 +47,7 @@ import {
   TeamIssueType,
   type TaskLabelConfig,
   type TeamStatusConfig,
+  Permission,
 } from '@/types/enums';
 import type { CycleDto, TaskDto, TeamDto } from '@/types/dto';
 import { useDeleteTask, useSetTaskStatus, useTasks } from './api';
@@ -66,7 +67,7 @@ interface MyTasksPageProps {
 }
 
 export function MyTasksPage({ teamId, teamName, titleIcon, shareTeam }: MyTasksPageProps = {}) {
-  const { user, canEditDelivery: canWrite, canManageDelivery } = useAuth();
+  const { user, has, canEditDelivery: canWrite, canManageDelivery } = useAuth();
   const navigate = useNavigate();
   // Columns belong to the team that owns this board (default task team when standalone).
   const columns = useTeamStatuses(teamId, TeamIssueType.TASK);
@@ -168,7 +169,10 @@ export function MyTasksPage({ teamId, teamName, titleIcon, shareTeam }: MyTasksP
   const remove = useDeleteTask();
 
   // Only needed to label the filter options.
-  const { data: usersData } = useUsers({ limit: 100 }, canManageDelivery);
+  // The people list is GET /v1/users, which is @Requires(USER_READ) — not
+  // user.read.detail (that is GET /users/:id) and not team.manage, which used
+  // to leave the assignee picker and filter empty for tester and developer.
+  const { data: usersData } = useUsers({ limit: 100 }, has(Permission.USER_READ));
   const { data: projectsData } = useProjects({ limit: 100 });
   const { data: roadmaps } = useRoadmaps();
 

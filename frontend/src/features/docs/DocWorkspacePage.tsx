@@ -20,7 +20,7 @@ import { PageHeader } from '@/layouts/headers/PageHeader';
 import { FullScreenLayout } from '@/layouts/shared';
 import { cn } from '@/lib/utils';
 import { t } from '@/i18n';
-import { FavouriteKind } from '@/types/enums';
+import { FavouriteKind, Permission } from '@/types/enums';
 import { FavouriteButton } from '@/features/favourites/FavouriteButton';
 import type { DocPageSummary } from '@/types/dto';
 import {
@@ -64,7 +64,12 @@ export function DocWorkspacePage() {
   }>();
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
-  const { canWrite, canManageDelivery, canEditDelivery: canComment } = useAuth();
+  const { has, canEditDelivery: canComment } = useAuth();
+  // The whole editor — title, tags, page tree, body — is `doc.write`
+  // (docs.controller.ts:108,129,158,202,220,291,311,370,390). Share and delete
+  // are the separate `doc.manage` (:171,188).
+  const canWrite = has(Permission.DOC_WRITE);
+  const canManageDocs = has(Permission.DOC_MANAGE);
 
   // Resolved server-side from either form — a `DOC-…` ref or, for links sent
   // before refs existed, the uuid.
@@ -235,7 +240,7 @@ export function DocWorkspacePage() {
           },
         ]
       : []),
-    ...(canManageDelivery
+    ...(canManageDocs
       ? [
           {
             label: t('docs.share'),
@@ -435,7 +440,7 @@ export function DocWorkspacePage() {
         <div className="-mx-4 flex h-full flex-col">{rail()}</div>
       </Drawer>
 
-      {canManageDelivery && (
+      {canManageDocs && (
         <ShareLinkDialog
           open={shareOpen}
           onClose={() => setShareOpen(false)}
