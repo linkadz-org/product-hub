@@ -1,5 +1,8 @@
 import { ALL_PERMISSIONS, Permission } from '@core/interfaces';
-import { COMMON_SIX, DEFAULT_ROLES, SYSTEM_ROLE_KEYS } from './default-roles';
+import {
+  DEFAULT_ROLES, OPEN_READS_DENIED, OPEN_READS_GRANTED,
+  PRODUCT_DENIED, PRODUCT_GRANTED, SYSTEM_ROLE_KEYS,
+} from './default-roles';
 
 const perms = (key: string) =>
   DEFAULT_ROLES.find((r) => r.key === key)!.permissions;
@@ -105,7 +108,54 @@ describe('DEFAULT_ROLES', () => {
 
   it('OPEN_READS still contains only read permissions', () => {
     const guest = DEFAULT_ROLES.find((r) => r.key === 'guest')!.permissions;
-    const nonRead = guest.filter((p) => !p.includes('.read') && !COMMON_SIX.includes(p));
+    const commonSix = [
+      Permission.UPLOAD_CREATE, Permission.SAVEDVIEW_WRITE,
+      Permission.SAVEDVIEW_SHARE, Permission.ISSUELINK_WRITE,
+      Permission.REACTION_WRITE, Permission.ACTIVITY_READ,
+    ];
+    const nonRead = guest.filter((p) => !p.includes('.read') && !commonSix.includes(p));
     expect(nonRead).toEqual([]);
+  });
+
+  // Exhaustiveness: every permission in the catalogue must be explicitly
+  // classified for `product`, in exactly one of PRODUCT_GRANTED /
+  // PRODUCT_DENIED. A denylist-only shape (ALL_PERMISSIONS minus an
+  // exclusion array) fails open — a permission added to the catalogue and
+  // forgotten here is silently handed to `product`. This test instead fails
+  // the build and names the permission until a human decides.
+  it('classifies every catalogue permission for product (no silent grants)', () => {
+    const unclassified = ALL_PERMISSIONS.filter(
+      (p) => !PRODUCT_GRANTED.includes(p) && !PRODUCT_DENIED.includes(p),
+    );
+    expect(unclassified).toEqual([]);
+
+    const doubleClassified = PRODUCT_GRANTED.filter((p) => PRODUCT_DENIED.includes(p));
+    expect(doubleClassified).toEqual([]);
+
+    expect([...PRODUCT_GRANTED, ...PRODUCT_DENIED].sort())
+      .toEqual([...ALL_PERMISSIONS].sort());
+  });
+
+  it("product's permission set is exactly PRODUCT_GRANTED", () => {
+    expect(perms('product').sort()).toEqual([...PRODUCT_GRANTED].sort());
+  });
+
+  // Same shape, applied to the OPEN_READS bug this project already shipped
+  // once: `guest` used to be `ALL_PERMISSIONS.filter(p => p.includes('.read'))`,
+  // which silently handed a new `mcp.read` permission to guest. Every
+  // `.read` permission in the catalogue must now be explicitly classified
+  // into OPEN_READS_GRANTED / OPEN_READS_DENIED.
+  it('classifies every .read permission for the open-read roles (no silent grants)', () => {
+    const allReads = ALL_PERMISSIONS.filter((p) => p.includes('.read'));
+    const unclassified = allReads.filter(
+      (p) => !OPEN_READS_GRANTED.includes(p) && !OPEN_READS_DENIED.includes(p),
+    );
+    expect(unclassified).toEqual([]);
+
+    const doubleClassified = OPEN_READS_GRANTED.filter((p) => OPEN_READS_DENIED.includes(p));
+    expect(doubleClassified).toEqual([]);
+
+    expect([...OPEN_READS_GRANTED, ...OPEN_READS_DENIED].sort())
+      .toEqual([...allReads].sort());
   });
 });
