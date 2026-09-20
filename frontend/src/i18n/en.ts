@@ -1017,6 +1017,9 @@ export const en = {
   'roles.empty': 'No roles yet.',
   'roles.editTitle': 'Edit {name}',
   'roles.name': 'Role name',
+  'roles.key': 'Role key',
+  'roles.keyHint':
+    'The permanent id stored on every member. Lowercase letters, numbers and hyphens. It cannot be changed after the role is created.',
   'roles.description': 'Description',
   'roles.descriptionHint': 'One line, in plain language — what someone on this role is here to do.',
   'roles.access': 'Access',
@@ -1066,21 +1069,84 @@ export const en = {
   'roles.level.viewDetail': 'View details',
   'roles.level.own': 'Own',
   'roles.level.share': 'Share',
+  'roles.level.deleteTasks': 'Delete tasks',
+  'roles.level.deleteBugs': 'Delete bugs',
   'roles.level.custom': 'Custom',
   'roles.customHint':
     'This role holds {permissions}, which matches no level. Picking a level replaces them.',
 
-  // The ten on/off permissions.
-  'roles.perm.groupWrite': 'Manage folders',
-  'roles.perm.uploadCreate': 'Upload files',
-  'roles.perm.issuelinkWrite': 'Link issues',
-  'roles.perm.reactionWrite': 'React',
-  'roles.perm.activityRead': 'View change history',
-  'roles.perm.mcpRead': 'MCP access',
-  'roles.perm.apikeyManage': 'Manage API keys',
-  'roles.perm.accessAuditAll': "See others' keys & MCP",
-  'roles.perm.integrationManage': 'GitHub integration',
-  'roles.perm.settingsManage': 'Workspace settings',
+  // Every permission by name — the Advanced disclosure shows these beside the
+  // identifier, and the on/off switches use the very same string, so one
+  // permission never reads two ways. Verb first, present tense, named by the
+  // word the UI uses on screen ("test cases", not "reports").
+
+  // Issues & bugs
+  'roles.permission.issue.read.task': 'View tasks',
+  'roles.permission.issue.read.bug': 'View bugs',
+  'roles.permission.issue.write': 'Create and edit issues',
+  'roles.permission.issue.delete': 'Delete tasks',
+  'roles.permission.issue.delete.bug': 'Delete bugs',
+  'roles.permission.issue.personal.any': "Open other people's personal issues",
+
+  // Comments
+  'roles.permission.comment.write': 'Write comments',
+  'roles.permission.comment.moderate': "Edit and delete other people's comments",
+
+  // Test cases
+  'roles.permission.report.read': 'View test cases',
+  'roles.permission.report.write': 'Create and edit test cases',
+  'roles.permission.report.delete': 'Delete test cases',
+
+  // Projects
+  'roles.permission.project.read': 'View projects',
+  'roles.permission.project.write': 'Create and edit projects',
+  'roles.permission.project.manage': 'Archive and delete projects',
+
+  // Documents
+  'roles.permission.doc.read': 'View documents',
+  'roles.permission.doc.write': 'Create and edit documents',
+  'roles.permission.doc.manage': 'Share and delete documents',
+
+  // Roadmap
+  'roles.permission.roadmap.read': 'View roadmaps',
+  'roles.permission.roadmap.write': 'Create and edit roadmap items',
+  'roles.permission.roadmap.manage': 'Manage roadmap columns and sharing',
+  'roles.permission.roadmap.delete': 'Delete roadmaps',
+
+  // OKRs
+  'roles.permission.okr.read': 'View OKRs',
+  'roles.permission.okr.write': 'Create and edit OKRs',
+  'roles.permission.okr.delete': 'Delete OKRs',
+
+  // Teams
+  'roles.permission.team.read': 'View teams',
+  'roles.permission.team.manage': 'Manage teams and their statuses',
+
+  // Sprints
+  'roles.permission.cycle.read': 'View sprints',
+  'roles.permission.cycle.manage': 'Plan, start and close sprints',
+
+  // Members
+  'roles.permission.user.read': 'View the member list',
+  'roles.permission.user.read.detail': "View a member's profile",
+  'roles.permission.user.manage': 'Invite, edit and remove members',
+
+  // Saved views
+  'roles.permission.savedview.write': 'Create and edit own saved views',
+  'roles.permission.savedview.share': 'Share saved views',
+  'roles.permission.savedview.manage': "Edit and delete other people's saved views",
+
+  // Other permissions
+  'roles.permission.group.write': 'Manage folders',
+  'roles.permission.upload.create': 'Upload files',
+  'roles.permission.issuelink.write': 'Link issues',
+  'roles.permission.reaction.write': 'React to items',
+  'roles.permission.activity.read': 'View change history',
+  'roles.permission.mcp.read': 'Use MCP access',
+  'roles.permission.apikey.manage': 'Manage API keys',
+  'roles.permission.access.audit.all': "See other people's API keys and MCP activity",
+  'roles.permission.integration.manage': 'GitHub integration',
+  'roles.permission.settings.manage': 'Change workspace settings',
 
   // Server rejections, surfaced by their stable code.
   'roles.error.ROLE_LAST_ADMIN':
@@ -1089,6 +1155,8 @@ export const en = {
   'roles.error.ROLE_IN_USE': 'This role still has members. Choose a replacement role to move them to.',
   'roles.error.ROLE_SELF_REPLACEMENT': 'A role cannot replace itself. Choose a different role.',
   'roles.error.ROLE_KEY_TAKEN': 'A role with this key already exists.',
+  'roles.error.ROLE_KEY_INVALID':
+    'A role key can only use lowercase letters, numbers and hyphens.',
 
   'nav.people': 'People',
   'nav.settings': 'Settings',

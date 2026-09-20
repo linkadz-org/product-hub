@@ -967,6 +967,9 @@ export const ko: Record<I18nKey, string> = {
   'roles.empty': '아직 역할이 없습니다.',
   'roles.editTitle': '{name} 수정',
   'roles.name': '역할 이름',
+  'roles.key': '역할 키',
+  'roles.keyHint':
+    '모든 구성원 문서에 저장되는 영구 식별자입니다. 영문 소문자, 숫자, 하이픈만 쓸 수 있으며 역할을 만든 뒤에는 바꿀 수 없습니다.',
   'roles.description': '설명',
   'roles.descriptionHint': '이 역할을 맡은 사람이 하는 일을 한 줄로 쉽게 적어 주세요.',
   'roles.access': '접근 권한',
@@ -1012,19 +1015,80 @@ export const ko: Record<I18nKey, string> = {
   'roles.level.viewDetail': '상세 보기',
   'roles.level.own': '내 것만',
   'roles.level.share': '공유',
+  'roles.level.deleteTasks': '태스크 삭제',
+  'roles.level.deleteBugs': '버그 삭제',
   'roles.level.custom': '사용자 지정',
   'roles.customHint': '이 역할은 {permissions} 권한을 갖고 있어 어떤 단계와도 맞지 않습니다. 단계를 고르면 이 권한들이 대체됩니다.',
 
-  'roles.perm.groupWrite': '폴더 관리',
-  'roles.perm.uploadCreate': '파일 업로드',
-  'roles.perm.issuelinkWrite': '이슈 연결',
-  'roles.perm.reactionWrite': '반응 남기기',
-  'roles.perm.activityRead': '변경 이력 보기',
-  'roles.perm.mcpRead': 'MCP 접근',
-  'roles.perm.apikeyManage': 'API 키 관리',
-  'roles.perm.accessAuditAll': '다른 구성원의 키·MCP 보기',
-  'roles.perm.integrationManage': 'GitHub 연동',
-  'roles.perm.settingsManage': '워크스페이스 설정',
+  // 권한 이름 — 고급 목록과 켜기/끄기 스위치가 같은 문자열을 씁니다.
+
+  // Issues & bugs
+  'roles.permission.issue.read.task': '태스크 보기',
+  'roles.permission.issue.read.bug': '버그 보기',
+  'roles.permission.issue.write': '이슈 생성·수정',
+  'roles.permission.issue.delete': '태스크 삭제',
+  'roles.permission.issue.delete.bug': '버그 삭제',
+  'roles.permission.issue.personal.any': '다른 사람의 개인 이슈 열기',
+
+  // Comments
+  'roles.permission.comment.write': '댓글 작성',
+  'roles.permission.comment.moderate': '다른 사람의 댓글 수정·삭제',
+
+  // Test cases
+  'roles.permission.report.read': '테스트 케이스 보기',
+  'roles.permission.report.write': '테스트 케이스 생성·수정',
+  'roles.permission.report.delete': '테스트 케이스 삭제',
+
+  // Projects
+  'roles.permission.project.read': '프로젝트 보기',
+  'roles.permission.project.write': '프로젝트 생성·수정',
+  'roles.permission.project.manage': '프로젝트 보관·삭제',
+
+  // Documents
+  'roles.permission.doc.read': '문서 보기',
+  'roles.permission.doc.write': '문서 생성·수정',
+  'roles.permission.doc.manage': '문서 공유·삭제',
+
+  // Roadmap
+  'roles.permission.roadmap.read': '로드맵 보기',
+  'roles.permission.roadmap.write': '로드맵 항목 생성·수정',
+  'roles.permission.roadmap.manage': '로드맵 칼럼·공유 관리',
+  'roles.permission.roadmap.delete': '로드맵 삭제',
+
+  // OKRs
+  'roles.permission.okr.read': 'OKR 보기',
+  'roles.permission.okr.write': 'OKR 생성·수정',
+  'roles.permission.okr.delete': 'OKR 삭제',
+
+  // Teams
+  'roles.permission.team.read': '팀 보기',
+  'roles.permission.team.manage': '팀과 팀 상태 관리',
+
+  // Sprints
+  'roles.permission.cycle.read': '스프린트 보기',
+  'roles.permission.cycle.manage': '스프린트 계획·시작·종료',
+
+  // Members
+  'roles.permission.user.read': '멤버 목록 보기',
+  'roles.permission.user.read.detail': '멤버 프로필 보기',
+  'roles.permission.user.manage': '멤버 초대·수정·삭제',
+
+  // Saved views
+  'roles.permission.savedview.write': '내 저장된 뷰 생성·수정',
+  'roles.permission.savedview.share': '저장된 뷰 공유',
+  'roles.permission.savedview.manage': '다른 사람의 저장된 뷰 수정·삭제',
+
+  // Other permissions
+  'roles.permission.group.write': '폴더 관리',
+  'roles.permission.upload.create': '파일 업로드',
+  'roles.permission.issuelink.write': '이슈 연결',
+  'roles.permission.reaction.write': '반응 남기기',
+  'roles.permission.activity.read': '변경 이력 보기',
+  'roles.permission.mcp.read': 'MCP 접근 사용',
+  'roles.permission.apikey.manage': 'API 키 관리',
+  'roles.permission.access.audit.all': '다른 사람의 API 키·MCP 활동 보기',
+  'roles.permission.integration.manage': 'GitHub 연동',
+  'roles.permission.settings.manage': '워크스페이스 설정 변경',
 
   'roles.error.ROLE_LAST_ADMIN':
     '워크스페이스 설정에 아무도 들어갈 수 없게 됩니다. 이 역할에 워크스페이스 설정 권한을 남기거나, 구성원이 있는 다른 역할에 부여하세요.',
@@ -1032,6 +1096,7 @@ export const ko: Record<I18nKey, string> = {
   'roles.error.ROLE_IN_USE': '이 역할에는 아직 구성원이 있습니다. 옮길 대체 역할을 고르세요.',
   'roles.error.ROLE_SELF_REPLACEMENT': '역할은 자기 자신을 대체할 수 없습니다. 다른 역할을 고르세요.',
   'roles.error.ROLE_KEY_TAKEN': '같은 키를 가진 역할이 이미 있습니다.',
+  'roles.error.ROLE_KEY_INVALID': '역할 키에는 영문 소문자, 숫자, 하이픈만 쓸 수 있습니다.',
 
   'nav.people': '구성원',
   'nav.settings': '설정',

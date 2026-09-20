@@ -16,6 +16,37 @@ export interface SavedViewActor {
   permissions: ReadonlySet<Permission>;
 }
 
+/**
+ * Stable, machine-readable name for the one rejection the Saved Views UI has
+ * to word for itself: the caller tried to share a view without
+ * `savedview.share`. Rides on the response envelope beside the English
+ * message below (see `SavedViewsController.toHttpError`).
+ */
+export const SAVED_VIEW_SHARE_FORBIDDEN_CODE = 'SAVEDVIEW_SHARE_FORBIDDEN';
+
+/** The message that carries that code. Matched by identity in the
+ *  controller, so it must stay a single constant rather than be re-typed. */
+export const SAVED_VIEW_SHARE_FORBIDDEN =
+  'Sharing a saved view with the workspace needs the "Share saved views" permission. ' +
+  'Save it for yourself, or ask a workspace admin to grant it.';
+
+/**
+ * `savedview.share` — whether this actor may make a view visible to the whole
+ * workspace.
+ *
+ * Only ever consulted for `shared: true`. Turning sharing **off** withdraws
+ * access rather than granting it, so it stays available to anyone who may
+ * mutate the view at all; requiring the permission to un-share would trap a
+ * view as shared the moment an admin revoked it.
+ *
+ * Separate from `canMutateSavedView`: that one answers "is this view yours to
+ * touch", this one answers "may you hand it to everybody". A view can be
+ * yours and still not yours to publish.
+ */
+export function canShareSavedView(actor: SavedViewActor): boolean {
+  return actor.permissions.has(Permission.SAVEDVIEW_SHARE);
+}
+
 /** Chủ sở hữu, hoặc người giữ `savedview.manage`. Không có ngoại lệ nào khác —
  *  người khác dùng được view shared, nhưng không được sửa nó dưới chân chủ nhân.
  *
@@ -73,6 +104,14 @@ export class CreateSavedViewUseCase
     actor,
     dto,
   }: CreateSavedViewRequest): Promise<Result<SavedViewEntity>> {
+    // Refused, not quietly downgraded to a private view. A 200 carrying
+    // `shared: false` after the caller explicitly asked for `true` reports a
+    // success that did not happen — the person walks away believing their
+    // team can see the view. See `SAVEDVIEW_SHARE` in permission.enum.ts.
+    if (dto.shared && !canShareSavedView(actor)) {
+      return Result.fail(SAVED_VIEW_SHARE_FORBIDDEN);
+    }
+
     const count = await this.repo.countByOwner(tenantId, actor.id);
     if (count >= SAVED_VIEW_PER_USER_MAX) {
       return Result.fail('Saved view limit reached');
@@ -154,6 +193,12 @@ export class UpdateSavedViewUseCase
     if (dto.name !== undefined) {
       const renamed = view.rename(dto.name);
       if (renamed.isFailure) return Result.fail(renamed.error as string);
+    }
+    // Only sharing is gated — `shared: false` withdraws access and needs
+    // nothing beyond the ownership check above. Same refusal as create: never
+    // accept the request and drop the field.
+    if (dto.shared === true && !canShareSavedView(actor)) {
+      return Result.fail(SAVED_VIEW_SHARE_FORBIDDEN);
     }
     if (dto.shared !== undefined) view.setShared(dto.shared);
     if (dto.query !== undefined) view.setQuery(dto.query);

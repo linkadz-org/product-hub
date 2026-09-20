@@ -5,7 +5,7 @@ import { Permission } from '@/types/enums';
  * Access **levels** — a reading of a role's flat `permissions[]`, and nothing
  * more. The stored document is unchanged by this file: the API, the resolver
  * and the database never see a level. Forty-four checkboxes became eleven
- * levels and ten switches because that is how an admin thinks about access;
+ * area ladders and ten switches because that is how an admin thinks about access;
  * the projection is what makes both true at once.
  *
  * Two rules hold the projection together, and `role-levels.spec.ts` pins both:
@@ -40,7 +40,19 @@ export interface AreaConfig {
 
 export interface SwitchConfig {
   permission: Permission;
-  labelKey: I18nKey;
+}
+
+/**
+ * The i18n key naming a single permission ("View tasks" for `issue.read.task`).
+ * Every catalogue permission has one, in both dictionaries — `role-levels.spec.ts`
+ * asserts it, so a 45th permission cannot ship showing a bare identifier.
+ *
+ * Derived from the identifier rather than listed in a 44-row map: one source
+ * for the key means a switch and its Advanced checkbox can never drift into
+ * two different wordings for the same permission.
+ */
+export function permissionLabelKey(permission: string): I18nKey {
+  return `roles.permission.${permission}` as I18nKey;
 }
 
 const NONE: AreaLevelConfig = { labelKey: 'roles.level.none', adds: [] };
@@ -56,14 +68,9 @@ export const PERMISSION_AREAS: AreaConfig[] = [
         adds: [Permission.ISSUE_READ_TASK, Permission.ISSUE_READ_BUG],
       },
       { labelKey: 'roles.level.edit', adds: [Permission.ISSUE_WRITE] },
-      {
-        labelKey: 'roles.level.full',
-        adds: [
-          Permission.ISSUE_DELETE,
-          Permission.ISSUE_DELETE_BUG,
-          Permission.ISSUE_PERSONAL_ANY,
-        ],
-      },
+      { labelKey: 'roles.level.deleteTasks', adds: [Permission.ISSUE_DELETE] },
+      { labelKey: 'roles.level.deleteBugs', adds: [Permission.ISSUE_DELETE_BUG] },
+      { labelKey: 'roles.level.full', adds: [Permission.ISSUE_PERSONAL_ANY] },
     ],
   },
   {
@@ -112,10 +119,8 @@ export const PERMISSION_AREAS: AreaConfig[] = [
       NONE,
       { labelKey: 'roles.level.view', adds: [Permission.ROADMAP_READ] },
       { labelKey: 'roles.level.edit', adds: [Permission.ROADMAP_WRITE] },
-      {
-        labelKey: 'roles.level.full',
-        adds: [Permission.ROADMAP_MANAGE, Permission.ROADMAP_DELETE],
-      },
+      { labelKey: 'roles.level.manage', adds: [Permission.ROADMAP_MANAGE] },
+      { labelKey: 'roles.level.full', adds: [Permission.ROADMAP_DELETE] },
     ],
   },
   {
@@ -170,16 +175,16 @@ export const PERMISSION_AREAS: AreaConfig[] = [
 
 /** The ten permissions that are simply on or off — no ladder to climb. */
 export const PERMISSION_SWITCHES: SwitchConfig[] = [
-  { permission: Permission.GROUP_WRITE, labelKey: 'roles.perm.groupWrite' },
-  { permission: Permission.UPLOAD_CREATE, labelKey: 'roles.perm.uploadCreate' },
-  { permission: Permission.ISSUELINK_WRITE, labelKey: 'roles.perm.issuelinkWrite' },
-  { permission: Permission.REACTION_WRITE, labelKey: 'roles.perm.reactionWrite' },
-  { permission: Permission.ACTIVITY_READ, labelKey: 'roles.perm.activityRead' },
-  { permission: Permission.MCP_READ, labelKey: 'roles.perm.mcpRead' },
-  { permission: Permission.APIKEY_MANAGE, labelKey: 'roles.perm.apikeyManage' },
-  { permission: Permission.ACCESS_AUDIT_ALL, labelKey: 'roles.perm.accessAuditAll' },
-  { permission: Permission.INTEGRATION_MANAGE, labelKey: 'roles.perm.integrationManage' },
-  { permission: Permission.SETTINGS_MANAGE, labelKey: 'roles.perm.settingsManage' },
+  { permission: Permission.GROUP_WRITE },
+  { permission: Permission.UPLOAD_CREATE },
+  { permission: Permission.ISSUELINK_WRITE },
+  { permission: Permission.REACTION_WRITE },
+  { permission: Permission.ACTIVITY_READ },
+  { permission: Permission.MCP_READ },
+  { permission: Permission.APIKEY_MANAGE },
+  { permission: Permission.ACCESS_AUDIT_ALL },
+  { permission: Permission.INTEGRATION_MANAGE },
+  { permission: Permission.SETTINGS_MANAGE },
 ];
 
 /** An area whose stored permissions match no level — see the file header. */
@@ -198,6 +203,16 @@ export interface LevelSelection {
    * custom (from the Advanced checkboxes) has somewhere to put the truth.
    */
   custom: Record<string, string[]>;
+  /**
+   * Stored permissions that belong to no area and no switch — a string the
+   * catalogue does not know. The projection has nowhere to show them, but
+   * dropping them would make Save a silent rewrite: a permission *removed*
+   * from the catalogue while legacy role documents still hold it would be
+   * erased by the first person who opened the editor. `fromLevels` appends
+   * this bucket back verbatim, the same contract the `CUSTOM` sentinel keeps
+   * inside an area, applied at the catalogue boundary.
+   */
+  unknown: string[];
 }
 
 /** Everything an area grants at `level`, cumulatively. */
@@ -240,7 +255,13 @@ export function toLevels(permissions: readonly string[]): LevelSelection {
   const switches: Record<string, boolean> = {};
   for (const s of PERMISSION_SWITCHES) switches[s.permission] = held.has(s.permission);
 
-  return { levels, switches, custom };
+  const known = new Set<string>([
+    ...PERMISSION_AREAS.flatMap((a) => areaPermissions(a) as string[]),
+    ...PERMISSION_SWITCHES.map((s) => s.permission as string),
+  ]);
+  const unknown = [...new Set(permissions)].filter((p) => !known.has(p));
+
+  return { levels, switches, custom, unknown };
 }
 
 /**
@@ -260,6 +281,9 @@ export function fromLevels(selection: LevelSelection): string[] {
   for (const s of PERMISSION_SWITCHES) {
     if (selection.switches[s.permission]) out.push(s.permission);
   }
+
+  // Off-catalogue strings ride along untouched — see `LevelSelection.unknown`.
+  out.push(...(selection.unknown ?? []));
 
   // A permission can only reach `out` once (the mapping is disjoint, and each
   // area contributes one branch), but de-duplicating is cheap insurance

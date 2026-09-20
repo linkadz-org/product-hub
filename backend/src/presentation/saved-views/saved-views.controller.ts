@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, Param, Patch, Post, Put } from '@nestjs/common';
+import { Body, Controller, Delete, ForbiddenException, Get, Param, Patch, Post, Put } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { AuthUser, AuthenticatedOnly, Requires } from '@core/decorators';
 import { JwtPayload, Permission } from '@core/interfaces';
@@ -10,6 +10,8 @@ import {
   UpdateSavedViewUseCase,
   DeleteSavedViewUseCase,
   ReorderSavedViewsUseCase,
+  SAVED_VIEW_SHARE_FORBIDDEN,
+  SAVED_VIEW_SHARE_FORBIDDEN_CODE,
 } from '@application/saved-views/use-cases/saved-view.use-cases';
 import {
   CreateSavedViewDto,
@@ -63,8 +65,12 @@ export class SavedViewsController {
   }
 
   @Post()
+  // `savedview.write` admits the route; `shared: true` additionally needs
+  // `savedview.share`, checked in the use-case so both routes and any future
+  // caller are held to it. It can't be a second `@Requires`: the permission
+  // is only required when the body actually asks to share.
   @Requires(Permission.SAVEDVIEW_WRITE)
-  @ApiOperation({ summary: 'Create a saved view (owned by me)' })
+  @ApiOperation({ summary: 'Create a saved view (owned by me; shared needs savedview.share)' })
   async create(
     @AuthUser() auth: JwtPayload,
     @Body() dto: CreateSavedViewDto,
@@ -83,15 +89,20 @@ export class SavedViewsController {
         query: dto.query as unknown as SavedViewQuery,
       },
     });
-    // Failures here are the 50-per-user cap or a domain validation (name too
-    // long) — never an ownership question, so 400 is right for both.
-    if (result.isFailure) throw new ValidationException(result.error as string);
+    // Failures here are the 50-per-user cap, a domain validation (name too
+    // long) — 400 for both — or the `savedview.share` refusal, which is a 403
+    // like any other permission denial.
+    if (result.isFailure) throw this.toHttpError(result.error as string);
     return SavedViewMapper.toDto(result.getValue());
   }
 
   @Patch(':id')
   @Requires(Permission.SAVEDVIEW_WRITE)
-  @ApiOperation({ summary: 'Rename / reshare / update the query of a saved view (owner, or savedview.manage)' })
+  @ApiOperation({
+    summary:
+      'Rename / reshare / update the query of a saved view (owner, or savedview.manage; '
+      + 'sharing needs savedview.share)',
+  })
   async update(
     @AuthUser() auth: JwtPayload,
     @Param('id') id: string,
@@ -144,8 +155,15 @@ export class SavedViewsController {
    *  it belongs to a different tenant — the repository is tenant-scoped so a
    *  cross-tenant id looks identical to a missing one, deliberately not
    *  distinguished from it to avoid confirming another tenant's ids exist).
+   *  `SAVED_VIEW_SHARE_FORBIDDEN` → 403 carrying a stable `code`, because
+   *  this is the one refusal the Saved Views UI has to word for itself (grey
+   *  out the Share toggle rather than show a raw string); `AllExceptionsFilter`
+   *  copies `code` off the body onto the response envelope.
    *  Anything else is a domain validation (e.g. renamed name too long) → 400. */
   private toHttpError(message: string): Error {
+    if (message === SAVED_VIEW_SHARE_FORBIDDEN) {
+      return new ForbiddenException({ message, code: SAVED_VIEW_SHARE_FORBIDDEN_CODE });
+    }
     if (message === SAVED_VIEW_FORBIDDEN) return new ForbiddenDomainException(message);
     if (message === SAVED_VIEW_NOT_FOUND) return new EntityNotFoundException(message);
     return new ValidationException(message);

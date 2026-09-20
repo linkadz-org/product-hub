@@ -40,6 +40,7 @@ import {
   PERMISSION_SWITCHES,
   areaPermissions,
   fromLevels,
+  permissionLabelKey,
   toLevels,
   toggleRawPermission,
   type LevelSelection,
@@ -125,6 +126,20 @@ function LevelPicker({
   );
 }
 
+/**
+ * A permission's short name with its identifier beneath it. The name is what
+ * an admin reads; the identifier stays because the Advanced disclosure's whole
+ * job is showing what is literally stored on the role.
+ */
+function PermissionLabel({ permission }: { permission: string }) {
+  return (
+    <span className="min-w-0">
+      <span className="block truncate">{t(permissionLabelKey(permission))}</span>
+      <code className="block truncate text-[11px] text-muted-foreground">{permission}</code>
+    </span>
+  );
+}
+
 interface EditorProps {
   /** The role being edited, or the one being duplicated. */
   role: RoleDto;
@@ -141,7 +156,21 @@ function RoleEditorDialog({ role, mode, roles, onClose }: EditorProps) {
   );
   const [description, setDescription] = useState(role.description);
   const [selection, setSelection] = useState<LevelSelection>(() => toLevels(role.permissions));
+  // Only the duplicate flow has a key to choose: an existing role's key is
+  // frozen (renaming changes `name`, never `key`), so editing never shows it.
+  const [key, setKey] = useState(() =>
+    duplicating ? suggestRoleKey(role.name, roles.map((r) => r.key)) : role.key,
+  );
   const [error, setError] = useState<string | null>(null);
+
+  /** Everything the dialog opened with — name, description and levels alike. */
+  function discard() {
+    setName(duplicating ? t('roles.copyName').replace('{name}', role.name) : role.name);
+    setDescription(role.description);
+    setSelection(toLevels(role.permissions));
+    setKey(duplicating ? suggestRoleKey(role.name, roles.map((r) => r.key)) : role.key);
+    setError(null);
+  }
 
   const create = useCreateRole();
   const update = useUpdateRole();
@@ -169,7 +198,7 @@ function RoleEditorDialog({ role, mode, roles, onClose }: EditorProps) {
     if (duplicating) {
       create.mutate(
         {
-          key: suggestRoleKey(trimmed, roles.map((r) => r.key)),
+          key: key.trim(),
           name: trimmed,
           description: description.trim(),
           permissions,
@@ -198,7 +227,7 @@ function RoleEditorDialog({ role, mode, roles, onClose }: EditorProps) {
         <div className="flex w-full flex-wrap items-center justify-end gap-2">
           <Button
             variant="ghost"
-            onClick={() => setSelection(toLevels(role.permissions))}
+            onClick={discard}
             disabled={saving}
           >
             {t('roles.discardChanges')}
@@ -206,7 +235,7 @@ function RoleEditorDialog({ role, mode, roles, onClose }: EditorProps) {
           <Button variant="secondary" onClick={onClose} disabled={saving}>
             {t('common.cancel')}
           </Button>
-          <Button onClick={save} disabled={saving || !name.trim()}>
+          <Button onClick={save} disabled={saving || !name.trim() || !key.trim()}>
             {t('common.save')}
           </Button>
         </div>
@@ -237,6 +266,16 @@ function RoleEditorDialog({ role, mode, roles, onClose }: EditorProps) {
           <Field label={t('roles.name')} htmlFor="role-name">
             <Input id="role-name" value={name} onChange={(e) => setName(e.target.value)} />
           </Field>
+          {duplicating && (
+            <Field label={t('roles.key')} htmlFor="role-key" hint={t('roles.keyHint')}>
+              <Input
+                id="role-key"
+                value={key}
+                onChange={(e) => setKey(e.target.value)}
+                spellCheck={false}
+              />
+            </Field>
+          )}
           <Field label={t('roles.description')} htmlFor="role-description">
             <Textarea
               id="role-description"
@@ -285,7 +324,7 @@ function RoleEditorDialog({ role, mode, roles, onClose }: EditorProps) {
                 key={s.permission}
                 className="flex cursor-pointer items-center justify-between gap-3 text-sm"
               >
-                <span className="min-w-0 truncate">{t(s.labelKey)}</span>
+                <span className="min-w-0 truncate">{t(permissionLabelKey(s.permission))}</span>
                 <Switch
                   checked={!!selection.switches[s.permission]}
                   onCheckedChange={(on) => setSwitch(s.permission, on)}
@@ -298,9 +337,10 @@ function RoleEditorDialog({ role, mode, roles, onClose }: EditorProps) {
         {/* Collapsed by default: the levels are the screen, and the raw list is
             the escape hatch for the role a level doesn't fit. Ticking a box
             here moves its area to Custom unless the result happens to land
-            exactly on a level (`toggleRawPermission`). The permission strings
-            are identifiers, not prose, so they are shown verbatim rather than
-            translated. */}
+            exactly on a level (`toggleRawPermission`). Each row carries the
+            permission's short name — the same string its switch uses — over
+            the identifier, which stays because this list's job is showing what
+            is literally stored. */}
         <details className="rounded-xl border">
           <summary className="cursor-pointer select-none px-3 py-2 text-sm font-medium">
             {t('roles.advanced')}
@@ -314,14 +354,15 @@ function RoleEditorDialog({ role, mode, roles, onClose }: EditorProps) {
                 </p>
                 <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
                   {areaPermissions(area).map((p) => (
-                    <label key={p} className="flex cursor-pointer items-center gap-2 text-xs">
+                    <label key={p} className="flex cursor-pointer items-start gap-2 text-xs">
                       <Checkbox
+                        className="mt-0.5 shrink-0"
                         checked={permissions.includes(p)}
                         onCheckedChange={(on) =>
                           setSelection((s) => toggleRawPermission(s, p, on === true))
                         }
                       />
-                      <code className="truncate">{p}</code>
+                      <PermissionLabel permission={p} />
                     </label>
                   ))}
                 </div>
@@ -333,12 +374,13 @@ function RoleEditorDialog({ role, mode, roles, onClose }: EditorProps) {
               </p>
               <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
                 {PERMISSION_SWITCHES.map((s) => (
-                  <label key={s.permission} className="flex cursor-pointer items-center gap-2 text-xs">
+                  <label key={s.permission} className="flex cursor-pointer items-start gap-2 text-xs">
                     <Checkbox
+                      className="mt-0.5 shrink-0"
                       checked={!!selection.switches[s.permission]}
                       onCheckedChange={(on) => setSwitch(s.permission, on === true)}
                     />
-                    <code className="truncate">{s.permission}</code>
+                    <PermissionLabel permission={s.permission} />
                   </label>
                 ))}
               </div>

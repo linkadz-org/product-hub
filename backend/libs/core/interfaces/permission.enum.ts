@@ -97,18 +97,23 @@ export enum Permission {
 
   SAVEDVIEW_WRITE = 'savedview.write',
   /**
-   * **Not enforced anywhere** — and the site this comment used to point at no
-   * longer exists. It described `actor.role === Role.ADMIN` in
-   * `saved-view.use-cases.ts`, a line `e31cdda` deleted; what replaced it is
-   * `canMutateSavedView`, which gates editing *someone else's* view on
-   * `SAVEDVIEW_MANAGE`, not sharing on this.
+   * **Enforced.** Making a saved view visible to the whole workspace
+   * (`shared: true`) is resolved through `canShareSavedView` in
+   * `saved-view.use-cases.ts`, reached by both `POST /saved-views` and
+   * `PATCH /saved-views/:id`. The check lives in the use-cases rather than in
+   * a second `@Requires`, because the permission is only required when the
+   * body actually asks to share — the routes themselves stay on
+   * `SAVEDVIEW_WRITE`.
    *
-   * Sharing itself is ungated: `POST /saved-views` and `PATCH
-   * /saved-views/:id` pass `dto.shared` straight to `setShared`, with no
-   * check of this permission on either route. Every seeded role holds it (it
-   * is in `COMMON_SIX`), so no seeded role's behaviour differs from that
-   * gap — but a custom role built *without* it can still share a view.
-   * Closing that means adding the check on those two routes.
+   * A caller without it who sends `shared: true` is **refused** (403, stable
+   * code `SAVEDVIEW_SHARE_FORBIDDEN`), never quietly saved as private: a 200
+   * carrying `shared: false` would report a success that did not happen.
+   * `shared: false` needs nothing — withdrawing access is not granting it.
+   *
+   * Distinct from `SAVEDVIEW_MANAGE`, which gates editing *someone else's*
+   * view. This one is in `COMMON_SIX`, so every seeded role holds it and no
+   * seeded role's behaviour changed when the check landed; what it closes is
+   * a custom role built without it.
    */
   SAVEDVIEW_SHARE = 'savedview.share',
   /** Manage (edit/delete) another user's saved view — see the consuming

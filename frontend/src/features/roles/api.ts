@@ -113,6 +113,9 @@ const ROLE_ERROR_KEYS: Record<string, I18nKey> = {
   ROLE_IN_USE: 'roles.error.ROLE_IN_USE',
   ROLE_SELF_REPLACEMENT: 'roles.error.ROLE_SELF_REPLACEMENT',
   ROLE_KEY_TAKEN: 'roles.error.ROLE_KEY_TAKEN',
+  // Reachable since the Duplicate dialog lets a human retype the generated
+  // key; the rule itself still lives on `RoleEntity`, never here.
+  ROLE_KEY_INVALID: 'roles.error.ROLE_KEY_INVALID',
 };
 
 export function roleErrorMessage(error: unknown): string {
