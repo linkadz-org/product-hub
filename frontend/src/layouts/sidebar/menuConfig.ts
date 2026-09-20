@@ -244,6 +244,15 @@ export const NAV_AREAS: NavArea[] = [
             permissions: [Permission.USER_MANAGE],
           },
           {
+            // Roles — a sibling of People and Settings, not a tab inside
+            // Settings. Gated on the permission its own API asks for: all
+            // four `/v1/roles` routes are `@Requires(settings.manage)`.
+            path: '/admin/roles',
+            labelKey: 'nav.roles',
+            icon: 'shield',
+            permissions: [Permission.SETTINGS_MANAGE],
+          },
+          {
             path: '/admin/settings',
             labelKey: 'nav.settings',
             icon: 'settings',

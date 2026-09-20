@@ -976,7 +976,7 @@ export const ko: Record<I18nKey, string> = {
   'roles.advanced': '고급 — 개별 권한',
   'roles.advancedHint': '이 역할에 저장된 실제 권한입니다. 여기서 하나를 바꾸면 해당 영역이 사용자 지정으로 바뀝니다.',
   'roles.systemLock': '기본 제공 역할입니다. 권한은 수정할 수 있지만 삭제할 수는 없습니다.',
-  'roles.restoreDefaults': '기본값 복원',
+  'roles.discardChanges': '변경 취소',
   'roles.lockoutWarning':
     '구성원이 있는 다른 역할 중 워크스페이스 설정 권한을 가진 역할이 없게 됩니다. 이대로 저장하면 워크스페이스 설정에 아무도 들어갈 수 없습니다.',
   'roles.deleteTitle': '{name} 삭제',

@@ -1028,7 +1028,7 @@ export const en = {
     'The exact permissions stored on this role. Change one here and its area switches to Custom.',
   'roles.systemLock':
     'This is a built-in role. You can change what it grants, but it can never be deleted.',
-  'roles.restoreDefaults': 'Restore defaults',
+  'roles.discardChanges': 'Discard changes',
   'roles.lockoutWarning':
     'No other role with members would still grant Workspace settings. Saving this would lock the workspace out of its own settings.',
   'roles.deleteTitle': 'Delete {name}',

@@ -97,6 +97,15 @@ export const PROFILE_NAV_ITEMS: NavItem[] = [
     permissions: [Permission.USER_MANAGE],
   },
   {
+    // Mirrors the More area's Roles row. More is its only other link, so
+    // leaving it out here would make the page reachable only by typing its
+    // URL whenever the classic menu is on — the rule this file's header sets.
+    path: '/admin/roles',
+    labelKey: 'nav.roles',
+    icon: 'shield',
+    permissions: [Permission.SETTINGS_MANAGE],
+  },
+  {
     path: '/admin/settings',
     labelKey: 'nav.settings',
     icon: 'settings',

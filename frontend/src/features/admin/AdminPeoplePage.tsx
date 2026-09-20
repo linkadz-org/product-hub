@@ -20,6 +20,7 @@ import { t } from '@/i18n';
 import { PageHeader } from '@/layouts/headers/PageHeader';
 import { Permission, ROLE_LABEL, Role } from '@/types/enums';
 import { useDeleteUser, useUpdateUser, useUsers } from '@/features/users/api';
+import { useRoles } from '@/features/roles/api';
 import { InvitePersonDialog } from '@/features/users/InvitePersonDialog';
 import { CenteredPageLayout } from '@/layouts/shared';
 import { ResetPasswordDialog } from '@/features/admin/ResetPasswordDialog';
@@ -59,8 +60,30 @@ export function AdminPeoplePage() {
   const { user, has } = useAuth();
   const canManageUsers = has(Permission.USER_MANAGE);
   const { data, isLoading } = useUsers({ limit: 100 }, canManageUsers);
+  // The picker must offer every role this workspace actually has, not the five
+  // `Role` enum values — a tenant's custom role is a first-class choice. The
+  // roles API is `@Requires(settings.manage)`, which `user.manage` does not
+  // imply, so the request is gated on it and the enum stays as the fallback
+  // for an admin who can manage people but not settings.
+  const { data: tenantRoles } = useRoles(has(Permission.SETTINGS_MANAGE));
   const updateUser = useUpdateUser();
   const deleteUser = useDeleteUser();
+
+  /**
+   * The options for one person's role picker. Whatever role they hold today is
+   * always among them: a role the list doesn't carry (a custom role an admin
+   * without `settings.manage` can't fetch, or one deleted out from under a
+   * stale page) would otherwise render blank, and re-saving would silently
+   * move them onto whichever option merely looks selected.
+   */
+  function roleOptions(current: string) {
+    const base = tenantRoles?.length
+      ? tenantRoles.map((r) => ({ value: r.key, label: r.name }))
+      : Object.values(Role).map((r) => ({ value: r as string, label: ROLE_LABEL[r] }));
+    return base.some((o) => o.value === current)
+      ? base
+      : [{ value: current, label: ROLE_LABEL[current] ?? current }, ...base];
+  }
 
   const [open, setOpen] = useState(false);
   const [resetUser, setResetUser] = useState<{ id: string; name: string } | null>(null);
@@ -130,20 +153,7 @@ export function AdminPeoplePage() {
                         onValueChange={(v) =>
                           updateUser.mutate({ id: u.id, input: { role: v as Role } })
                         }
-                        options={
-                          // A tenant-defined custom role won't be one of the five `Role`
-                          // values, so it wouldn't match any option below and would
-                          // render blank — and re-saving would silently move the user
-                          // onto whichever option looks selected. Surface it as its own
-                          // option (label falls back to the raw key) so the select shows
-                          // the real value and a no-op save can't rewrite it.
-                          Object.values(Role).includes(u.role as Role)
-                            ? Object.values(Role).map((r) => ({ value: r, label: ROLE_LABEL[r] }))
-                            : [
-                                { value: u.role, label: ROLE_LABEL[u.role] ?? u.role },
-                                ...Object.values(Role).map((r) => ({ value: r, label: ROLE_LABEL[r] })),
-                              ]
-                        }
+                        options={roleOptions(u.role)}
                       />
                     </div>
                   </TableCell>
