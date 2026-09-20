@@ -12,15 +12,17 @@ import { UniqueEntityID } from '@core/domain';
 import { RoleEntity } from '@application/roles/domain/entities/role.entity';
 import { IRoleRepository } from '@application/roles/repositories/role.repository';
 import { roleErrorBody } from '@application/roles/domain/role-error-codes';
+import { IPermissionUserPort } from '@core/presentation/permission-user.port';
+import { Permission } from '@core/interfaces';
 
 /** A tenant-scoped role, same shape `EnsureDefaultRolesUseCase` would create. */
-function role(tenantId: string, key: string): RoleEntity {
+function role(tenantId: string, key: string, permissions: Permission[] = []): RoleEntity {
   return RoleEntity.create({
     tenantId,
     key,
     name: key,
     description: '',
-    permissions: [],
+    permissions,
     isSystem: false,
     order: 99,
   });
@@ -45,6 +47,20 @@ function roleRepoStub(): jest.Mocked<IRoleRepository> {
       store.delete(key);
     }),
   } as unknown as jest.Mocked<IRoleRepository>;
+}
+
+/** `IPermissionUserPort` stub backed by the same in-memory user store the
+ *  use case reads/writes through `IUserRepository` — so a role's live holder
+ *  count always reflects whatever the test has actually done to `users`,
+ *  the same way the real Mongo-backed port would. */
+function permissionUsersStub(store: Map<string, UserEntity>): jest.Mocked<IPermissionUserPort> {
+  return {
+    findRoleKey: jest.fn(),
+    countByRoleKey: jest.fn(async (tenantId: string, key: string) =>
+      [...store.values()].filter((u) => u.tenantId === tenantId && u.role === key).length,
+    ),
+    reassignRole: jest.fn(),
+  };
 }
 
 /** In-memory `IUserRepository`. */
@@ -109,19 +125,43 @@ describe('assigning a custom role to a user', () => {
     } as unknown as jest.Mocked<PermissionResolver>;
 
     createUserUseCase = new CreateUserUseCase(users, password, roles);
-    updateUserUseCase = new UpdateUserUseCase(users, roles, resolver);
+    // `users.store` is the same Map `IUserRepository` reads/writes, so the
+    // port's counts stay accurate as tests reassign roles.
+    updateUserUseCase = new UpdateUserUseCase(
+      users,
+      roles,
+      resolver,
+      permissionUsersStub((users as unknown as { store: Map<string, UserEntity> }).store),
+    );
     getUsersUseCase = new GetUsersUseCase(users);
 
     // Seed the five system role keys, as `EnsureDefaultRolesUseCase` would on
-    // tenant creation, and a starting user to reassign in each test.
+    // tenant creation, and a starting user to reassign in each test. `admin`
+    // gets `SETTINGS_MANAGE` here — real tenants always seed it via
+    // `DEFAULT_ROLES` (which grants it every permission); a tenant whose
+    // admin role holds nothing is not a reachable state, so this fixture
+    // giving it none was unrealistic. `[SETTINGS_MANAGE]` alone (rather than
+    // the full `DEFAULT_ROLES` admin set) keeps this file's roles minimal —
+    // only the one permission the last-admin invariant cares about matters
+    // for these tests.
     for (const key of ['admin', 'product', 'tester', 'developer', 'guest']) {
-      await roles.save(role('t1', key));
+      const permissions = key === 'admin' ? [Permission.SETTINGS_MANAGE] : [];
+      await roles.save(role('t1', key, permissions));
     }
     const created = UserEntity.create(
       { tenantId: 't1', email: 'u1@acme.co', name: 'U1', passwordHash: 'x', role: 'tester' },
       new UniqueEntityID('u1'),
     );
     await users.save(created.getValue());
+
+    // A holder for `admin` so the last-admin invariant has a surviving admin
+    // to find — without one, every reassignment below would (correctly) trip
+    // it, since `u1` itself never holds `admin` for most of these tests.
+    const adminHolder = UserEntity.create(
+      { tenantId: 't1', email: 'admin@acme.co', name: 'Admin', passwordHash: 'x', role: 'admin' },
+      new UniqueEntityID('admin-holder'),
+    );
+    await users.save(adminHolder.getValue());
   });
 
   async function createUser(tenantId: string, dto: Partial<CreateUserDto>) {

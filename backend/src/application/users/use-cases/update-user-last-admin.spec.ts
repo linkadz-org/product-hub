@@ -133,19 +133,4 @@ describe('UpdateUserUseCase — last-admin invariant', () => {
 
     expect(result.isFailure).toBe(false);
   });
-
-  it('skips the check entirely when the port is not supplied (back-compat construction)', async () => {
-    const roles = [adminRole('t1'), plainRole('t1', 'developer')];
-    const user = UserEntity.create(
-      { tenantId: 't1', email: 'a@b.co', name: 'A', passwordHash: 'x', role: 'admin' },
-      new UniqueEntityID('u1'),
-    ).getValue();
-
-    // Exactly the 3-argument construction the pre-existing spec file uses.
-    const useCase = new UpdateUserUseCase(userRepo(user), roleRepo(roles), resolverStub());
-
-    const result = await useCase.execute({ id: 'u1', tenantId: 't1', dto: { role: 'developer' } });
-
-    expect(result.isFailure).toBe(false);
-  });
 });

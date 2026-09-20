@@ -1,4 +1,4 @@
-import { Inject, Injectable, Optional } from '@nestjs/common';
+import { Inject, Injectable } from '@nestjs/common';
 import { IUsecaseExecute } from '@core/interfaces';
 import { Result } from '@shared/logic/result';
 import { PermissionResolver } from '@core/presentation/permission-resolver.service';
@@ -24,14 +24,15 @@ export class UpdateUserUseCase
     @Inject(IUserRepository) private readonly users: IUserRepository,
     @Inject(ROLE_REPOSITORY) private readonly roles: IRoleRepository,
     private readonly resolver: PermissionResolver,
-    // Optional only for positional back-compat with call sites that predate
-    // the R10 (last-admin) check below — the real app always has this bound
-    // (it's exported globally by `PermissionModule`), so production DI never
-    // leaves it unset; only a direct `new UpdateUserUseCase(...)` with three
-    // arguments would.
-    @Optional()
+    // Required, not optional: this backs the R10 (last-admin) invariant below,
+    // which must run unconditionally on every role change. `PermissionModule`
+    // is `@Global()` and exports this token, so production DI always has it
+    // bound — the same token is injected required into `DeleteUserUseCase` in
+    // this same module's provider list, and Nest's eager instantiation would
+    // already fail the app at boot if it weren't. Any manual construction of
+    // this use case (tests included) must supply it too.
     @Inject(PERMISSION_USER_PORT)
-    private readonly permissionUsers?: IPermissionUserPort,
+    private readonly permissionUsers: IPermissionUserPort,
   ) {}
 
   async execute({
@@ -62,7 +63,7 @@ export class UpdateUserUseCase
       // this user leaves `oldKey` and lands on `dto.role` — before asking the
       // shared invariant whether anyone could still reach Settings.
       const oldKey = user.role;
-      if (oldKey !== dto.role && this.permissionUsers) {
+      if (oldKey !== dto.role) {
         const allRoles = await this.roles.findByTenant(tenantId);
         const [oldCount, newCount] = await Promise.all([
           this.permissionUsers.countByRoleKey(tenantId, oldKey),
