@@ -1,7 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { IUsecaseExecute, Permission, Role } from '@core/interfaces';
 import { Result } from '@shared/logic/result';
-import { PermissionResolver } from '@core/presentation/permission-resolver.service';
+import { PermissionResolver } from '@application/permissions/permission-resolver.service';
 import { IRoadmapRepository } from '@application/roadmaps/repositories/roadmap.repository';
 import { INotifier } from '@application/webhooks/notifier.port';
 import { WebhookEvent } from '@application/app-settings/domain/webhook.types';

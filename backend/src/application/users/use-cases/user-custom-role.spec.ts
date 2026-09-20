@@ -7,12 +7,12 @@ import { CreateUserDto } from '../dtos/create-user.dto';
 import { UpdateUserDto } from '../dtos/update-user.dto';
 import { QueryUserDto } from '../dtos/query-user.dto';
 import { PasswordService } from '@module-shared/services/password.service';
-import { PermissionResolver } from '@core/presentation/permission-resolver.service';
+import { PermissionResolver } from '@application/permissions/permission-resolver.service';
 import { UniqueEntityID } from '@core/domain';
 import { RoleEntity } from '@application/roles/domain/entities/role.entity';
 import { IRoleRepository } from '@application/roles/repositories/role.repository';
 import { roleErrorBody } from '@application/roles/domain/role-error-codes';
-import { IPermissionUserPort } from '@core/presentation/permission-user.port';
+import { IPermissionUserPort } from '@application/permissions/permission-user.port';
 import { Permission } from '@core/interfaces';
 
 /** A tenant-scoped role, same shape `EnsureDefaultRolesUseCase` would create. */

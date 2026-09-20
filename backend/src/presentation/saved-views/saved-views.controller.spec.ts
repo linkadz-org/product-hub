@@ -1,6 +1,6 @@
 import { ForbiddenException, HttpException } from '@nestjs/common';
 import { Permission } from '@core/interfaces';
-import { PermissionResolver } from '@core/presentation/permission-resolver.service';
+import { PermissionResolver } from '@application/permissions/permission-resolver.service';
 import { EntityNotFoundException, ForbiddenDomainException, ValidationException } from '@core/exceptions';
 import { Result } from '@shared/logic/result';
 import {

@@ -2,7 +2,7 @@ import { Permission } from '@core/interfaces';
 import { UniqueEntityID } from '@core/domain';
 import { RoleEntity } from '@application/roles/domain/entities/role.entity';
 import { IRoleRepository } from '@application/roles/repositories/role.repository';
-import { IPermissionUserPort } from '@core/presentation/permission-user.port';
+import { IPermissionUserPort } from '@application/permissions/permission-user.port';
 import { ROLE_LAST_ADMIN_ON_DELETE } from '@application/roles/domain/role-error-codes';
 import { DeleteUserUseCase } from './delete-user.use-case';
 import { IUserRepository } from '../repositories/user.repository';

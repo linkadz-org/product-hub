@@ -1,7 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { IUsecaseExecute, Permission } from '@core/interfaces';
 import { Result } from '@shared/logic/result';
-import { PermissionResolver } from '@core/presentation/permission-resolver.service';
+import { PermissionResolver } from '@application/permissions/permission-resolver.service';
 import { generateApiKey, hashApiKey } from '@module-shared/utils/api-key.util';
 import { CreateApiKeyDto } from '../dtos/api-key.dtos';
 import { ApiKeyEntity } from '../domain/api-key.entity';

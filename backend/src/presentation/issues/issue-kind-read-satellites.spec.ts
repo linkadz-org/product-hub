@@ -9,7 +9,7 @@
  * answer an issue with no reactions gives.
  */
 import { Permission, JwtPayload, Role } from '@core/interfaces';
-import { PermissionResolver } from '@core/presentation/permission-resolver.service';
+import { PermissionResolver } from '@application/permissions/permission-resolver.service';
 import { EntityNotFoundException } from '@core/exceptions';
 import { IssueEntity } from '@application/issues/domain/entities/issue.entity';
 import { IssueKind } from '@application/issues/domain/enums/issue.enums';

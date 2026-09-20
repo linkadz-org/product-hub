@@ -1,6 +1,6 @@
 import { Permission } from '@core/interfaces';
-import { PermissionResolver } from '@core/presentation/permission-resolver.service';
-import { IPermissionUserPort } from '@core/presentation/permission-user.port';
+import { PermissionResolver } from '@application/permissions/permission-resolver.service';
+import { IPermissionUserPort } from '@application/permissions/permission-user.port';
 import { UniqueEntityID } from '@core/domain';
 import { RoleEntity } from '@application/roles/domain/entities/role.entity';
 import { IRoleRepository } from '@application/roles/repositories/role.repository';

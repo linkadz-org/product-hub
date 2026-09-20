@@ -18,7 +18,7 @@
  */
 import { ValidationException } from '@core/exceptions';
 import { Permission } from '@core/interfaces';
-import { PermissionResolver } from '@core/presentation/permission-resolver.service';
+import { PermissionResolver } from '@application/permissions/permission-resolver.service';
 import { Result } from '@shared/logic/result';
 import { DEFAULT_ROLES } from '@application/roles/domain/default-roles';
 import { ApiKeyScope } from '@application/api-keys/domain/api-key.enums';

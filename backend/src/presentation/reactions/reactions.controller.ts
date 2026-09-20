@@ -9,7 +9,7 @@ import { GetReactionsQueryDto } from '@application/reactions/dtos/get-reactions.
 import { ReactionGroupResponseDto } from '@application/reactions/dtos/reaction-group.response.dto';
 import { IssueKind } from '@application/issues/domain/enums/issue.enums';
 import { readableIssueKinds } from '@application/issues/domain/issue-read-access';
-import { PermissionResolver } from '@core/presentation/permission-resolver.service';
+import { PermissionResolver } from '@application/permissions/permission-resolver.service';
 
 @ApiTags('Reactions')
 @ApiBearerAuth('JWT-auth')

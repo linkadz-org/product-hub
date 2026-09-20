@@ -1,7 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { IUsecaseExecute, Permission } from '@core/interfaces';
-import { PermissionResolver } from '@core/presentation/permission-resolver.service';
-import { IPermissionUserPort, PERMISSION_USER_PORT } from '@core/presentation/permission-user.port';
+import { PermissionResolver } from '@application/permissions/permission-resolver.service';
+import { IPermissionUserPort, PERMISSION_USER_PORT } from '@application/permissions/permission-user.port';
 import {
   ROLE_ERRORS,
   ROLE_IN_USE_MESSAGE,

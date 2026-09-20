@@ -1,4 +1,4 @@
-import { PermissionResolver } from '@core/presentation/permission-resolver.service';
+import { PermissionResolver } from '@application/permissions/permission-resolver.service';
 import { DEFAULT_ROLES } from '@application/roles/domain/default-roles';
 import { CommentEntity } from '../domain/entities/comment.entity';
 import { COMMENT_FORBIDDEN, COMMENT_DELETE_FORBIDDEN } from './issue-comment.use-cases';

@@ -1,8 +1,8 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { IUsecaseExecute } from '@core/interfaces';
 import { Result } from '@shared/logic/result';
-import { PermissionResolver } from '@core/presentation/permission-resolver.service';
-import { IPermissionUserPort, PERMISSION_USER_PORT } from '@core/presentation/permission-user.port';
+import { PermissionResolver } from '@application/permissions/permission-resolver.service';
+import { IPermissionUserPort, PERMISSION_USER_PORT } from '@application/permissions/permission-user.port';
 import { IRoleRepository, ROLE_REPOSITORY } from '@application/roles/repositories/role.repository';
 import { ROLE_NOT_FOUND, ROLE_LAST_ADMIN_ON_UPDATE } from '@application/roles/domain/role-error-codes';
 import { hasSurvivingAdmin } from '@application/roles/use-cases/role.use-cases';

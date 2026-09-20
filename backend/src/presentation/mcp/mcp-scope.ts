@@ -1,6 +1,6 @@
 import { Result } from '@shared/logic/result';
 import { Permission } from '@core/interfaces';
-import { PermissionResolver } from '@core/presentation/permission-resolver.service';
+import { PermissionResolver } from '@application/permissions/permission-resolver.service';
 import { ApiKeyScope } from '@application/api-keys/domain/api-key.enums';
 import type { McpActor } from '@application/mcp/use-cases';
 

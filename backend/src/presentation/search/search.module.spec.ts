@@ -1,7 +1,7 @@
 import { Global, Module } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { getModelToken } from '@nestjs/mongoose';
-import { PermissionResolver } from '@core/presentation/permission-resolver.service';
+import { PermissionResolver } from '@application/permissions/permission-resolver.service';
 import { GlobalSearchUseCase } from '@application/search/use-cases';
 import { ISearchableRepository } from '@application/search/repositories/searchable.repository';
 import { SearchPresentationModule } from './search.module';

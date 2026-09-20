@@ -3,7 +3,7 @@ import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { AuthUser, AuthenticatedOnly } from '@core/decorators';
 import { JwtPayload } from '@core/interfaces';
 import { EntityNotFoundException } from '@core/exceptions';
-import { PermissionResolver } from '@core/presentation/permission-resolver.service';
+import { PermissionResolver } from '@application/permissions/permission-resolver.service';
 import {
   AddFavouriteUseCase,
   GetFavouritesUseCase,

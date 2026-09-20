@@ -1,7 +1,7 @@
 import { Permission } from '@core/interfaces';
 import { RoleEntity } from '../domain/entities/role.entity';
 import { IRoleRepository } from '../repositories/role.repository';
-import { IPermissionUserPort } from '@core/presentation/permission-user.port';
+import { IPermissionUserPort } from '@application/permissions/permission-user.port';
 import { ROLE_ERRORS } from '../domain/role-error-codes';
 import { CreateRoleDto, DeleteRoleDto, UpdateRoleDto } from '../dtos/role.dtos';
 import { CreateRoleUseCase, DeleteRoleUseCase, UpdateRoleUseCase } from './role.use-cases';

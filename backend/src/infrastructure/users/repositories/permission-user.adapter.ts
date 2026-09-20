@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
-import { IPermissionUserPort } from '@core/presentation/permission-user.port';
+import { IPermissionUserPort } from '@application/permissions/permission-user.port';
 import { UserDoc } from '../entities/user.schema';
 
 /**

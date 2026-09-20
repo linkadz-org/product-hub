@@ -1,7 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { IUsecaseExecute, Permission, Role } from '@core/interfaces';
 import { Result } from '@shared/logic/result';
-import { PermissionResolver } from '@core/presentation/permission-resolver.service';
+import { PermissionResolver } from '@application/permissions/permission-resolver.service';
 import { IIssueRepository } from '@application/issues/repositories/issue.repository';
 import { IssueKind } from '@application/issues/domain/enums/issue.enums';
 import { mayReadIssueOfKind } from '@application/issues/domain/issue-read-access';

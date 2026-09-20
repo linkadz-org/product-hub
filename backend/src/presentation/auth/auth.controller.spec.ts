@@ -1,5 +1,5 @@
 import { Permission } from '@core/interfaces';
-import { PermissionResolver } from '@core/presentation/permission-resolver.service';
+import { PermissionResolver } from '@application/permissions/permission-resolver.service';
 import { UserEntity } from '@application/users/domain/entities/user.entity';
 import { AuthController } from './auth.controller';
 

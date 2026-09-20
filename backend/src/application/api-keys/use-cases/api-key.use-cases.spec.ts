@@ -1,6 +1,6 @@
 import { UniqueEntityID } from '@core/domain';
 import { Permission } from '@core/interfaces';
-import { PermissionResolver } from '@core/presentation/permission-resolver.service';
+import { PermissionResolver } from '@application/permissions/permission-resolver.service';
 import { DEFAULT_ROLES } from '@application/roles/domain/default-roles';
 import {
   GenerateApiKeyUseCase,

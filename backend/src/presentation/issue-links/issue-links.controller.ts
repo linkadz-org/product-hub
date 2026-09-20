@@ -13,7 +13,7 @@ import { GetIssueLinksQueryDto } from '@application/issue-links/dtos/get-issue-l
 import { IssueLinkResponseDto } from '@application/issue-links/dtos/issue-link.response.dto';
 import { IssueKind } from '@application/issues/domain/enums/issue.enums';
 import { readableIssueKinds } from '@application/issues/domain/issue-read-access';
-import { PermissionResolver } from '@core/presentation/permission-resolver.service';
+import { PermissionResolver } from '@application/permissions/permission-resolver.service';
 
 @ApiTags('Issue links')
 @ApiBearerAuth('JWT-auth')

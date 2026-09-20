@@ -3,7 +3,7 @@ import { PassportStrategy } from '@nestjs/passport';
 import { ExtractJwt, Strategy } from 'passport-jwt';
 import { JwtPayload, Role } from '@core/interfaces';
 import { ITenantRepository } from '@application/tenants/repositories/tenant.repository';
-import { IPermissionUserPort, PERMISSION_USER_PORT } from '@core/presentation/permission-user.port';
+import { IPermissionUserPort, PERMISSION_USER_PORT } from '@application/permissions/permission-user.port';
 import { jwtConstants } from '../constants';
 
 /** How long a tenant's status — and a user's role — is trusted before it's re-read. */

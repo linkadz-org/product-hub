@@ -2,7 +2,7 @@ import { Controller, Delete, Get, Post, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { AuthenticatedOnly, AuthUser, Requires } from '@core/decorators';
 import { JwtPayload, Permission } from '@core/interfaces';
-import { PermissionResolver } from '@core/presentation/permission-resolver.service';
+import { PermissionResolver } from '@application/permissions/permission-resolver.service';
 import { readableIssueKinds } from '@application/issues/domain/issue-read-access';
 import {
   ConnectGitHubUseCase,

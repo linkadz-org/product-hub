@@ -3,7 +3,7 @@ import { Role } from '@core/interfaces';
 import { IssueKind } from '@application/issues/domain/enums/issue.enums';
 import { McpDeleteIssueUseCase, type McpActor } from './mcp.use-cases';
 import { ApiKeyScope } from '@application/api-keys/domain/api-key.enums';
-import { PermissionResolver } from '@core/presentation/permission-resolver.service';
+import { PermissionResolver } from '@application/permissions/permission-resolver.service';
 import { DEFAULT_ROLES } from '@application/roles/domain/default-roles';
 
 /**

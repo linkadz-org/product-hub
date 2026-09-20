@@ -1,4 +1,4 @@
-import { PermissionResolver } from '@core/presentation/permission-resolver.service';
+import { PermissionResolver } from '@application/permissions/permission-resolver.service';
 import { DEFAULT_ROLES } from '@application/roles/domain/default-roles';
 import { GetMcpEventsUseCase } from './mcp.use-cases';
 

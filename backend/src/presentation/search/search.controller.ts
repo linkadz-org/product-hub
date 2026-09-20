@@ -2,7 +2,7 @@ import { Controller, Get, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { AuthUser, AuthenticatedOnly } from '@core/decorators';
 import { JwtPayload } from '@core/interfaces';
-import { PermissionResolver } from '@core/presentation/permission-resolver.service';
+import { PermissionResolver } from '@application/permissions/permission-resolver.service';
 import { GlobalSearchUseCase } from '@application/search/use-cases';
 import { SearchQueryDto } from '@application/search/dtos/search-query.dto';
 

@@ -14,7 +14,7 @@
  * the real `PermissionResolver` (so revoking a role shrinks a live key).
  */
 import { Result } from '@shared/logic/result';
-import { PermissionResolver } from '@core/presentation/permission-resolver.service';
+import { PermissionResolver } from '@application/permissions/permission-resolver.service';
 import { DEFAULT_ROLES } from '@application/roles/domain/default-roles';
 import { ApiKeyScope } from '@application/api-keys/domain/api-key.enums';
 import type { McpActor } from '@application/mcp/use-cases';

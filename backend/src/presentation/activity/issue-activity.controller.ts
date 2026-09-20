@@ -16,7 +16,7 @@ import { UpdateCommentDto } from '@application/activity/dtos/update-comment.dto'
 import { CommentResponseDto } from '@application/activity/dtos/comment.response.dto';
 import { CommentMapper } from '@application/activity/mappers';
 import { readableIssueKinds } from '@application/issues/domain/issue-read-access';
-import { PermissionResolver } from '@core/presentation/permission-resolver.service';
+import { PermissionResolver } from '@application/permissions/permission-resolver.service';
 
 /**
  * The one comment thread for issues — bugs and tasks share this route now that

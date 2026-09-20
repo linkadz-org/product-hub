@@ -4,8 +4,8 @@ import { InfrastructureRolesModule } from '@infrastructure/roles/roles.module';
 import { UserSchema } from '@infrastructure/users/entities/user.schema';
 import { PermissionUserAdapter } from '@infrastructure/users/repositories/permission-user.adapter';
 import { PERMISSION_RESOLVER } from '@core/interfaces';
-import { PermissionResolver } from '@core/presentation/permission-resolver.service';
-import { PERMISSION_USER_PORT } from '@core/presentation/permission-user.port';
+import { PermissionResolver } from '@application/permissions/permission-resolver.service';
+import { PERMISSION_USER_PORT } from '@application/permissions/permission-user.port';
 
 /**
  * Global so `PermissionGuard` (registered as an `APP_GUARD` in `app.module.ts`

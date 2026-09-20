@@ -1,7 +1,7 @@
 import { UnauthorizedException } from '@nestjs/common';
 import { Role, JwtPayload } from '@core/interfaces';
 import { ITenantRepository } from '@application/tenants/repositories/tenant.repository';
-import { IPermissionUserPort } from '@core/presentation/permission-user.port';
+import { IPermissionUserPort } from '@application/permissions/permission-user.port';
 import { JwtStrategy } from './jwt.strategy';
 
 function makeTenants(overrides: Partial<ITenantRepository> = {}): ITenantRepository {
