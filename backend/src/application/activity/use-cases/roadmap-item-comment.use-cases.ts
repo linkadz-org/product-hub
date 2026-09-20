@@ -1,6 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { IUsecaseExecute, Role } from '@core/interfaces';
+import { IUsecaseExecute, Permission, Role } from '@core/interfaces';
 import { Result } from '@shared/logic/result';
+import { PermissionResolver } from '@core/presentation/permission-resolver.service';
 import { IRoadmapRepository } from '@application/roadmaps/repositories/roadmap.repository';
 import { INotifier } from '@application/webhooks/notifier.port';
 import { WebhookEvent } from '@application/app-settings/domain/webhook.types';
@@ -118,7 +119,13 @@ export interface UpdateRoadmapItemCommentRequest {
   itemId: string;
   commentId: string;
   userId: string;
-  role: Role;
+  /**
+   * @deprecated No longer read. Moderation is decided by `comment.moderate`
+   * resolved from the database, never by the JWT's role string — a token
+   * lives 7 days, so a revoked role would keep moderating for a week. Kept
+   * only so the controllers still compile until they stop passing it.
+   */
+  role?: Role;
   dto: UpdateCommentDto;
 }
 
@@ -126,19 +133,29 @@ export interface UpdateRoadmapItemCommentRequest {
 export class UpdateRoadmapItemCommentUseCase
   implements IUsecaseExecute<UpdateRoadmapItemCommentRequest, Result<CommentEntity>>
 {
-  constructor(@Inject(ICommentRepository) private readonly comments: ICommentRepository) {}
+  constructor(
+    @Inject(ICommentRepository) private readonly comments: ICommentRepository,
+    // Required, never `@Optional()`: an optional dependency on an authorization
+    // check is fail-open — a module that forgot to wire it would silently
+    // authorize everyone. `PermissionModule` is `@Global()` and exports this
+    // provider, so production DI always has it; any manual construction
+    // (tests included) must supply it too.
+    private readonly permissions: PermissionResolver,
+  ) {}
 
   async execute({
     tenantId,
     itemId,
     commentId,
     userId,
-    role,
     dto,
   }: UpdateRoadmapItemCommentRequest): Promise<Result<CommentEntity>> {
     const comment = await this.comments.findById(tenantId, commentId);
     if (!comment || comment.roadmapItemId !== itemId) return Result.fail('Comment not found');
-    if (comment.authorId !== userId && role !== Role.ADMIN && role !== Role.PRODUCT) {
+    if (
+      comment.authorId !== userId &&
+      !(await this.permissions.can(tenantId, userId, Permission.COMMENT_MODERATE))
+    ) {
       return Result.fail(COMMENT_FORBIDDEN);
     }
     const edited = comment.edit({ body: dto.body, mentions: dto.mentions, images: dto.images });
@@ -153,25 +170,41 @@ export interface DeleteRoadmapItemCommentRequest {
   itemId: string;
   commentId: string;
   userId: string;
-  role: Role;
+  /**
+   * @deprecated No longer read. Moderation is decided by `comment.moderate`
+   * resolved from the database, never by the JWT's role string — a token
+   * lives 7 days, so a revoked role would keep moderating for a week. Kept
+   * only so the controllers still compile until they stop passing it.
+   */
+  role?: Role;
 }
 
 @Injectable()
 export class DeleteRoadmapItemCommentUseCase
   implements IUsecaseExecute<DeleteRoadmapItemCommentRequest, Result<void>>
 {
-  constructor(@Inject(ICommentRepository) private readonly comments: ICommentRepository) {}
+  constructor(
+    @Inject(ICommentRepository) private readonly comments: ICommentRepository,
+    // Required, never `@Optional()`: an optional dependency on an authorization
+    // check is fail-open — a module that forgot to wire it would silently
+    // authorize everyone. `PermissionModule` is `@Global()` and exports this
+    // provider, so production DI always has it; any manual construction
+    // (tests included) must supply it too.
+    private readonly permissions: PermissionResolver,
+  ) {}
 
   async execute({
     tenantId,
     itemId,
     commentId,
     userId,
-    role,
   }: DeleteRoadmapItemCommentRequest): Promise<Result<void>> {
     const comment = await this.comments.findById(tenantId, commentId);
     if (!comment || comment.roadmapItemId !== itemId) return Result.fail('Comment not found');
-    if (comment.authorId !== userId && role !== Role.ADMIN && role !== Role.PRODUCT) {
+    if (
+      comment.authorId !== userId &&
+      !(await this.permissions.can(tenantId, userId, Permission.COMMENT_MODERATE))
+    ) {
       return Result.fail(COMMENT_DELETE_FORBIDDEN);
     }
     await this.comments.delete(commentId);

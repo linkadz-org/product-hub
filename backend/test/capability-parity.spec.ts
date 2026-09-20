@@ -40,6 +40,8 @@
  * hand with `new`, and every repository is a literal object.
  */
 import { Role, JwtPayload } from '@core/interfaces';
+import { PermissionResolver } from '@core/presentation/permission-resolver.service';
+import { DEFAULT_ROLES } from '@application/roles/domain/default-roles';
 
 import { CommentEntity } from '@application/activity/domain/entities/comment.entity';
 import {
@@ -142,6 +144,27 @@ function commentByOther(subject: {
   });
   if (created.isFailure) throw new Error(created.error as string);
   return created.getValue();
+}
+
+/**
+ * The comment-moderation use-cases (category A) now take a required
+ * `PermissionResolver` — they ask the database what the caller may do instead
+ * of reading the JWT's role string. The subject still has to be exercised for
+ * a *role*, so this builds a real resolver over the **seeded** role catalogue
+ * (`DEFAULT_ROLES`, exactly what a fresh tenant is provisioned with): the
+ * caller holds `role`, and that role's permissions are the real ones. Stubbing
+ * `can()` with a hand-written boolean would assert only that the use case
+ * calls something; resolving through the seeded roles is what keeps this row
+ * an honest check that the *outcome* frozen at `e162e97` still holds.
+ */
+function resolverFor(role: RoleKey): PermissionResolver {
+  return new PermissionResolver(
+    { findRoleKey: async () => role } as never,
+    {
+      findByKey: async (_tenantId: string, key: string) =>
+        DEFAULT_ROLES.find((r) => r.key === key) ?? null,
+    } as never,
+  );
 }
 
 /** A comment repository that knows exactly one comment. */
@@ -258,13 +281,13 @@ export const CAPABILITIES: Capability[] = [
     run: async (role) => {
       const uc = new UpdateIssueCommentUseCase(
         commentRepo(commentByOther({ issueId: 'i1' })) as never,
+        resolverFor(role),
       );
       const r = await uc.execute({
         tenantId: TENANT,
         issueId: 'i1',
         commentId: 'c1',
         userId: ME,
-        role: role as Role,
         dto: { body: 'edited by me' } as never,
       });
       return r.isSuccess ? 'allow' : 'deny';
@@ -278,13 +301,13 @@ export const CAPABILITIES: Capability[] = [
     run: async (role) => {
       const uc = new DeleteIssueCommentUseCase(
         commentRepo(commentByOther({ issueId: 'i1' })) as never,
+        resolverFor(role),
       );
       const r = await uc.execute({
         tenantId: TENANT,
         issueId: 'i1',
         commentId: 'c1',
         userId: ME,
-        role: role as Role,
       });
       return r.isSuccess ? 'allow' : 'deny';
     },
@@ -297,13 +320,13 @@ export const CAPABILITIES: Capability[] = [
     run: async (role) => {
       const uc = new UpdateDocCommentUseCase(
         commentRepo(commentByOther({ docPageId: 'p1' })) as never,
+        resolverFor(role),
       );
       const r = await uc.execute({
         tenantId: TENANT,
         pageId: 'p1',
         commentId: 'c1',
         userId: ME,
-        role: role as Role,
         dto: { body: 'edited by me' } as never,
       });
       return r.isSuccess ? 'allow' : 'deny';
@@ -319,6 +342,7 @@ export const CAPABILITIES: Capability[] = [
     run: async (role) => {
       const uc = new ResolveDocCommentUseCase(
         commentRepo(commentByOther({ docPageId: 'p1' })) as never,
+        resolverFor(role),
       );
       const r = await uc.execute({
         tenantId: TENANT,
@@ -326,7 +350,6 @@ export const CAPABILITIES: Capability[] = [
         commentId: 'c1',
         userId: ME,
         userName: 'Me',
-        role: role as Role,
         resolved: true,
       });
       return r.isSuccess ? 'allow' : 'deny';
@@ -340,13 +363,13 @@ export const CAPABILITIES: Capability[] = [
     run: async (role) => {
       const uc = new DeleteDocCommentUseCase(
         commentRepo(commentByOther({ docPageId: 'p1' })) as never,
+        resolverFor(role),
       );
       const r = await uc.execute({
         tenantId: TENANT,
         pageId: 'p1',
         commentId: 'c1',
         userId: ME,
-        role: role as Role,
       });
       return r.isSuccess ? 'allow' : 'deny';
     },
@@ -360,13 +383,13 @@ export const CAPABILITIES: Capability[] = [
     run: async (role) => {
       const uc = new UpdateRoadmapItemCommentUseCase(
         commentRepo(commentByOther({ roadmapItemId: 'ri1' })) as never,
+        resolverFor(role),
       );
       const r = await uc.execute({
         tenantId: TENANT,
         itemId: 'ri1',
         commentId: 'c1',
         userId: ME,
-        role: role as Role,
         dto: { body: 'edited by me' } as never,
       });
       return r.isSuccess ? 'allow' : 'deny';
@@ -381,13 +404,13 @@ export const CAPABILITIES: Capability[] = [
     run: async (role) => {
       const uc = new DeleteRoadmapItemCommentUseCase(
         commentRepo(commentByOther({ roadmapItemId: 'ri1' })) as never,
+        resolverFor(role),
       );
       const r = await uc.execute({
         tenantId: TENANT,
         itemId: 'ri1',
         commentId: 'c1',
         userId: ME,
-        role: role as Role,
       });
       return r.isSuccess ? 'allow' : 'deny';
     },
