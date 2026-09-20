@@ -1,0 +1,168 @@
+/**
+ * Task 12 — the paths *beside* `GET /issues/:id` that reach an issue by id.
+ *
+ * Each of these hands back something about one issue, so each is an existence
+ * oracle with the same 403-vs-404 problem: a caller who may not read bugs must
+ * not learn that BUG-1 exists by watching the answer change shape. They all
+ * answer the same way the detail route does — "not found" — or, where a
+ * refusal would itself be the signal (a tally list), with the same empty
+ * answer an issue with no reactions gives.
+ */
+import { Permission, JwtPayload, Role } from '@core/interfaces';
+import { PermissionResolver } from '@core/presentation/permission-resolver.service';
+import { EntityNotFoundException } from '@core/exceptions';
+import { IssueEntity } from '@application/issues/domain/entities/issue.entity';
+import { IssueKind } from '@application/issues/domain/enums/issue.enums';
+import { GetIssueCommentsUseCase } from '@application/activity/use-cases';
+import { GetIssueLinksUseCase } from '@application/issue-links/use-cases';
+import { GetReactionsUseCase, ToggleReactionUseCase } from '@application/reactions/use-cases';
+import { ReactionTargetType } from '@application/reactions/domain/reaction-target-type.enum';
+import { RelationType } from '@application/issue-links/domain/relation-type.enum';
+import { IssueActivityController } from '../activity/issue-activity.controller';
+import { IssueLinksController } from '../issue-links/issue-links.controller';
+import { ReactionsController } from '../reactions/reactions.controller';
+
+const TENANT = 't1';
+const ME = 'user-me';
+
+function resolverWith(...perms: Permission[]): PermissionResolver {
+  return new PermissionResolver(
+    { findRoleKey: async () => 'custom' } as never,
+    { findByKey: async () => ({ key: 'custom', permissions: perms }) } as never,
+  );
+}
+
+function auth(): JwtPayload {
+  return { tenantId: TENANT, userId: ME, name: 'Me', role: 'custom' as Role } as JwtPayload;
+}
+
+function issueOf(kind: IssueKind, shortId: string): IssueEntity {
+  const created = IssueEntity.create({
+    kind,
+    tenantId: TENANT,
+    teamId: 'team-1',
+    title: `${kind} ${shortId}`,
+    createdBy: 'user-other',
+    shortId,
+  });
+  if (created.isFailure) throw new Error(created.error as string);
+  return created.getValue();
+}
+
+const TASK_ONLY = [Permission.ISSUE_READ_TASK, Permission.COMMENT_WRITE, Permission.REACTION_WRITE];
+
+describe('kind-aware reads on the paths that reach an issue by id', () => {
+  describe("GET /issues/:issueId/comments", () => {
+    function controller(issue: IssueEntity, perms: Permission[]): IssueActivityController {
+      const comments = { findByIssue: async () => [] };
+      const issues = { findById: async () => issue };
+      return new IssueActivityController(
+        new GetIssueCommentsUseCase(comments as never, issues as never),
+        null as never,
+        null as never,
+        null as never,
+        resolverWith(...perms),
+      );
+    }
+
+    it("404s on a bug's thread for a task-only reader", async () => {
+      const c = controller(issueOf(IssueKind.BUG, 'BUG-1'), TASK_ONLY);
+      await expect(c.list(auth(), 'BUG-1')).rejects.toBeInstanceOf(EntityNotFoundException);
+    });
+
+    it("serves a task's thread to the same reader", async () => {
+      const c = controller(issueOf(IssueKind.TASK, 'TSK-1'), TASK_ONLY);
+      await expect(c.list(auth(), 'TSK-1')).resolves.toEqual([]);
+    });
+  });
+
+  describe('GET /issue-links', () => {
+    function controller(
+      source: IssueEntity,
+      other: IssueEntity,
+      perms: Permission[],
+    ): IssueLinksController {
+      const links = {
+        findForIssue: async () => [
+          {
+            id: 'link-1',
+            sourceId: source.id.toString(),
+            targetId: other.id.toString(),
+            relationType: RelationType.RELATED_TO,
+          },
+        ],
+      };
+      const byId: Record<string, IssueEntity> = {
+        [source.id.toString()]: source,
+        [other.id.toString()]: other,
+      };
+      const issues = { findById: async (id: string) => byId[id] ?? null };
+      return new IssueLinksController(
+        new GetIssueLinksUseCase(links as never, issues as never),
+        null as never,
+        null as never,
+        resolverWith(...perms),
+      );
+    }
+
+    it('404s when the issue whose links were asked for is an unreadable kind', async () => {
+      const bug = issueOf(IssueKind.BUG, 'BUG-1');
+      const c = controller(bug, issueOf(IssueKind.TASK, 'TSK-1'), TASK_ONLY);
+      await expect(
+        c.list(auth(), { issueId: bug.id.toString() } as never),
+      ).rejects.toBeInstanceOf(EntityNotFoundException);
+    });
+
+    it('drops the far end of a link when that end is an unreadable kind', async () => {
+      const task = issueOf(IssueKind.TASK, 'TSK-1');
+      const c = controller(task, issueOf(IssueKind.BUG, 'BUG-1'), TASK_ONLY);
+      await expect(c.list(auth(), { issueId: task.id.toString() } as never)).resolves.toEqual([]);
+    });
+  });
+
+  describe('reactions on an issue', () => {
+    function controller(issue: IssueEntity, perms: Permission[]): ReactionsController {
+      const reactions = {
+        findByTarget: async () => [],
+        findOne: async () => null,
+        add: async () => undefined,
+        removeById: async () => undefined,
+      };
+      const issues = { findById: async () => issue };
+      return new ReactionsController(
+        new GetReactionsUseCase(reactions as never, issues as never),
+        new ToggleReactionUseCase(reactions as never, issues as never),
+        resolverWith(...perms),
+      );
+    }
+
+    it("answers a bug's tallies with the same empty list an unreacted issue gives", async () => {
+      const c = controller(issueOf(IssueKind.BUG, 'BUG-1'), TASK_ONLY);
+      await expect(
+        c.list(auth(), { targetType: ReactionTargetType.Issue, targetId: 'BUG-1' } as never),
+      ).resolves.toEqual([]);
+    });
+
+    it('404s a toggle on a bug for a task-only reader', async () => {
+      const c = controller(issueOf(IssueKind.BUG, 'BUG-1'), TASK_ONLY);
+      await expect(
+        c.toggle(auth(), {
+          targetType: ReactionTargetType.Issue,
+          targetId: 'BUG-1',
+          emoji: '👍',
+        } as never),
+      ).rejects.toBeInstanceOf(EntityNotFoundException);
+    });
+
+    it('allows the same toggle on a task', async () => {
+      const c = controller(issueOf(IssueKind.TASK, 'TSK-1'), TASK_ONLY);
+      await expect(
+        c.toggle(auth(), {
+          targetType: ReactionTargetType.Issue,
+          targetId: 'TSK-1',
+          emoji: '👍',
+        } as never),
+      ).resolves.toEqual([]);
+    });
+  });
+});

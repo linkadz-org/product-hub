@@ -108,7 +108,12 @@ export class PublicTeamsController {
     if (issue.isFailure || issue.getValue().issue.teamId !== teamId) throw gone();
 
     // Bugs and tasks share one comment thread keyed by the issue id.
-    const comments = await this.getIssueComments.execute({ tenantId, issueId: itemId });
+    const comments = await this.getIssueComments.execute({
+      tenantId,
+      issueId: itemId,
+      // A share link is scoped by its token, not by a role's per-kind reads.
+      readableKinds: ALL_ISSUE_KINDS,
+    });
     return CommentMapper.toResponseDtoArray(comments.getValue());
   }
 }

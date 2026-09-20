@@ -70,6 +70,12 @@ import { UpdateIssueUseCase } from '@application/issues/use-cases/update-issue.u
 import { SetIssueStatusUseCase } from '@application/issues/use-cases/set-issue-status.use-case';
 import { DeleteIssueUseCase } from '@application/issues/use-cases/delete-issue.use-case';
 import { IssuesController } from '../src/presentation/issues/issues.controller';
+import { GetIssueCommentsUseCase } from '@application/activity/use-cases';
+import { GetIssueLinksUseCase } from '@application/issue-links/use-cases';
+import { ToggleReactionUseCase } from '@application/reactions/use-cases';
+import { IssueActivityController } from '../src/presentation/activity/issue-activity.controller';
+import { IssueLinksController } from '../src/presentation/issue-links/issue-links.controller';
+import { ReactionsController } from '../src/presentation/reactions/reactions.controller';
 
 import { GetActivityUseCase } from '@application/audit-log/use-cases';
 import { AuditEntity } from '@application/audit-log/domain/enums/audit.enums';
@@ -93,6 +99,15 @@ const ADMIN_ONLY: Record<RoleKey, Verdict> = {
   tester: 'deny',
   developer: 'deny',
   guest: 'deny',
+};
+
+/** Everybody — an ungated capability at `e162e97`. */
+const ALL_ROLES: Record<RoleKey, Verdict> = {
+  admin: 'allow',
+  product: 'allow',
+  tester: 'allow',
+  developer: 'allow',
+  guest: 'allow',
 };
 
 /** `admin` or `product` — the classic "manage delivery" pair. */
@@ -680,12 +695,94 @@ export const CAPABILITIES: Capability[] = [
       );
     },
   },
+  // ── Category C: the kind split below the route gate (Task 12) ──────────────
+  // `GET /issues/:id`, an issue's comment thread, its relation list and a
+  // reaction toggle now branch *below* the route gate on `issue.read.task` vs
+  // `issue.read.bug` — a sub-route capability that did not exist at
+  // `e162e97`, where all four routes were ungated and every role could read a
+  // bug. All five seeded roles still hold both reads, so every cell here is
+  // `allow`: these rows fail the moment a seed change (or a bug in the kind
+  // check) takes a bug away from a role that could read one.
+  {
+    id: 'C1',
+    name: 'read a bug (GET /issues/:id)',
+    frozenFrom: 'e162e97 issues.controller.ts:88 — GET /issues/:id, ungated (@Roles absent)',
+    expect: ALL_ROLES,
+    run: (role) => {
+      const c = issuesControllerFor(teamBug(), role);
+      return didNotThrow(() => c.findOne(authAs(role), 'BUG-1'));
+    },
+  },
+  {
+    id: 'C2',
+    name: "read a bug's comment thread (GET /issues/:issueId/comments)",
+    frozenFrom:
+      'e162e97 issue-activity.controller.ts:33 — GET /issues/:issueId/comments, ungated',
+    expect: ALL_ROLES,
+    run: (role) => {
+      const c = new IssueActivityController(
+        new GetIssueCommentsUseCase(
+          { findByIssue: async () => [] } as never,
+          issueRepo(teamBug()) as never,
+        ),
+        null as never,
+        null as never,
+        null as never,
+        resolverFor(role),
+      );
+      return didNotThrow(() => c.list(authAs(role), 'BUG-1'));
+    },
+  },
+  {
+    id: 'C3',
+    name: "read a bug's relations (GET /issue-links)",
+    frozenFrom: 'e162e97 issue-links.controller.ts:24 — GET /issue-links, ungated',
+    expect: ALL_ROLES,
+    run: (role) => {
+      const bug = teamBug();
+      const c = new IssueLinksController(
+        new GetIssueLinksUseCase(
+          { findForIssue: async () => [] } as never,
+          issueRepo(bug) as never,
+        ),
+        null as never,
+        null as never,
+        resolverFor(role),
+      );
+      return didNotThrow(() => c.list(authAs(role), { issueId: bug.id.toString() } as never));
+    },
+  },
+  {
+    id: 'C4',
+    name: 'react to a bug (POST /reactions/toggle)',
+    frozenFrom: 'e162e97 reactions.controller.ts:22 — POST /reactions/toggle, ungated',
+    expect: ALL_ROLES,
+    run: (role) => {
+      const reactions = {
+        findOne: async () => null,
+        add: async () => undefined,
+        removeById: async () => undefined,
+        findByTarget: async () => [],
+      };
+      const c = new ReactionsController(
+        null as never,
+        new ToggleReactionUseCase(reactions as never, issueRepo(teamBug()) as never),
+        resolverFor(role),
+      );
+      return didNotThrow(() =>
+        c.toggle(authAs(role), { targetType: 'issue', targetId: 'BUG-1', emoji: '👍' } as never),
+      );
+    },
+  },
 ];
 
 describe('Capability parity (Gate 3 — sub-route role branches, no DB, no HTTP)', () => {
-  it('covers all 19 backend sub-route capabilities, each with five role expectations', () => {
-    expect(CAPABILITIES).toHaveLength(19);
-    expect(new Set(CAPABILITIES.map((c) => c.id)).size).toBe(19);
+  // 19 at Part 1 + the 4 kind-split branches Task 12 added below the route
+  // gate (category C). The count is harness bookkeeping, not a frozen
+  // verdict: no row's `expect` or `frozenFrom` has been touched.
+  it('covers all 23 backend sub-route capabilities, each with five role expectations', () => {
+    expect(CAPABILITIES).toHaveLength(23);
+    expect(new Set(CAPABILITIES.map((c) => c.id)).size).toBe(23);
     for (const c of CAPABILITIES) {
       expect(Object.keys(c.expect).sort()).toEqual([...ROLE_KEYS].sort());
     }

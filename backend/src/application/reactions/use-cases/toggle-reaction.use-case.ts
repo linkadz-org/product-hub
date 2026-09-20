@@ -1,6 +1,9 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { IUsecaseExecute } from '@core/interfaces';
 import { Result } from '@shared/logic/result';
+import { IIssueRepository } from '@application/issues/repositories/issue.repository';
+import { IssueKind } from '@application/issues/domain/enums/issue.enums';
+import { mayReadIssueOfKind } from '@application/issues/domain/issue-read-access';
 import { IReactionRepository } from '../repositories/reaction.repository';
 import { ReactionEntity } from '../domain/entities/reaction.entity';
 import { ReactionTargetType } from '../domain/reaction-target-type.enum';
@@ -15,6 +18,10 @@ export interface ToggleReactionRequest {
   targetType: ReactionTargetType;
   targetId: string;
   emoji: string;
+  /** The kinds this caller may read. Reacting to an issue is reacting to
+   *  something you can see: an issue of an unreadable kind is refused as
+   *  'Not found', the same answer a missing one gives. */
+  readableKinds: readonly IssueKind[];
 }
 
 /**
@@ -27,10 +34,24 @@ export interface ToggleReactionRequest {
 export class ToggleReactionUseCase
   implements IUsecaseExecute<ToggleReactionRequest, Result<ReactionGroupResponseDto[]>>
 {
-  constructor(@Inject(IReactionRepository) private readonly reactions: IReactionRepository) {}
+  constructor(
+    @Inject(IReactionRepository) private readonly reactions: IReactionRepository,
+    // Only issues carry a split read permission — see GetReactionsUseCase.
+    @Inject(IIssueRepository) private readonly issues: IIssueRepository,
+  ) {}
 
   async execute(req: ToggleReactionRequest): Promise<Result<ReactionGroupResponseDto[]>> {
     if (!isReactionEmoji(req.emoji)) return Result.fail('Unsupported reaction');
+
+    if (req.targetType === ReactionTargetType.Issue) {
+      const issue = await this.issues.findById(req.targetId);
+      // An issue of a kind this caller may not read is 'Not found' — the same
+      // answer a deleted one gives, so the difference can't be measured.
+      if (issue && issue.tenantId === req.tenantId
+        && !mayReadIssueOfKind(req.readableKinds, issue.kind)) {
+        return Result.fail('Not found');
+      }
+    }
 
     const existing = await this.reactions.findOne(
       req.tenantId,

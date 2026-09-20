@@ -7,6 +7,9 @@ import { GetReactionsUseCase, ToggleReactionUseCase } from '@application/reactio
 import { ToggleReactionDto } from '@application/reactions/dtos/toggle-reaction.dto';
 import { GetReactionsQueryDto } from '@application/reactions/dtos/get-reactions.query.dto';
 import { ReactionGroupResponseDto } from '@application/reactions/dtos/reaction-group.response.dto';
+import { IssueKind } from '@application/issues/domain/enums/issue.enums';
+import { readableIssueKinds } from '@application/issues/domain/issue-read-access';
+import { PermissionResolver } from '@core/presentation/permission-resolver.service';
 
 @ApiTags('Reactions')
 @ApiBearerAuth('JWT-auth')
@@ -15,12 +18,20 @@ export class ReactionsController {
   constructor(
     private readonly getReactions: GetReactionsUseCase,
     private readonly toggleReaction: ToggleReactionUseCase,
+    // Required, never `@Optional()`: an optional dependency on an
+    // authorization check is fail-open.
+    private readonly permissions: PermissionResolver,
   ) {}
 
-  // Returns tallies already visible beside content the caller can read; gating
-  // it properly would need the parent entity's kind, which is Part 2
-  // territory. @AuthenticatedOnly preserves today's all-five-roles verdict
-  // while still counting as a declaration for the boot-time route-access scan.
+  private async readableKinds(auth: JwtPayload): Promise<IssueKind[]> {
+    return readableIssueKinds(await this.permissions.permissionsFor(auth.tenantId, auth.userId));
+  }
+
+  // Tallies sit beside content the caller can read, and the route serves
+  // three target types — only one of which (issues) is behind a split read
+  // permission. So the route gate stays `@AuthenticatedOnly()` and the kind
+  // check happens per target inside the use-case: an issue of an unreadable
+  // kind tallies empty, exactly like one nobody has reacted to.
   @Get()
   @AuthenticatedOnly()
   @ApiOperation({ summary: 'Reactions on an entity, tallied per emoji' })
@@ -33,6 +44,7 @@ export class ReactionsController {
       userId: auth.userId,
       targetType: query.targetType,
       targetId: query.targetId,
+      readableKinds: await this.readableKinds(auth),
     });
     return result.getValue();
   }
@@ -51,6 +63,7 @@ export class ReactionsController {
       targetType: dto.targetType,
       targetId: dto.targetId,
       emoji: dto.emoji,
+      readableKinds: await this.readableKinds(auth),
     });
     if (result.isFailure) throw new EntityNotFoundException(result.error as string);
     return result.getValue();

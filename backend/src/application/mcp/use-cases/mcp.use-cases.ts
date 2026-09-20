@@ -497,7 +497,13 @@ export class McpGetIssueUseCase
     // total count) so one 200-comment bug can't flood the reply — list_comments
     // pages the full thread.
     const allComments = (
-      await this.getComments.execute({ tenantId: actor.tenantId, issueId })
+      await this.getComments.execute({
+        tenantId: actor.tenantId,
+        issueId,
+        // MCP is gated on the key owner's `mcp.read`, not on the per-kind
+        // issue reads — see the Task 12 report.
+        readableKinds: ALL_ISSUE_KINDS,
+      })
     ).getValue();
     const recent = allComments.slice(-INLINE_CAP);
 
@@ -931,6 +937,9 @@ export class McpListCommentsUseCase
       await this.getComments.execute({
         tenantId: actor.tenantId,
         issueId: found.getValue().issue.id.toString(),
+        // MCP is gated on the key owner's `mcp.read`, not on the per-kind
+        // issue reads — see the Task 12 report.
+        readableKinds: ALL_ISSUE_KINDS,
       })
     ).getValue();
     // Bound the reply: the thread is oldest-first, so the most recent
@@ -1713,6 +1722,9 @@ export class McpListLinksUseCase
       await this.getLinks.execute({
         tenantId: actor.tenantId,
         issueId: found.getValue().issue.id.toString(),
+        // MCP is gated on the key owner's `mcp.read`, not on the per-kind
+        // issue reads — see the Task 12 report.
+        readableKinds: ALL_ISSUE_KINDS,
       })
     ).getValue();
 

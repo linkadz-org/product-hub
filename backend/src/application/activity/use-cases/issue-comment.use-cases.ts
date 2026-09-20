@@ -4,6 +4,7 @@ import { Result } from '@shared/logic/result';
 import { PermissionResolver } from '@core/presentation/permission-resolver.service';
 import { IIssueRepository } from '@application/issues/repositories/issue.repository';
 import { IssueKind } from '@application/issues/domain/enums/issue.enums';
+import { mayReadIssueOfKind } from '@application/issues/domain/issue-read-access';
 import { INotifier } from '@application/webhooks/notifier.port';
 import { WebhookEvent } from '@application/app-settings/domain/webhook.types';
 import { plainSnippet } from '@module-shared/utils/plain-text.util';
@@ -115,15 +116,31 @@ export class CreateIssueCommentUseCase
 export interface GetIssueCommentsRequest {
   tenantId: string;
   issueId: string;
+  /** The kinds this caller may read. A comment thread is a window onto its
+   *  issue, so it is gated by the issue's kind exactly like `GET
+   *  /issues/:id` — and refused the same way, as "not found". */
+  readableKinds: readonly IssueKind[];
 }
 
 @Injectable()
 export class GetIssueCommentsUseCase
   implements IUsecaseExecute<GetIssueCommentsRequest, Result<CommentEntity[]>>
 {
-  constructor(@Inject(ICommentRepository) private readonly comments: ICommentRepository) {}
+  constructor(
+    @Inject(ICommentRepository) private readonly comments: ICommentRepository,
+    @Inject(IIssueRepository) private readonly issues: IIssueRepository,
+  ) {}
 
-  async execute({ tenantId, issueId }: GetIssueCommentsRequest): Promise<Result<CommentEntity[]>> {
+  async execute({
+    tenantId,
+    issueId,
+    readableKinds,
+  }: GetIssueCommentsRequest): Promise<Result<CommentEntity[]>> {
+    // The thread's kind is the issue's kind. Same 'Issue not found' the detail
+    // route gives, never a 403: a 403 would confirm the bug exists.
+    const issue = await this.issues.findById(issueId);
+    if (!issue || issue.tenantId !== tenantId) return Result.fail('Issue not found');
+    if (!mayReadIssueOfKind(readableKinds, issue.kind)) return Result.fail('Issue not found');
     return Result.ok(await this.comments.findByIssue(tenantId, issueId));
   }
 }

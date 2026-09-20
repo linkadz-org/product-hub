@@ -1,6 +1,6 @@
 import { Body, Controller, Delete, Get, Param, Patch, Post } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
-import { AuthUser, Requires } from '@core/decorators';
+import { AuthUser, Requires, RequiresAny } from '@core/decorators';
 import { JwtPayload, Permission } from '@core/interfaces';
 import { EntityNotFoundException, ForbiddenDomainException } from '@core/exceptions';
 import {
@@ -15,6 +15,8 @@ import { CreateCommentDto } from '@application/activity/dtos/create-comment.dto'
 import { UpdateCommentDto } from '@application/activity/dtos/update-comment.dto';
 import { CommentResponseDto } from '@application/activity/dtos/comment.response.dto';
 import { CommentMapper } from '@application/activity/mappers';
+import { readableIssueKinds } from '@application/issues/domain/issue-read-access';
+import { PermissionResolver } from '@core/presentation/permission-resolver.service';
 
 /**
  * The one comment thread for issues — bugs and tasks share this route now that
@@ -29,19 +31,31 @@ export class IssueActivityController {
     private readonly createComment: CreateIssueCommentUseCase,
     private readonly updateComment: UpdateIssueCommentUseCase,
     private readonly deleteComment: DeleteIssueCommentUseCase,
+    // Required, never `@Optional()`: an optional dependency on an
+    // authorization check is fail-open.
+    private readonly permissions: PermissionResolver,
   ) {}
 
   @Get()
-  // Part 2: kind-aware — same deliberate placeholder as GET /issues. A comment
-  // thread hangs off an issue whose kind isn't known here; all five seeded
-  // roles hold both today, so declaring both preserves today's verdict.
-  @Requires(Permission.ISSUE_READ_TASK, Permission.ISSUE_READ_BUG)
+  // Kind-aware: a comment thread is a window onto its issue, so holding
+  // either read admits the caller and the use-case then refuses the thread of
+  // an issue whose kind they may not read — as a 404, never a 403.
+  @RequiresAny(Permission.ISSUE_READ_TASK, Permission.ISSUE_READ_BUG)
   @ApiOperation({ summary: 'List an issue’s activity (comments)' })
   async list(
     @AuthUser() auth: JwtPayload,
     @Param('issueId') issueId: string,
   ): Promise<CommentResponseDto[]> {
-    const result = await this.getComments.execute({ tenantId: auth.tenantId, issueId });
+    const result = await this.getComments.execute({
+      tenantId: auth.tenantId,
+      issueId,
+      readableKinds: readableIssueKinds(
+        await this.permissions.permissionsFor(auth.tenantId, auth.userId),
+      ),
+    });
+    // 'Issue not found' whether the issue is gone, another tenant's, or of a
+    // kind this caller may not read — the three must be indistinguishable.
+    if (result.isFailure) throw new EntityNotFoundException(result.error as string);
     return CommentMapper.toResponseDtoArray(result.getValue());
   }
 
