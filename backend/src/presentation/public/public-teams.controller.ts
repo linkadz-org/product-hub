@@ -108,12 +108,21 @@ export class PublicTeamsController {
     if (issue.isFailure || issue.getValue().issue.teamId !== teamId) throw gone();
 
     // Bugs and tasks share one comment thread keyed by the issue id.
+    //
+    // `itemId` is a *ref* — the resolve above accepts a shortId or a uuid —
+    // but the comments use-case looks the issue up by id. Forward the id the
+    // resolve just settled on, not the raw parameter, or a shortId link makes
+    // the second read miss.
     const comments = await this.getIssueComments.execute({
       tenantId,
-      issueId: itemId,
+      issueId: issue.getValue().issue.id.toString(),
       // A share link is scoped by its token, not by a role's per-kind reads.
       readableKinds: ALL_ISSUE_KINDS,
     });
+    // `getValue()` on a failed Result throws a raw Error — a 500 on a public
+    // route. The same `isFailure` check IssueLinksController and
+    // IssueActivityController carry.
+    if (comments.isFailure) throw gone();
     return CommentMapper.toResponseDtoArray(comments.getValue());
   }
 }
