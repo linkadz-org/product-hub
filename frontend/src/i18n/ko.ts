@@ -74,6 +74,7 @@ export const ko: Record<I18nKey, string> = {
   'home.viewAll': '전체 보기',
   'home.noProjects': '아직 프로젝트가 없습니다.',
 
+  'auth.permissionsFailed': '로그인은 되었지만 권한을 불러오지 못했습니다. 다시 시도해 주세요.',
   'auth.signIn': '로그인',
   'auth.signUp': '워크스페이스 만들기',
   'auth.email': '이메일',

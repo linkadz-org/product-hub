@@ -76,6 +76,7 @@ export const en = {
   'home.viewAll': 'View all',
   'home.noProjects': 'No projects yet.',
 
+  'auth.permissionsFailed': 'We signed you in, but could not load your permissions. Please try again.',
   'auth.signIn': 'Sign in',
   'auth.signUp': 'Create workspace',
   'auth.email': 'Email',

@@ -2,12 +2,14 @@ import {
   createContext,
   useContext,
   useEffect,
+  useRef,
   useState,
   type ReactNode,
 } from 'react';
 import { api, setToken } from './api';
 import type { AuthResponse, MeDto, UserDto } from '@/types/dto';
 import { Permission, Role } from '@/types/enums';
+import { t } from '@/i18n';
 
 export interface AuthState {
   user: UserDto | null;
@@ -42,12 +44,15 @@ export interface AuthState {
   /** Edit Delivery work items — test cases, bugs, tasks. Reads `issue.write`,
    *  of which it is an exact synonym. */
   canEditDelivery: boolean;
-  /** Delivery management. Reads `team.manage` — Settings → Teams, the team
-   *  share menu, team rename/icon, and the workspace people list behind
-   *  assignee pickers.
+  /** Delivery management. Reads `team.manage`, of which it is now an exact
+   *  synonym — Settings → Teams, the team share menu, and team rename/icon.
    *
-   *  The cycles pages (goals, insights) ride along on it and want
-   *  `cycle.manage`; same set under the seeded roles, split pending. */
+   *  It no longer stands in for anything else: the cycles pages read
+   *  `cycle.manage`, doc share/delete reads `doc.manage`, roadmap columns read
+   *  `roadmap.manage`, and the workspace people list behind the assignee
+   *  pickers reads **`user.read`** — `GET /v1/users` is
+   *  `@Requires(Permission.USER_READ)`, not `user.read.detail`, which is the
+   *  single-user `GET /users/:id`. */
   canManageDelivery: boolean;
   /** Settings → API keys / MCP — connect an assistant with their own key.
    *  Reads `apikey.manage`, of which it is an exact synonym. */
@@ -94,6 +99,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<UserDto | null>(null);
   const [permissions, setPermissions] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
+  /**
+   * Bumped by `logout()`. A `GET /auth/me` that started before a sign-out must
+   * not apply its answer afterwards: `setUser(me)` on a signed-out session
+   * resurrects it in React state — `ProtectedRoute` sees a user and renders the
+   * whole app with a full permission set while the token is already gone, so
+   * every request 401s. The hydration effect below models the same fix with its
+   * own `cancelled` flag; this one has to outlive a single effect.
+   */
+  const sessionRef = useRef(0);
 
   // Hydrate the session from a stored token on first load.
   useEffect(() => {
@@ -121,26 +135,40 @@ export function AuthProvider({ children }: { children: ReactNode }) {
    * `POST /auth/login` and `/auth/register` answer with the user but *not* with
    * a permission set, so a freshly signed-in session would sit with `[]` — every
    * gate shut — until the next full page load. One `GET /auth/me` right after
-   * the token is stored fills it in. If that call fails the session stays
-   * fail-closed (signed in, read-only) rather than guessing.
+   * the token is stored fills it in.
+   *
+   * If that call fails the sign-in **fails** rather than succeeding into a
+   * fully read-only app with no error and no retry short of a manual reload.
+   * (Worse still when `/auth/me` answers 401: the response interceptor clears
+   * the token while `user` stays set, leaving a signed-in-looking session with
+   * no token at all.) `signIn` below rolls the session back and rethrows, and
+   * the login/register form renders the message.
    */
   async function loadPermissions() {
+    const session = sessionRef.current;
+    const res = await api.get('/auth/me');
+    // Signed out while this was in flight — drop the answer (see sessionRef).
+    if (sessionRef.current !== session) return;
+    const me = res.data.data as MeDto;
+    setUser(me);
+    setPermissions(me.permissions ?? []);
+  }
+
+  /** Store the token, cache the user, resolve permissions — or undo all three. */
+  async function signIn(data: AuthResponse) {
+    setToken(data.token);
+    setUser(data.user);
     try {
-      const res = await api.get('/auth/me');
-      const me = res.data.data as MeDto;
-      setUser(me);
-      setPermissions(me.permissions ?? []);
+      await loadPermissions();
     } catch {
-      setPermissions([]);
+      logout();
+      throw new Error(t('auth.permissionsFailed'));
     }
   }
 
   async function login(email: string, password: string) {
     const res = await api.post('/auth/login', { email, password });
-    const data = res.data.data as AuthResponse;
-    setToken(data.token);
-    setUser(data.user);
-    await loadPermissions();
+    await signIn(res.data.data as AuthResponse);
   }
 
   async function register(
@@ -155,13 +183,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       email,
       password,
     });
-    const data = res.data.data as AuthResponse;
-    setToken(data.token);
-    setUser(data.user);
-    await loadPermissions();
+    await signIn(res.data.data as AuthResponse);
   }
 
   function logout() {
+    sessionRef.current += 1;
     setToken(null);
     setUser(null);
     setPermissions([]);
