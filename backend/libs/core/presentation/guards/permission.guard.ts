@@ -18,7 +18,16 @@ import { REQUIRES_KEY } from '@core/decorators/requires.decorator';
  */
 export interface PermissionDenial {
   permission?: Permission;
-  code: 'PERMISSION_DENIED' | 'NOT_AUTHENTICATED';
+  /**
+   * `PERMISSION_DENIED` — the caller lacks a permission the route asked for.
+   * `NOT_AUTHENTICATED` — the route asked for a permission and there is no user.
+   * `ROUTE_UNDECLARED` — the route declared no access control at all, so the
+   * deny-by-default fallback refused it. That is a wiring bug (a missing
+   * decorator), not a caller who needs a role edit, and it gets its own code so
+   * a support ticket can say which one it is instead of leaving the reader to
+   * infer it from the *absence* of a `permission` key.
+   */
+  code: 'PERMISSION_DENIED' | 'NOT_AUTHENTICATED' | 'ROUTE_UNDECLARED';
 }
 
 /**
@@ -35,7 +44,8 @@ export interface PermissionDenial {
  *    `RequiresAny`). Both apply when both are present.
  * 3. else `@AuthenticatedOnly()` → allow if and only if there is an
  *    authenticated user.
- * 4. else → **deny**. A route that declares nothing is not a public route;
+ * 4. else → **deny**, with the distinct `ROUTE_UNDECLARED` code. A route that
+ *    declares nothing is not a public route;
  *    it is an undeclared one, and the only safe reading of an undeclared
  *    route is that nobody may call it. The boot check
  *    (`assert-route-access.ts`) is the pair to this step: it refuses to start
@@ -169,6 +179,6 @@ export class PermissionGuard implements CanActivate {
       method: request.method,
       path: request.originalUrl ?? request.url,
     });
-    return deny({ code: 'PERMISSION_DENIED' });
+    return deny({ code: 'ROUTE_UNDECLARED' });
   }
 }

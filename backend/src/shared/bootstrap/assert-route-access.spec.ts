@@ -92,6 +92,12 @@ describe('shouldFailBootOnGaps', () => {
   it('does NOT fail the boot in production — refusing to start would be a total outage', () => {
     expect(shouldFailBootOnGaps('production')).toBe(false);
   });
+
+  it("treats the repo's own NODE_ENV=prod spelling as production too", () => {
+    // config/example.env.prod ships `NODE_ENV=prod`, and getEnvFilePath() maps
+    // both spellings to config/.env.prod — so both must get the carve-out.
+    expect(shouldFailBootOnGaps('prod')).toBe(false);
+  });
 });
 
 describe('firstPathSegment', () => {

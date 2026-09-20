@@ -5,6 +5,7 @@ import { AUTHENTICATED_ONLY_KEY } from '@core/decorators/authenticated-only.deco
 import { IS_PUBLIC_KEY } from '@core/decorators/public.decorator';
 import { REQUIRES_ANY_KEY } from '@core/decorators/requires-any.decorator';
 import { REQUIRES_KEY } from '@core/decorators/requires.decorator';
+import { isProductionNodeEnv } from '@shared/utils/dotenv';
 
 const logger = new Logger('RouteAccess');
 
@@ -183,10 +184,14 @@ export function enumerateRoutes(app: INestApplication): RouteRef[] {
  * into a total outage for every other route in the app — strictly worse than
  * serving the app with `PermissionGuard` denying that one route.
  *
+ * "Production" is whatever {@link isProductionNodeEnv} says it is — this repo
+ * supports both `NODE_ENV=prod` (what `config/example.env.prod` ships) and
+ * `NODE_ENV=production`, so the carve-out must never be keyed on one literal.
+ *
  * Pure. See `assert-route-access.spec.ts`.
  */
 export const shouldFailBootOnGaps = (nodeEnv: string | undefined): boolean =>
-  nodeEnv !== 'production';
+  !isProductionNodeEnv(nodeEnv);
 
 /**
  * Boot-time check that every route declares `@Requires`, `@RequiresAny`,

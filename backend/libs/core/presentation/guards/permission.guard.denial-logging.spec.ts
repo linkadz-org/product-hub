@@ -91,7 +91,9 @@ describe('PermissionGuard denial logging + response detail', () => {
     expect(errorSpy).toHaveBeenCalledWith(
       expect.objectContaining({ method: 'GET', path: '/v1/issues' }),
     );
-    expect(request['permissionDenial']).toEqual({ code: 'PERMISSION_DENIED' });
+    // Its own code: a wiring bug must be distinguishable from an ordinary
+    // permission denial by something better than the missing `permission` key.
+    expect(request['permissionDenial']).toEqual({ code: 'ROUTE_UNDECLARED' });
     errorSpy.mockRestore();
   });
 
