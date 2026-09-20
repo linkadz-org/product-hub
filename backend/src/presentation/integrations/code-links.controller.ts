@@ -2,6 +2,9 @@ import { Controller, Delete, Get, Post, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { AuthenticatedOnly, AuthUser, Requires } from '@core/decorators';
 import { JwtPayload, Permission } from '@core/interfaces';
+import { PermissionResolver } from '@core/presentation/permission-resolver.service';
+import { IssueKind } from '@application/issues/domain/enums/issue.enums';
+import { readableIssueKinds } from '@application/issues/domain/issue-read-access';
 import {
   ConnectGitHubUseCase,
   DisconnectGitHubUseCase,
@@ -24,9 +27,15 @@ import {
  * Managing the connection requires `INTEGRATION_MANAGE`, matching the other
  * credential sections in Settings. Reading linked commits/PRs only requires
  * being signed in: the list backs the "Development" panel that renders
- * unconditionally on every issue and roadmap item detail page, for every
- * role — narrowing it needs a read-shaped permission that doesn't exist yet,
- * which is deliberately out of scope here.
+ * unconditionally on every issue and roadmap item detail page, for every role
+ * (ruling R15 — a manage-shaped gate here would break product, tester and
+ * developer, and the panel only renders on a page the caller already opened).
+ *
+ * What the route gate cannot express is that a *row* is not neutral — branch
+ * names and commit subjects quote the issue's ref and title. So the caller's
+ * per-kind issue read is resolved here and applied inside the use-case, per
+ * subject: an issue of an unreadable kind answers with the empty list a
+ * subject with no commits gives.
  */
 @ApiTags('Integrations')
 @ApiBearerAuth('JWT-auth')
@@ -37,7 +46,14 @@ export class CodeLinksController {
     private readonly getConnection: GetGitHubConnectionUseCase,
     private readonly connect: ConnectGitHubUseCase,
     private readonly disconnect: DisconnectGitHubUseCase,
+    // Required, never `@Optional()`: an optional dependency on an
+    // authorization check is fail-open.
+    private readonly permissions: PermissionResolver,
   ) {}
+
+  private async readableKinds(auth: JwtPayload): Promise<IssueKind[]> {
+    return readableIssueKinds(await this.permissions.permissionsFor(auth.tenantId, auth.userId));
+  }
 
   @Get()
   @AuthenticatedOnly()
@@ -49,6 +65,7 @@ export class CodeLinksController {
     const result = await this.getLinks.execute({
       tenantId: auth.tenantId,
       subjectId: query.subjectId,
+      readableKinds: await this.readableKinds(auth),
     });
     return result.getValue();
   }

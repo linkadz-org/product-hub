@@ -16,11 +16,13 @@ import { IssueKind } from '@application/issues/domain/enums/issue.enums';
 import { GetIssueCommentsUseCase } from '@application/activity/use-cases';
 import { GetIssueLinksUseCase } from '@application/issue-links/use-cases';
 import { GetReactionsUseCase, ToggleReactionUseCase } from '@application/reactions/use-cases';
+import { GetCodeLinksUseCase } from '@application/integrations/use-cases';
 import { ReactionTargetType } from '@application/reactions/domain/reaction-target-type.enum';
 import { RelationType } from '@application/issue-links/domain/relation-type.enum';
 import { IssueActivityController } from '../activity/issue-activity.controller';
 import { IssueLinksController } from '../issue-links/issue-links.controller';
 import { ReactionsController } from '../reactions/reactions.controller';
+import { CodeLinksController } from '../integrations/code-links.controller';
 
 const TENANT = 't1';
 const ME = 'user-me';
@@ -227,6 +229,110 @@ describe('kind-aware reads on the paths that reach an issue by id', () => {
           emoji: '👍',
         } as never),
       ).rejects.toBeInstanceOf(EntityNotFoundException);
+    });
+  });
+
+  /**
+   * `GET /code-links?subjectId=` — the Development panel. It stays
+   * `@AuthenticatedOnly()` (ruling R15: the panel renders unconditionally on
+   * every issue and roadmap-item detail page, so an INTEGRATION_MANAGE gate
+   * would break product, tester and developer), but the *rows* it returns
+   * carry branch names and commit subjects, which routinely quote the ref and
+   * the title. Non-empty versus empty separated a real bug from a ghost id, and
+   * the contents leaked more than existence.
+   *
+   * Gated on the subject issue's own readability, answered with the same empty
+   * list a subject with no commits gives. A roadmap item id matches no issue
+   * and is unaffected.
+   */
+  describe('GET /code-links', () => {
+    const row = (subjectId: string) => ({
+      id: 'cl-1',
+      subjectType: 'issue',
+      subjectId,
+      kind: 'commit',
+      repo: 'acme/app',
+      sha: 'abcdef1234567',
+      number: 0,
+      title: 'fix(BUG-1): the crash on the secret screen',
+      branch: 'fix/BUG-1-secret-screen',
+      baseBranch: '',
+      state: '',
+      authorName: 'Dev',
+      authorAvatarUrl: '',
+      url: '',
+      matchedBy: 'branch',
+      occurredAt: new Date(),
+      ciState: '',
+      ciContext: '',
+      ciBranch: '',
+      ciUrl: '',
+      ciAt: null,
+    });
+
+    /**
+     * `withRows` is the subject the store actually holds commits for —
+     * everything else answers empty, exactly as the repository does. That is
+     * what makes the ghost side of each pair honest rather than stubbed.
+     */
+    function controller(
+      issue: IssueEntity | null,
+      perms: Permission[],
+      withRows?: string,
+    ): CodeLinksController {
+      const links = {
+        findForSubject: async (_t: string, id: string) => (id === withRows ? [row(id)] : []),
+      };
+      const issues = { findById: async () => issue };
+      return new CodeLinksController(
+        new GetCodeLinksUseCase(links as never, issues as never),
+        null as never,
+        null as never,
+        null as never,
+        resolverWith(...perms),
+      );
+    }
+
+    it("answers a bug's code links exactly as it answers a ghost id — both empty", async () => {
+      const bug = issueOf(IssueKind.BUG, 'BUG-1');
+      const onBug = controller(bug, TASK_ONLY, bug.id.toString());
+      const onGhost = controller(null, TASK_ONLY, bug.id.toString());
+
+      const real = await onBug.list(auth(), { subjectId: bug.id.toString() } as never);
+      const ghost = await onGhost.list(auth(), { subjectId: 'nope' } as never);
+
+      expect(real).toEqual([]);
+      expect(real).toEqual(ghost);
+    });
+
+    it("leaks neither the bug's ref nor its title through a branch or commit subject", async () => {
+      const bug = issueOf(IssueKind.BUG, 'BUG-1');
+      const c = controller(bug, TASK_ONLY, bug.id.toString());
+      const body = JSON.stringify(await c.list(auth(), { subjectId: bug.id.toString() } as never));
+      expect(body).not.toContain('BUG-1');
+      expect(body).not.toContain('secret');
+    });
+
+    it("serves a task's code links to the same reader", async () => {
+      const task = issueOf(IssueKind.TASK, 'TSK-1');
+      const c = controller(task, TASK_ONLY, task.id.toString());
+      await expect(
+        c.list(auth(), { subjectId: task.id.toString() } as never),
+      ).resolves.toHaveLength(1);
+    });
+
+    it('serves a subject that is not an issue at all — a roadmap item', async () => {
+      // `findById` on the issue store misses, exactly as it does for a ghost.
+      // A roadmap item's links must still render, so the miss cannot refuse.
+      const c = controller(null, [...TASK_ONLY, Permission.ISSUE_READ_BUG], 'item-1');
+      await expect(c.list(auth(), { subjectId: 'item-1' } as never)).resolves.toHaveLength(1);
+    });
+
+    it('serves a bug to a reader who holds issue.read.bug', async () => {
+      const bug = issueOf(IssueKind.BUG, 'BUG-1');
+      const c = controller(bug, [...TASK_ONLY, Permission.ISSUE_READ_BUG], bug.id.toString());
+      await expect(c.list(auth(), { subjectId: bug.id.toString() } as never))
+        .resolves.toHaveLength(1);
     });
   });
 });
