@@ -2,6 +2,7 @@ import { Global, Logger, Module } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { MongooseModule } from '@nestjs/mongoose';
 import type { Connection } from 'mongoose';
+import { SYSTEM_ROLE_KEYS } from '@application/roles/domain/default-roles';
 
 /**
  * Root database connection. Global so any feature's `MongooseModule.forFeature`
@@ -161,6 +162,12 @@ export async function reportTenantsWithoutRoles(connection: Connection): Promise
 
   let missing: number;
   try {
+    // A torn `insertMany` (or a tenant migrated before all five roles
+    // existed) can leave a tenant with *some* but not all of the system
+    // roles — `{ roles: { $size: 0 } }` only catches the zero case, so a
+    // tenant sitting at 2 of 5 roles reports as healthy while three-fifths
+    // of its users are locked out. Match on which system role *keys* are
+    // present instead of how many role documents exist.
     const result = await Tenant.aggregate([
       {
         $lookup: {
@@ -170,7 +177,21 @@ export async function reportTenantsWithoutRoles(connection: Connection): Promise
           as: 'roles',
         },
       },
-      { $match: { roles: { $size: 0 } } },
+      {
+        $addFields: {
+          presentSystemKeys: {
+            $setIntersection: [
+              { $map: { input: '$roles', as: 'r', in: '$$r.key' } },
+              SYSTEM_ROLE_KEYS,
+            ],
+          },
+        },
+      },
+      {
+        $match: {
+          $expr: { $lt: [{ $size: '$presentSystemKeys' }, SYSTEM_ROLE_KEYS.length] },
+        },
+      },
       { $count: 'count' },
     ])
       .option({ maxTimeMS: 5000 })
@@ -190,7 +211,7 @@ export async function reportTenantsWithoutRoles(connection: Connection): Promise
     return;
   }
   roleSeedLogger.warn(
-    `${missing} tenant(s) have no roles document.\n` +
+    `${missing} tenant(s) are missing one or more system roles.\n` +
       '           Run `npm run migrate:default-roles:apply` immediately — users in these ' +
       'tenants are currently denied every permission-gated route.',
   );

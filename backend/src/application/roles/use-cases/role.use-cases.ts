@@ -40,7 +40,7 @@ import { RoleMapper } from '../mappers/role.mapper';
  * instead of querying the port — how a delete's caller expresses "this role's
  * holders are moving to that one" without a real write having happened yet.
  */
-async function hasSurvivingAdmin(
+export async function hasSurvivingAdmin(
   tenantId: string,
   roles: RoleEntity[],
   users: IPermissionUserPort,

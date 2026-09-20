@@ -69,10 +69,12 @@ export interface RunOptions {
 
 export interface RunResult {
   /**
-   * Tenant-level hazard count: tenants that currently have **no** roles
-   * document at all — the same "no roles document" condition the boot check
-   * (`reportTenantsWithoutRoles`) warns about. This is the number to read at a
-   * glance in a dry run; it is not a role-document count.
+   * Tenant-level hazard count: tenants missing one or more of the system
+   * roles — the same condition the boot check (`reportTenantsWithoutRoles`)
+   * warns about (it also matches partial sets, not just zero-role tenants,
+   * since a torn `insertMany` can leave a tenant with some but not all five).
+   * This is the number to read at a glance in a dry run; it is not a
+   * role-document count.
    */
   wouldCreate: number;
   /** Exact number of role documents actually inserted (only nonzero with --apply). */
@@ -131,10 +133,11 @@ export async function run(db: RolesBackfillDb, opts: RunOptions): Promise<RunRes
   for (const tenant of tenants) {
     const tenantId = tenant._id;
     const existing = await rolesCol.find({ tenantId }).toArray();
-    if (existing.length === 0) wouldCreate++;
-
     const existingKeys = new Set(existing.map((r) => r.key));
     const missing = DEFAULT_ROLES.filter((def) => !existingKeys.has(def.key));
+    // A tenant missing any system role (not just all of them) is the same
+    // hazard `reportTenantsWithoutRoles` flags at boot.
+    if (missing.length > 0) wouldCreate++;
     if (!opts.apply || missing.length === 0) continue;
 
     const docs = missing.map((def) => toDoc(tenantId, def));
@@ -173,7 +176,7 @@ async function main(): Promise<void> {
   if (APPLY) {
     console.log(`✅ Created ${result.created} role document(s).`);
   } else {
-    console.log(`${result.wouldCreate} tenant(s) have no roles document at all.`);
+    console.log(`${result.wouldCreate} tenant(s) are missing one or more system roles.`);
     console.log('\nDry run — nothing written. To seed for real:');
     console.log('  npm run migrate:default-roles:apply');
     console.log('\n──── DEPLOY ORDER ────');

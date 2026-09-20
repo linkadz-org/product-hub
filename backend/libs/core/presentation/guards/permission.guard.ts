@@ -1,4 +1,4 @@
-import { CanActivate, ExecutionContext, Injectable } from '@nestjs/common';
+import { CanActivate, ExecutionContext, Injectable, Logger } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { Permission, Role } from '@core/interfaces';
 import { AUTHENTICATED_ONLY_KEY } from '@core/decorators/authenticated-only.decorator';
@@ -6,6 +6,17 @@ import { IS_PUBLIC_KEY } from '@core/decorators/public.decorator';
 import { REQUIRES_KEY } from '@core/decorators/requires.decorator';
 import { ROLES_KEY } from '@core/decorators/roles.decorator';
 import { PermissionResolver } from '@core/presentation/permission-resolver.service';
+
+/**
+ * The shape a denial leaves on the request object, for {@link AllExceptionsFilter}
+ * to fold into the 403 body it renders for Nest's own generic `ForbiddenException`
+ * (`canActivate` returning `false` gives the guards pipeline no way to carry a
+ * custom body — see `router-execution-context.js` — so this is the handoff).
+ */
+export interface PermissionDenial {
+  permission?: Permission;
+  code: 'PERMISSION_DENIED' | 'NOT_AUTHENTICATED' | 'ROLE_DENIED';
+}
 
 /**
  * The global authorization guard. Decides, in order:
@@ -31,6 +42,8 @@ import { PermissionResolver } from '@core/presentation/permission-resolver.servi
  */
 @Injectable()
 export class PermissionGuard implements CanActivate {
+  private readonly logger = new Logger(PermissionGuard.name);
+
   constructor(
     private readonly reflector: Reflector,
     private readonly permissionResolver: PermissionResolver,
@@ -50,13 +63,43 @@ export class PermissionGuard implements CanActivate {
       context.getClass(),
     ]);
 
-    const { user } = context
+    const request = context
       .switchToHttp()
-      .getRequest<{ user?: { userId?: string; tenantId?: string; role?: Role } }>();
+      .getRequest<{
+        user?: { userId?: string; tenantId?: string; role?: Role };
+        method?: string;
+        originalUrl?: string;
+        url?: string;
+        permissionDenial?: PermissionDenial;
+      }>();
+    const { user } = request;
+
+    // A brand-new authorization system whose 403s name no user, no route, and
+    // no permission is not operable — a tenant reporting "the buttons don't
+    // work" would otherwise leave nothing in the logs and nothing in the
+    // response to act on.
+    const deny = (denial: PermissionDenial): false => {
+      this.logger.warn({
+        message: 'Permission denied',
+        userId: user?.userId,
+        tenantId: user?.tenantId,
+        permission: denial.permission,
+        method: request.method,
+        path: request.originalUrl ?? request.url,
+      });
+      // `canActivate` returning `false` gives Nest's own guards pipeline no
+      // way to carry a custom body (it always throws a bare, generic
+      // `ForbiddenException('Forbidden resource')` — see
+      // `router-execution-context.js`), so the denial detail is handed off
+      // via the request object for `AllExceptionsFilter` to fold into that
+      // response's body once Nest throws it.
+      request.permissionDenial = denial;
+      return false;
+    };
 
     if (requires && requires.length > 0) {
       if (!user) {
-        return false;
+        return deny({ code: 'NOT_AUTHENTICATED' });
       }
       for (const permission of requires) {
         // eslint-disable-next-line no-await-in-loop
@@ -67,7 +110,7 @@ export class PermissionGuard implements CanActivate {
           undefined,
         );
         if (!allowed) {
-          return false;
+          return deny({ code: 'PERMISSION_DENIED', permission });
         }
       }
       return true;
@@ -78,7 +121,10 @@ export class PermissionGuard implements CanActivate {
       context.getClass(),
     ]);
     if (authenticatedOnly) {
-      return !!user;
+      if (!user) {
+        return deny({ code: 'NOT_AUTHENTICATED' });
+      }
+      return true;
     }
 
     const roles = this.reflector.getAllAndOverride<Role[]>(ROLES_KEY, [
@@ -86,7 +132,10 @@ export class PermissionGuard implements CanActivate {
       context.getClass(),
     ]);
     if (roles && roles.length > 0) {
-      return !!user && roles.includes(user.role);
+      if (!user || !roles.includes(user.role)) {
+        return deny({ code: 'ROLE_DENIED' });
+      }
+      return true;
     }
 
     return true;

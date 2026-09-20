@@ -15,7 +15,12 @@ import { AuthenticatedOnly, AuthUser, Requires } from '@core/decorators';
 import { JwtPayload, Permission } from '@core/interfaces';
 import { EntityNotFoundException } from '@core/exceptions';
 import { IServiceListResponse, ServiceResponse } from '@core/helpers';
-import { ROLE_NOT_FOUND, roleErrorBody } from '@application/roles/domain/role-error-codes';
+import {
+  ROLE_NOT_FOUND,
+  ROLE_LAST_ADMIN_ON_UPDATE,
+  ROLE_LAST_ADMIN_ON_DELETE,
+  roleErrorBody,
+} from '@application/roles/domain/role-error-codes';
 import {
   CreateUserUseCase,
   GetUsersUseCase,
@@ -178,9 +183,13 @@ export class UsersController {
     });
     if (result.isFailure) {
       const msg = result.error as string;
-      // Only a missing user is a 404. A rejected role key is a 400 — see the
-      // matching comment in `create` above.
-      if (msg === ROLE_NOT_FOUND) throw new BadRequestException(roleErrorBody(msg));
+      // Only a missing user is a 404. A rejected role key, or a role change
+      // that would leave the workspace with no one holding `settings.manage`
+      // (R10 — see `UpdateUserUseCase`), is a 400 — see the matching comment
+      // in `create` above.
+      if (msg === ROLE_NOT_FOUND || msg === ROLE_LAST_ADMIN_ON_UPDATE) {
+        throw new BadRequestException(roleErrorBody(msg));
+      }
       throw new EntityNotFoundException(msg);
     }
     return UserMapper.toResponseDto(result.getValue());
@@ -218,7 +227,15 @@ export class UsersController {
       tenantId: auth.tenantId,
       actingUserId: auth.userId,
     });
-    if (result.isFailure) throw new EntityNotFoundException(result.error as string);
+    if (result.isFailure) {
+      const msg = result.error as string;
+      // Same R10 case as `update` above, on the delete path: removing this
+      // user would leave no one holding `settings.manage`.
+      if (msg === ROLE_LAST_ADMIN_ON_DELETE) {
+        throw new BadRequestException(roleErrorBody(msg));
+      }
+      throw new EntityNotFoundException(msg);
+    }
     return { ok: true };
   }
 }

@@ -16,9 +16,9 @@ export interface ResetUserPasswordRequest {
 /**
  * Admin resets another user's password. Same shape as {@link ChangePasswordUseCase}
  * minus the `currentPassword` comparison — the admin isn't proving they know the
- * old password, the route's `@Roles(ADMIN)` is the gate. Tenant-scoped exactly
- * like {@link UpdateUserUseCase}, so an admin can only reset members of their own
- * workspace.
+ * old password, the route's `@Requires(USER_MANAGE)` is the gate. Tenant-scoped
+ * exactly like {@link UpdateUserUseCase}, so an admin can only reset members of
+ * their own workspace.
  */
 @Injectable()
 export class ResetUserPasswordUseCase

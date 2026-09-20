@@ -58,6 +58,22 @@ export enum Permission {
    */
   USER_MANAGE = 'user.manage',
 
+  /**
+   * Escalation-equivalent to `SETTINGS_MANAGE`, same as `USER_MANAGE` above:
+   * its holder can mint an API key with `read-write-delete` scope, and every
+   * MCP route is `@Public()` + `ApiKeyGuard` — `PermissionResolver` is never
+   * consulted there, so the key's own scope (chosen by whoever minted it) is
+   * the *only* gate on what it can do over MCP. A custom role granted only
+   * `APIKEY_MANAGE` can therefore mint itself a key with roadmap and doc
+   * writes it is denied over HTTP. Treat it as equivalent to
+   * `SETTINGS_MANAGE` when composing custom roles.
+   *
+   * Also note: a key authenticates on its hash alone and is never re-checked
+   * against its owner's *current* role — a key minted while its owner held
+   * `APIKEY_MANAGE` keeps working after that role is taken away. Capping
+   * mintable scope and re-checking the owner on each use are tracked as
+   * Part 2 work, not fixed here.
+   */
   APIKEY_MANAGE = 'apikey.manage',
   MCP_READ = 'mcp.read',
   SETTINGS_MANAGE = 'settings.manage',
