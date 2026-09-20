@@ -55,17 +55,24 @@ collection document. Deploying the permission-checking code without seeding
 those tenants first locks every one of their users out of every
 permission-gated route (roughly 145 of 199).
 
-1. **Run the backfill against production before deploying this code:**
+1. **Run the dry run first and confirm the target database:**
+   ```bash
+   npm run migrate:default-roles
+   ```
+   Check the printed `Mongo:` line matches the database you intend to
+   change before reading anything else. `Tenants scanned: 0` means the
+   target is wrong, not that the work is done — a healthy workspace always
+   has at least one tenant.
+2. **Run the backfill against production before deploying this code:**
    ```bash
    npm run migrate:default-roles:apply
    ```
    The script only writes a `roles` collection the old code never reads, so
    it is forward-compatible — running it ahead of the release removes the
-   lockout window entirely. `npm run migrate:default-roles` (no `--apply`) is
-   the dry run; it prints the same deploy order below.
-2. **After deploying, check the boot log:** `[RoleSeed]` must report zero
+   lockout window entirely.
+3. **After deploying, check the boot log:** `[RoleSeed]` must report zero
    tenants without roles, and `[RouteAccess]` must report `0 of N`.
-3. **A tenant backfilled after the deploy** stays denied for up to
+4. **A tenant backfilled after the deploy** stays denied for up to
    `PERMISSION_CACHE_TTL_MS` (30s) more per running instance, because
    permission-cache invalidation (`PermissionResolver`) is process-local.
 

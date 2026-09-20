@@ -29,6 +29,11 @@
  *
  * A prod run needs an explicit MONGODB_URI (it won't silently hit localhost).
  *
+ * Before trusting any output: check the printed `Mongo:` line matches the
+ * database you intend to change. `Tenants scanned: 0` means you're pointed
+ * at the wrong database, not that the work is done — a healthy workspace
+ * always has at least one tenant.
+ *
  * ── DEPLOY ORDER (read this before shipping the custom-roles-permissions code) ──
  *
  * Run `npm run migrate:default-roles:apply` against production **before**
@@ -47,6 +52,7 @@
  * permission-cache invalidation (`PermissionResolver`) is process-local.
  * ──────────────────────────────────────────────────────────────────────────
  */
+import '@shared/utils/dotenv';
 import { MongoClient } from 'mongodb';
 import { v4 as uuid } from 'uuid';
 import { DEFAULT_ROLES } from '../src/application/roles/domain/default-roles';
@@ -157,10 +163,15 @@ async function main(): Promise<void> {
     process.exit(1);
   }
 
+  const maskedUri = MONGODB_URI.replace(/\/\/[^@]*@/, '//***@');
+
   console.log('──── migrate:default-roles ────');
   console.log(APPLY ? '🚚 APPLY — writing missing default roles' : '🔎 DRY RUN — report only, no changes');
   console.log(`Env:   ${NODE_ENV}`);
-  console.log(`Mongo: ${MONGODB_URI.replace(/\/\/[^@]*@/, '//***@')}`);
+  console.log('┌──────────────────────────────────────────────────────────');
+  console.log(`│ Mongo: ${maskedUri}`);
+  console.log('│ ⤷ confirm this is the database you intend to change');
+  console.log('└──────────────────────────────────────────────────────────');
   if (TENANT) console.log(`Tenant: ${TENANT}`);
 
   const client = new MongoClient(MONGODB_URI);
@@ -173,6 +184,14 @@ async function main(): Promise<void> {
 
   console.log('\n────────────────────────────────');
   console.log(`Tenants scanned: ${result.tenantsScanned}`);
+  if (result.tenantsScanned === 0) {
+    console.log(
+      `\n⚠️  Zero tenants scanned against ${maskedUri} — this almost always means\n` +
+        '   you are pointed at the wrong database, NOT that there is nothing to do.\n' +
+        '   Re-check the `Mongo:` line above against the database you intend to\n' +
+        '   change (e.g. export MONGODB_URI from the target config/.env.* file).',
+    );
+  }
   if (APPLY) {
     console.log(`✅ Created ${result.created} role document(s).`);
   } else {
@@ -180,6 +199,9 @@ async function main(): Promise<void> {
     console.log('\nDry run — nothing written. To seed for real:');
     console.log('  npm run migrate:default-roles:apply');
     console.log('\n──── DEPLOY ORDER ────');
+    console.log('0. Confirm the `Mongo:` line above matches the database you intend');
+    console.log('   to change. `Tenants scanned: 0` means the target is wrong, not');
+    console.log('   that the work is done.');
     console.log('1. Run `npm run migrate:default-roles:apply` against production');
     console.log('   BEFORE deploying this code. This backfill only writes a `roles`');
     console.log('   collection the old code never reads, so it is forward-compatible —');
