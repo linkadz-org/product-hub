@@ -16,9 +16,11 @@ export enum Permission {
   ISSUE_DELETE_BUG = 'issue.delete.bug',
 
   COMMENT_WRITE = 'comment.write',
-  /** Reserved — not yet enforced; the check still reads the role string
-   *  (`role !== ADMIN && role !== PRODUCT` in the `*-comment.use-cases.ts`
-   *  files). See backend/README.md ("Upgrading to per-tenant roles"). */
+  /** Enforced. Moderating someone else's comment (edit/delete/resolve) is
+   *  resolved through `PermissionResolver` at all seven sites in
+   *  `issue-comment`, `doc-comment` and `roadmap-item-comment.use-cases.ts` —
+   *  the old `role !== ADMIN && role !== PRODUCT` string comparison is gone.
+   *  A comment's own author never needs it. */
   COMMENT_MODERATE = 'comment.moderate',
 
   REPORT_READ = 'report.read',
@@ -65,20 +67,27 @@ export enum Permission {
   USER_MANAGE = 'user.manage',
 
   /**
-   * Escalation-equivalent to `SETTINGS_MANAGE`, same as `USER_MANAGE` above:
-   * its holder can mint an API key with `read-write-delete` scope, and every
-   * MCP route is `@Public()` + `ApiKeyGuard` — `PermissionResolver` is never
-   * consulted there, so the key's own scope (chosen by whoever minted it) is
-   * the *only* gate on what it can do over MCP. A custom role granted only
-   * `APIKEY_MANAGE` can therefore mint itself a key with roadmap and doc
-   * writes it is denied over HTTP. Treat it as equivalent to
-   * `SETTINGS_MANAGE` when composing custom roles.
+   * Lets its holder mint an API key (`POST /api-keys`) and choose its scope.
+   * Seeded to admin, product and developer.
    *
-   * Also note: a key authenticates on its hash alone and is never re-checked
-   * against its owner's *current* role — a key minted while its owner held
-   * `APIKEY_MANAGE` keeps working after that role is taken away. Capping
-   * mintable scope and re-checking the owner on each use are tracked as
-   * Part 2 work, not fixed here.
+   * It is **no longer escalation-equivalent to `SETTINGS_MANAGE`.** It was:
+   * every MCP route is `@Public()` + `ApiKeyGuard`, and the tools were gated
+   * on the key's three-tier `scope` alone, so a key could do over MCP what
+   * its owner is refused over HTTP — a plain `developer` could create docs
+   * and roadmap backlog items without `doc.write` or `roadmap.write`. Each
+   * MCP write tool now also resolves the key OWNER's permission through
+   * `PermissionResolver` — the same permission the equivalent HTTP route
+   * declares with `@Requires` — so a key can no longer out-reach its owner
+   * (see `presentation/mcp/mcp-scope.ts`). The mint-time scope cap that was
+   * tried first has been removed: three scope tiers cannot project onto this
+   * catalogue, and it stripped legitimate writes from roles it mis-modelled.
+   *
+   * What remains: the permission is resolved from the owner's *current* role
+   * on every call, so revoking a role now shrinks a live key — but the key
+   * itself still authenticates on its hash alone and is never re-checked for
+   * `APIKEY_MANAGE`. A key minted while its owner held it keeps working (with
+   * the owner's present reach) after that role is taken away; ending it needs
+   * a revoke.
    */
   APIKEY_MANAGE = 'apikey.manage',
   MCP_READ = 'mcp.read',
@@ -87,9 +96,20 @@ export enum Permission {
   UPLOAD_CREATE = 'upload.create',
 
   SAVEDVIEW_WRITE = 'savedview.write',
-  /** Reserved — not yet enforced; the check still reads the role string
-   *  (`actor.role === Role.ADMIN` in saved-view.use-cases.ts). See
-   *  backend/README.md ("Upgrading to per-tenant roles"). */
+  /**
+   * **Not enforced anywhere** — and the site this comment used to point at no
+   * longer exists. It described `actor.role === Role.ADMIN` in
+   * `saved-view.use-cases.ts`, a line `e31cdda` deleted; what replaced it is
+   * `canMutateSavedView`, which gates editing *someone else's* view on
+   * `SAVEDVIEW_MANAGE`, not sharing on this.
+   *
+   * Sharing itself is ungated: `POST /saved-views` and `PATCH
+   * /saved-views/:id` pass `dto.shared` straight to `setShared`, with no
+   * check of this permission on either route. Every seeded role holds it (it
+   * is in `COMMON_SIX`), so no seeded role's behaviour differs from that
+   * gap — but a custom role built *without* it can still share a view.
+   * Closing that means adding the check on those two routes.
+   */
   SAVEDVIEW_SHARE = 'savedview.share',
   /** Manage (edit/delete) another user's saved view — see the consuming
    *  site in module-saved-views (Part 2, not this task). */
