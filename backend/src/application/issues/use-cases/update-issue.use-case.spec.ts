@@ -1,6 +1,7 @@
 import { UpdateIssueUseCase } from './update-issue.use-case';
 import { IssueEntity } from '../domain/entities/issue.entity';
 import { IssueKind } from '../domain/enums/issue.enums';
+import { ALL_ISSUE_KINDS } from '../domain/issue-read-access';
 
 const makeIssue = (over: Partial<Parameters<typeof IssueEntity.create>[0]> = {}) =>
   IssueEntity.create({
@@ -35,7 +36,15 @@ const build = (byId: Record<string, IssueEntity>) => {
 };
 
 describe('UpdateIssueUseCase parent guard', () => {
-  const scope = { tenantId: 't1', requesterId: 'u1', requesterName: 'Alice', isAdmin: false };
+  const scope = {
+    tenantId: 't1',
+    requesterId: 'u1',
+    requesterName: 'Alice',
+    isAdmin: false,
+    // The caller reads both kinds, so the write's read gate is out of the way
+    // and these tests stay about the parent guard.
+    readableKinds: ALL_ISSUE_KINDS,
+  };
 
   /** Give an entity a stable id, since `create` mints its own. */
   const withId = (issue: IssueEntity, id: string) => {

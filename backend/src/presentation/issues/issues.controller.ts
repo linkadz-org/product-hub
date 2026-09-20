@@ -138,6 +138,13 @@ export class IssuesController {
   }
 
   @Patch(':id')
+  // `issue.write` is one permission over two readable kinds, and this handler
+  // answers with the whole `IssueResponseDto`. **A write gate on a split-read
+  // domain implies the corresponding read gate** — otherwise an empty-body
+  // PATCH (every `UpdateIssueDto` field is optional) is a full *read* of any
+  // bug for a role holding `issue.write` without `issue.read.bug`. So the
+  // same `readableKinds` the read routes narrow by goes in here, and the
+  // refusal is the same 404.
   @Requires(Permission.ISSUE_WRITE)
   @ApiOperation({ summary: 'Update an issue' })
   async update(
@@ -151,6 +158,7 @@ export class IssuesController {
       requesterId: auth.userId,
       requesterName: auth.name,
       isAdmin: await this.canReachAnyPersonalIssue(auth),
+      readableKinds: await this.readableKinds(auth),
       dto,
     });
     if (result.isFailure) throw new EntityNotFoundException(result.error as string);
@@ -158,6 +166,7 @@ export class IssuesController {
   }
 
   @Patch(':id/status')
+  // Same rule as `PATCH :id` above: the write gate implies the read gate.
   @Requires(Permission.ISSUE_WRITE)
   @ApiOperation({ summary: 'Move an issue to another status column' })
   async changeStatus(
@@ -171,6 +180,7 @@ export class IssuesController {
       requesterId: auth.userId,
       requesterName: auth.name,
       isAdmin: await this.canReachAnyPersonalIssue(auth),
+      readableKinds: await this.readableKinds(auth),
       status: dto.status,
     });
     if (result.isFailure) throw new EntityNotFoundException(result.error as string);

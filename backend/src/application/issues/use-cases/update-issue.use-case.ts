@@ -9,6 +9,8 @@ import { RecordActivityUseCase } from '@application/audit-log/use-cases';
 import { AuditActor, AuditEntity } from '@application/audit-log/domain/enums/audit.enums';
 import { UpdateIssueDto } from '../dtos/update-issue.dto';
 import { IssueEntity } from '../domain/entities/issue.entity';
+import { IssueKind } from '../domain/enums/issue.enums';
+import { mayReadIssueOfKind } from '../domain/issue-read-access';
 import { IIssueRepository } from '../repositories/issue.repository';
 import { resolveIssueAssignees } from './resolve-assignees';
 import { snapshotIssue, diffIssue } from '../domain/issue-diff';
@@ -23,6 +25,20 @@ export interface UpdateIssueRequest {
   /** Defaults to USER. MCP passes API so a bot is distinguishable from a person. */
   actorType?: AuditActor;
   isAdmin: boolean;
+  /**
+   * The kinds this caller may read — required, never optional.
+   *
+   * **A write gate on a split-read domain implies the corresponding read
+   * gate.** `issue.write` is one permission over two readable kinds, and this
+   * handler answers with the whole `IssueResponseDto`. `UpdateIssueDto` has
+   * no required field, so `PATCH /issues/:id` with an empty body mutates
+   * nothing and hands back the complete issue — a full read, not merely an
+   * existence oracle. A caller allowed to *edit* a bug they may not *read*
+   * therefore reads every bug in the workspace, one empty PATCH at a time.
+   * So every write on this domain narrows by the same `readableKinds` its
+   * read twin does, and refuses with the identical `'Issue not found'`.
+   */
+  readableKinds: readonly IssueKind[];
   dto: UpdateIssueDto;
 }
 
@@ -44,12 +60,19 @@ export class UpdateIssueUseCase
     requesterName,
     actorType,
     isAdmin,
+    readableKinds,
     dto,
   }: UpdateIssueRequest): Promise<Result<IssueEntity>> {
     const issue = await this.issues.findById(id);
     if (!issue || issue.tenantId !== tenantId) return Result.fail('Issue not found');
     // A personal task can only be edited by its owner (or an admin).
     if (!issue.isVisibleTo(requesterId, isAdmin)) return Result.fail('Issue not found');
+    // ...and the same answer when the caller may not read this *kind* — see
+    // `readableKinds` above. 'Not found', never 'forbidden', and refused
+    // *before* any mutation, so the four subjects a probe can try (a real
+    // bug, a ghost id, a deleted issue, another tenant's issue) are
+    // indistinguishable.
+    if (!mayReadIssueOfKind(readableKinds, issue.kind)) return Result.fail('Issue not found');
 
     // Before ANY mutation. setAssignees / setCycle / applyUpdate below all mutate
     // in place, so a snapshot taken later would diff the entity against itself.

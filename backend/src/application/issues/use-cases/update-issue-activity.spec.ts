@@ -1,6 +1,7 @@
 import { UpdateIssueUseCase } from './update-issue.use-case';
 import { IssueEntity } from '../domain/entities/issue.entity';
 import { IssueKind } from '../domain/enums/issue.enums';
+import { ALL_ISSUE_KINDS } from '../domain/issue-read-access';
 import { AuditActor } from '@application/audit-log/domain/enums/audit.enums';
 
 function makeIssue(): IssueEntity {
@@ -47,6 +48,9 @@ describe('UpdateIssueUseCase activity', () => {
       requesterId: 'u1',
       requesterName: 'Lucas',
       isAdmin: true,
+      // These fixtures are bugs; the caller reads both kinds, so the write's
+      // read gate (see `UpdateIssueUseCase.readableKinds`) is out of the way.
+      readableKinds: ALL_ISSUE_KINDS,
       dto: { severity: 'critical' } as never,
     });
 
@@ -71,6 +75,9 @@ describe('UpdateIssueUseCase activity', () => {
       requesterId: 'u1',
       requesterName: 'Lucas',
       isAdmin: true,
+      // These fixtures are bugs; the caller reads both kinds, so the write's
+      // read gate (see `UpdateIssueUseCase.readableKinds`) is out of the way.
+      readableKinds: ALL_ISSUE_KINDS,
       dto: { title: 'Login fails' } as never,
     });
 
@@ -91,6 +98,9 @@ describe('UpdateIssueUseCase activity', () => {
       requesterId: 'u1',
       requesterName: 'Lucas',
       isAdmin: true,
+      // These fixtures are bugs; the caller reads both kinds, so the write's
+      // read gate (see `UpdateIssueUseCase.readableKinds`) is out of the way.
+      readableKinds: ALL_ISSUE_KINDS,
       dto: { description: 'new body', severity: 'critical' } as never,
     });
 
@@ -113,6 +123,9 @@ describe('UpdateIssueUseCase activity', () => {
       requesterId: 'u1',
       requesterName: 'Lucas',
       isAdmin: true,
+      // These fixtures are bugs; the caller reads both kinds, so the write's
+      // read gate (see `UpdateIssueUseCase.readableKinds`) is out of the way.
+      readableKinds: ALL_ISSUE_KINDS,
       dto: { description: 'a completely new body' } as never,
     });
 
@@ -130,6 +143,9 @@ describe('UpdateIssueUseCase activity', () => {
       requesterId: 'u1',
       requesterName: 'Lucas',
       isAdmin: true,
+      // These fixtures are bugs; the caller reads both kinds, so the write's
+      // read gate (see `UpdateIssueUseCase.readableKinds`) is out of the way.
+      readableKinds: ALL_ISSUE_KINDS,
       dto: { title: 'Login fails on Safari' } as never,
     });
 
@@ -149,6 +165,9 @@ describe('UpdateIssueUseCase activity', () => {
       requesterName: 'qa-runner',
       actorType: AuditActor.API,
       isAdmin: true,
+      // These fixtures are bugs; the caller reads both kinds, so the write's
+      // read gate (see `UpdateIssueUseCase.readableKinds`) is out of the way.
+      readableKinds: ALL_ISSUE_KINDS,
       dto: { severity: 'critical' } as never,
     });
 

@@ -4,6 +4,8 @@ import { Result } from '@shared/logic/result';
 import { RecordActivityUseCase } from '@application/audit-log/use-cases';
 import { AuditActor, AuditEntity } from '@application/audit-log/domain/enums/audit.enums';
 import { IssueEntity } from '../domain/entities/issue.entity';
+import { IssueKind } from '../domain/enums/issue.enums';
+import { mayReadIssueOfKind } from '../domain/issue-read-access';
 import { IIssueRepository } from '../repositories/issue.repository';
 
 export interface SetIssueStatusRequest {
@@ -16,6 +18,11 @@ export interface SetIssueStatusRequest {
   /** Defaults to USER. MCP passes API so a bot is distinguishable from a person. */
   actorType?: AuditActor;
   isAdmin: boolean;
+  /** The kinds this caller may read. Required, never optional — the handler
+   *  answers with the whole `IssueResponseDto`, so the write gate implies the
+   *  read gate exactly as it does in `UpdateIssueUseCase` (see the rule
+   *  stated there). */
+  readableKinds: readonly IssueKind[];
   status: string;
 }
 
@@ -36,12 +43,16 @@ export class SetIssueStatusUseCase
     requesterName,
     actorType,
     isAdmin,
+    readableKinds,
     status,
   }: SetIssueStatusRequest): Promise<Result<IssueEntity>> {
     const issue = await this.issues.findById(id);
     if (!issue || issue.tenantId !== tenantId) return Result.fail('Issue not found');
     // A personal task can only be moved by its owner (or an admin).
     if (!issue.isVisibleTo(requesterId, isAdmin)) return Result.fail('Issue not found');
+    // ...and 'Issue not found' again when the caller may not read this kind,
+    // before the move — so the refusal is not a write either.
+    if (!mayReadIssueOfKind(readableKinds, issue.kind)) return Result.fail('Issue not found');
     const oldStatus = issue.status;
     issue.setStatus(status);
     await this.issues.update(issue);

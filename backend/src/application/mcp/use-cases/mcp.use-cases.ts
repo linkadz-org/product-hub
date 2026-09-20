@@ -9,6 +9,7 @@ import { GetIssuesUseCase } from '@application/issues/use-cases/get-issues.use-c
 import { GetIssueUseCase } from '@application/issues/use-cases/get-issue.use-case';
 import {
   ALL_ISSUE_KINDS,
+  mayReadIssueOfKind,
   readableIssueKinds,
 } from '@application/issues/domain/issue-read-access';
 import { UpdateIssueUseCase } from '@application/issues/use-cases/update-issue.use-case';
@@ -613,10 +614,19 @@ export class McpUpdateIssueUseCase
   }): Promise<Result<McpIssueResponseDto>> {
     const actorUser = await this.users.findById(actor.userId);
     const { isAdmin } = await actorRoleOf(this.permissions, actor);
+    const readableKinds = await actorReadableKinds(this.permissions, actor);
 
     // Ref → uuid before the write use-case, which is findById (uuid) only.
     const issue = await resolveIssueRef(this.issues, actor.tenantId, dto.issue);
-    if (!issue) return Result.fail(`Issue "${dto.issue}" not found`);
+    // A write gate on a split-read domain implies the corresponding read gate
+    // (see `UpdateIssueUseCase`): this tool answers with the issue, so a key
+    // whose owner holds `issue.write` but not `issue.read.bug` would read
+    // every bug back through it. Refused here, in the *same words* a missing
+    // ref gets, so a real bug, a ghost ref, a deleted issue and another
+    // tenant's ref are indistinguishable. The use-case re-checks below.
+    if (!issue || !mayReadIssueOfKind(readableKinds, issue.kind)) {
+      return Result.fail(`Issue "${dto.issue}" not found`);
+    }
 
     const teams = (await this.getTeams.execute({ tenantId: actor.tenantId })).getValue();
     const team = teams.find((t) => t.id.toString() === issue.teamId);
@@ -724,6 +734,7 @@ export class McpUpdateIssueUseCase
       requesterName: mcpActorName(actor, actorUser),
       actorType: AuditActor.API,
       isAdmin,
+      readableKinds,
       dto: update,
     });
     if (result.isFailure) return Result.fail(result.error as string);
@@ -776,9 +787,14 @@ export class McpSetStatusUseCase
   }): Promise<Result<McpIssueResponseDto>> {
     const actorUser = await this.users.findById(actor.userId);
     const { isAdmin } = await actorRoleOf(this.permissions, actor);
+    const readableKinds = await actorReadableKinds(this.permissions, actor);
 
     const issue = await resolveIssueRef(this.issues, actor.tenantId, dto.issue);
-    if (!issue) return Result.fail(`Issue "${dto.issue}" not found`);
+    // Same rule as `update_issue`: the write gate implies the read gate, and
+    // the refusal is worded identically to a missing ref.
+    if (!issue || !mayReadIssueOfKind(readableKinds, issue.kind)) {
+      return Result.fail(`Issue "${dto.issue}" not found`);
+    }
 
     const teams = (await this.getTeams.execute({ tenantId: actor.tenantId })).getValue();
     const team = teams.find((t) => t.id.toString() === issue.teamId);
@@ -808,6 +824,7 @@ export class McpSetStatusUseCase
       requesterName: mcpActorName(actor, actorUser),
       actorType: AuditActor.API,
       isAdmin,
+      readableKinds,
       status,
     });
     if (result.isFailure) return Result.fail(result.error as string);
