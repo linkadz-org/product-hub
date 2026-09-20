@@ -18,7 +18,7 @@ Groups are ordered, admin-named folders scoped to one project (e.g. "1 · Authen
 Mongo collection backing `GroupSchema` (`infrastructure/groups/entities/group.schema.ts`), fields: `_id` (uuid string), `tenantId`, `projectId`, `slug`, `title` (max 160), `order` (number, ascending sidebar position), `createdAt`/`updatedAt`. Unique index on `{ tenantId, projectId, slug }` — slug is unique per project, generated via `uniqueSlug(title, ...)` at creation, not user-settable. `GroupResponseDto` mirrors these fields flat (per CLAUDE.md convention). Frontend `GroupDto` (`frontend/src/types/dto.ts`) matches exactly (dates as strings).
 
 ## API surface
-All routes under `/v1/projects/:projectId/groups`, tenant-scoped via `auth.tenantId`, mutation routes gated `@Roles(ADMIN, TESTER, PRODUCT, DEVELOPER)`:
+All routes under `/v1/projects/:projectId/groups`, tenant-scoped via `auth.tenantId`. The list route is `@Requires(Permission.PROJECT_READ)`; every mutation route is `@Requires(Permission.GROUP_WRITE)`:
 - `GET /` — list a project's groups, ordered
 - `POST /` — create (`CreateGroupDto { title }`), auto-assigns `order = countByProject(...)` (appends to end) and a unique slug
 - `POST /reorder` — bulk reorder (`ReorderGroupsDto { ids: string[] }`); registered before `:id` to avoid route capture

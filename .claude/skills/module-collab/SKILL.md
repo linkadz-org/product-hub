@@ -92,8 +92,10 @@ plus a few plain HTTP endpoints on the same port (`src/http.ts`):
   (`JWT_SECRET` must match byte-for-byte, `src/env.ts`); `TokenPayload`/roles
   mirror `backend/libs/core/interfaces/jwt-payload.interface.ts` and
   `role.enum.ts`. Write access mirrors the API's
-  `@Roles(admin, tester, product)` on `PATCH /docs/:id/pages/:pageId`
-  (`WRITE_ROLES` in `src/auth.ts`) — everyone else connects read-only.
+  `@Requires(Permission.DOC_WRITE)` on `PATCH /docs/:id/pages/:pageId`
+  (`WRITE_ROLES` in `src/auth.ts`, still a role list — collab has no
+  permission resolver, so the two are kept in sync by hand) — everyone else
+  connects read-only.
 - Tenant isolation: a room's `tenantId` is checked against the caller's token
   (`assertRoomBelongsToToken`), so a valid token for workspace A can't open
   workspace B's page even knowing its id — the multi-tenant boundary [[module-auth]]

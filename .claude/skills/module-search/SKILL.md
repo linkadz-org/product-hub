@@ -35,7 +35,7 @@ There is **no `search` collection**. Every source collection carries denormalize
 Wire shape (`SearchHitDto`/`SearchGroupDto` in `frontend/src/types/dto.ts`, flat per CLAUDE.md): `{ groups: [{ type, total, items: [{ id, ref, title, subtitle, url, icon, score, updatedAt }] }] }`. `total` may exceed `items.length` (group capped by `limit`).
 
 ## API surface
-- `GET /v1/search?q=&types[]=&limit=` — any authenticated user (global `JwtAuthGuard`, no `@Roles`). `q` < 2 or > 64 chars → **400** from the DTO (the use-case also early-returns below 2, but the DTO is the boundary). `limit` outside 1–20 → 400. `types` filters which repositories run.
+- `GET /v1/search?q=&types[]=&limit=` — any authenticated user: `@AuthenticatedOnly()`, because one route fanning out over six object types cannot carry a single `@Requires` (the real gate is per-repository, inside the fan-out). `q` < 2 or > 64 chars → **400** from the DTO (the use-case also early-returns below 2, but the DTO is the boundary). `limit` outside 1–20 → 400. `types` filters which repositories run.
 
 No public/unauthenticated search surface exists — see [[module-public]] for share links, which are separate.
 

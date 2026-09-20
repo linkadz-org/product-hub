@@ -34,7 +34,7 @@ reset, invite, delete).
 ## Tabs and who can see them
 Each entry in the `TABS` array in `AdminSettingsPage.tsx` carries a
 `visible: (auth) => boolean` predicate (it replaced the older boolean `adminOnly`). The
-predicate mirrors the backing endpoint's `@Roles` matrix so a tab never renders a control
+predicate mirrors the permissions the backing endpoint's `@Requires` demands, so a tab never renders a control
 that would just 403. `useAuth()` supplies `isAdmin`, `canManageDelivery` (ADMIN | PRODUCT)
 and `canAccessIntegrations` (`canManageDelivery || DEVELOPER`):
 
@@ -110,8 +110,8 @@ API), `useGitHubConnection`/`useConnectGitHub`/`useDisconnectGitHub` (integratio
 ## Gotchas & conventions
 - Which tab is open lives in the URL (`?tab=`), same pattern as boards' `?view=` — so it
   survives reload and is linkable.
-- A tab's `visible` predicate must mirror its endpoint's `@Roles`. `GET /settings` (webhooks +
-  storage) is `@Roles(ADMIN)`, so those tabs are `isAdmin`; the active tab is resolved against
+- A tab's `visible` predicate must mirror its endpoint's `@Requires`. `GET /settings` (webhooks +
+  storage) is `@Requires(Permission.SETTINGS_MANAGE)`, held only by `admin`, so those tabs are `isAdmin`; the active tab is resolved against
   the **filtered** list, so a hand-typed `?tab=webhooks` for a non-admin falls back to the
   first visible tab rather than 403ing.
 - **Ref-prefix editing is client-validated then server-validated.** `TeamRow` enforces

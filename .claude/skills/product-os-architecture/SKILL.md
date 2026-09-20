@@ -15,8 +15,11 @@ almost every module, the issue-centric relationship map, and an index of every p
 
 ## 4-app topology
 - **backend** — NestJS 11 API, MongoDB via Mongoose. All routes URI-versioned under `/v1/*`.
-  Global guards: `JwtAuthGuard` → `RolesGuard` (workspace JWT); the vendor console under
-  `/v1/platform` uses a **separate** platform-jwt and is unreachable with a workspace token.
+  Global guards: `JwtAuthGuard` → `PermissionGuard` (workspace JWT). Every route declares its
+  own access with `@Requires(...)` (all of, AND), `@RequiresAny(...)` (at least one of, OR),
+  `@AuthenticatedOnly()` or `@Public()`; a route that declares **none** of them is denied by
+  default, and a boot-time scan throws on any such gap outside production. The vendor console
+  under `/v1/platform` uses a **separate** platform-jwt and is unreachable with a workspace token.
 - **frontend** — React + Vite workspace app. One folder per feature under
   `frontend/src/features/*`.
 - **saas-admin** — React + Vite **vendor operator** console (`saas-admin/src/features/*`).

@@ -113,7 +113,7 @@ the two upload tools: storing bytes creates no workspace record, so the event is
   sprint's burn-up series + breakdowns · `GET /v1/mcp/velocity` — a team's velocity across
   recent completed sprints · `GET /v1/mcp/bug-stats` — bug distribution by dimension plus
   opened/closed flow.
-- `GET /v1/mcp/events` — JWT-guarded (not API key), `@Roles(ADMIN, PRODUCT, DEVELOPER)`, history
+- `GET /v1/mcp/events` — JWT-guarded (not API key), `@Requires(Permission.MCP_READ)`, history
   of everything MCP has done. **ADMIN sees the whole tenant; every other role sees only events
   whose `userId` is their own** (`GetMcpEventsUseCase` passes `scopeUserId` into
   `IMcpEventRepository.findByTenant(tenantId, query, userId?)`), mirroring the API-key list

@@ -89,7 +89,7 @@ zero (`ZERO_STATS`) — no use-case wires real report counts in yet.
   Testing side out of the palette.
 - **[[module-tenants]]** — every read/write is tenant-scoped (`tenantId` on the
   entity, checked in every use-case); slug uniqueness is per-tenant.
-- **[[module-auth]]** — `@AuthUser()`/`@Roles()` gate all authenticated endpoints;
+- **[[module-auth]]** — `@AuthUser()`/`@Requires()` gate all authenticated endpoints;
   `createdBy`/`owner` come from the JWT payload at creation time.
 
 ## Gotchas & conventions

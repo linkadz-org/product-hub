@@ -46,7 +46,7 @@ Reason for both: a shared view is authored by one user and opened by the whole w
 - There is **no "default view"** concept — no per-user or per-board default flag anywhere in the module. The board's own default state is the absence of `?sv=`.
 
 ## API surface
-All under `/v1/saved-views`, JWT-authenticated, no `@Roles` decorator (any signed-in user):
+All under `/v1/saved-views`, JWT-authenticated. The list route is `@AuthenticatedOnly()` (a saved view is the caller's own); the mutation routes are `@Requires(Permission.SAVEDVIEW_WRITE)`:
 - `GET /saved-views` — mine + every shared view in the tenant, already sorted by `sortSavedViews`.
 - `POST /saved-views` — `{name, icon?, shared?, scope?, query}`; owner is always the caller. 400 on cap/validation.
 - `PATCH /saved-views/:id` — `{name?, shared?, query?}` (owner or admin). No `scope` update — a view cannot be moved between boards.

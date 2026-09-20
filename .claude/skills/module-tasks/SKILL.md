@@ -40,7 +40,7 @@ Tasks and bugs share one Mongo collection, **`issues`** (`infrastructure/issues/
 ## API surface
 All under the unified `/issues` prefix (`IssuesController`) — no `kind` in the path, `kind: 'task'` is a query/body field:
 - `GET /issues` — list, filters incl. `kind`, `teamId`, `status`, `assigneeId`, `createdBy`, `mine`, `personal`, `parentId`, `roadmapItemId`, `roadmapId`, `projectId`, `cycleId`, `search`, `createdFrom/To`, `resolvedFrom/To`, plus `sort` (`id|created|updated|severity`) + `dir` (`asc|desc`, default `desc`). `TaskQuery` mirrors all of these; sending `sort` makes the API **drop the stored `order`**.
-- `POST /issues` — create (Roles: ADMIN/TESTER/PRODUCT/DEVELOPER)
+- `POST /issues` — create (`@Requires(Permission.ISSUE_WRITE)`)
 - `GET /issues/:id` — also accepts a shortId ref
 - `PATCH /issues/:id` — update
 - `PATCH /issues/:id/status` — move column
