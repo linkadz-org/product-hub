@@ -27,6 +27,7 @@ import {
   ROADMAP_ITEM_STATUS_LABEL,
   RoadmapDifficulty,
   RoadmapItemStatus,
+  Permission,
 } from '@/types/enums';
 import { RoadmapWorkflowView } from './components/RoadmapWorkflowView';
 import { RoadmapGanttView } from './components/RoadmapGanttView';
@@ -185,7 +186,13 @@ export function RoadmapBoardPage() {
 
 function RoadmapBoard({ roadmap }: { roadmap: RoadmapDto }) {
   const navigate = useNavigate();
-  const { isAdmin, canWrite, canManageDelivery } = useAuth();
+  const { has, canWrite } = useAuth();
+  // Three different powers on this page: writing items (`roadmap.write`, the
+  // `canWrite` gate below), managing the roadmap's columns and share link
+  // (`roadmap.manage` — roadmaps.controller.ts:115,128), and deleting it
+  // (`roadmap.delete`, which PRODUCT_DENIED keeps away from settings access).
+  const canManageRoadmap = has(Permission.ROADMAP_MANAGE);
+  const canDeleteRoadmap = has(Permission.ROADMAP_DELETE);
 
   const replaceItems = useReplaceRoadmapItems();
   const deleteRoadmap = useDeleteRoadmap();
@@ -403,7 +410,7 @@ function RoadmapBoard({ roadmap }: { roadmap: RoadmapDto }) {
               {t('roadmaps.sortRice')}
             </Button>
           )}
-          {(canManageDelivery || isAdmin) && (
+          {(canManageRoadmap || canDeleteRoadmap) && (
             <Menu
               align="right"
               triggerClassName="size-8 rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
@@ -414,13 +421,13 @@ function RoadmapBoard({ roadmap }: { roadmap: RoadmapDto }) {
                 </>
               }
               items={[
-                ...(canManageDelivery
+                ...(canManageRoadmap
                   ? [
                       { label: t('roadmaps.manageColumns'), onClick: () => setColumnsOpen(true) },
                       { label: t('share.share'), onClick: () => setShareOpen(true) },
                     ]
                   : []),
-                ...(isAdmin
+                ...(canDeleteRoadmap
                   ? [
                       {
                         label: t('roadmaps.delete'),
