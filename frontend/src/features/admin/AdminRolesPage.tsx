@@ -73,15 +73,16 @@ function wouldLockOut(roles: RoleDto[], pendingKey: string, pendingPermissions: 
 }
 
 /**
- * One area's level picker. Five options at most: the area's real levels, plus
- * a sixth **Custom** chip that appears only while the stored set matches no
- * level. Custom is shown selected and cannot be chosen — it is a statement
- * about what is stored, not an option. Picking a real level is the admin
+ * One area's level picker. Up to six options — Issues runs None · View · Edit ·
+ * Delete tasks · Delete bugs · Full — plus a **Custom** chip that appears only
+ * while the stored set matches no level. Custom is shown selected and cannot
+ * be chosen — it is a statement about what is stored, not an option. Picking a real level is the admin
  * explicitly overwriting it, and the hint below says so.
  *
  * There is no toggle-group primitive in the kit (see `IssuesPage`'s
- * `KindSwitch`), so it is buttons; `flex-wrap` is what makes it survive phone
- * width rather than scrolling sideways.
+ * `KindSwitch`), so it is buttons; `flex-wrap` + `max-w-full` is what makes
+ * six of them survive phone width — the row stacks below `sm` and the chips
+ * wrap onto a second line rather than scrolling sideways.
  */
 function LevelPicker({
   labels,
@@ -94,7 +95,7 @@ function LevelPicker({
 }) {
   const isCustom = value === CUSTOM;
   return (
-    <div className="inline-flex flex-wrap items-center gap-0.5 rounded-lg border border-border bg-muted/40 p-0.5">
+    <div className="inline-flex max-w-full flex-wrap items-center gap-0.5 rounded-lg border border-border bg-muted/40 p-0.5">
       {labels.map((label, level) => {
         const active = value === level;
         return (
@@ -267,13 +268,14 @@ function RoleEditorDialog({ role, mode, roles, onClose }: EditorProps) {
             <Input id="role-name" value={name} onChange={(e) => setName(e.target.value)} />
           </Field>
           {duplicating && (
-            <Field label={t('roles.key')} htmlFor="role-key" hint={t('roles.keyHint')}>
+            <Field label={t('roles.key')} htmlFor="role-key">
               <Input
                 id="role-key"
                 value={key}
                 onChange={(e) => setKey(e.target.value)}
                 spellCheck={false}
               />
+              <p className="text-xs text-muted-foreground">{t('roles.keyHint')}</p>
             </Field>
           )}
           <Field label={t('roles.description')} htmlFor="role-description">

@@ -18,11 +18,14 @@
 // never run.
 import { describe, expect, it } from 'vitest';
 import { Permission, Role } from '@/types/enums';
+import { en } from '@/i18n/en';
+import { ko } from '@/i18n/ko';
 import {
   CUSTOM,
   PERMISSION_AREAS,
   PERMISSION_SWITCHES,
   fromLevels,
+  permissionLabelKey,
   toLevels,
 } from './role-levels';
 
@@ -179,5 +182,88 @@ describe("role-levels — the 'custom' sentinel", () => {
     expect(selection.switches[Permission.SETTINGS_MANAGE]).toBe(true);
     expect(selection.switches[Permission.MCP_READ]).toBe(false);
     expect(fromLevels(selection)).toEqual([Permission.SETTINGS_MANAGE]);
+  });
+});
+
+
+// The level ladders exist to *describe* the roles this workspace actually
+// ships. A seeded role reading as `Custom` means the ladder was cut in the
+// wrong place — the projection is not wrong (the passthrough keeps it safe),
+// but the screen is lying about a role nobody customised. Three of five did
+// exactly that before the Issues and Roadmap ladders were split.
+describe('role-levels — every seeded role sits on a real level', () => {
+  it.each(Object.values(Role))('resolves %s to a named level in every area', (role) => {
+    const { levels } = toLevels(seededSet(role));
+    const custom = Object.entries(levels)
+      .filter(([, level]) => level === CUSTOM)
+      .map(([area]) => area);
+    // Named, not counted, so a failure says which ladder drifted.
+    expect(custom).toEqual([]);
+  });
+
+  it('places the re-cut Issues and Roadmap ladders where the seeds fall', () => {
+    const at = (role: Role) => toLevels(seededSet(role)).levels;
+    expect(at(Role.ADMIN).issue).toBe(5);
+    expect(at(Role.ADMIN).roadmap).toBe(4);
+    expect(at(Role.PRODUCT).issue).toBe(4);
+    expect(at(Role.PRODUCT).roadmap).toBe(3);
+    expect(at(Role.TESTER).issue).toBe(3);
+    expect(at(Role.DEVELOPER).issue).toBe(3);
+    expect(at(Role.GUEST).issue).toBe(1);
+  });
+});
+
+// A permission the catalogue does not know has no control to live in. Filtered
+// out on the way in and never re-emitted, it would be erased by the first Save
+// — the same silent rewrite the `CUSTOM` sentinel prevents inside an area,
+// happening instead at the catalogue's edge.
+describe('role-levels — off-catalogue permissions survive a round trip', () => {
+  const legacy = 'legacy.permission.removed';
+
+  it('collects an unknown permission rather than dropping it', () => {
+    expect(toLevels([legacy]).unknown).toEqual([legacy]);
+  });
+
+  it('writes it back out untouched', () => {
+    const stored = [legacy, Permission.DOC_READ];
+    expect(sorted(fromLevels(toLevels(stored)))).toEqual(sorted(stored));
+  });
+
+  it('keeps it while the admin changes a level around it', () => {
+    const selection = toLevels([legacy, Permission.DOC_READ]);
+    selection.levels.doc = 2;
+    const out = fromLevels(selection);
+    expect(out).toContain(legacy);
+    expect(out).toContain(Permission.DOC_WRITE);
+  });
+
+  it('leaves `unknown` empty for a catalogue-only role', () => {
+    expect(toLevels(seededSet(Role.ADMIN)).unknown).toEqual([]);
+  });
+});
+
+// Without this, the 45th permission ships showing a bare identifier — or
+// worse, the raw i18n key — and nothing fails.
+describe('role-levels — every permission has a name in both languages', () => {
+  it.each(ALL_PERMISSIONS)('names %s in en and ko', (permission) => {
+    const key = permissionLabelKey(permission);
+    expect(Object.prototype.hasOwnProperty.call(en, key)).toBe(true);
+    expect(Object.prototype.hasOwnProperty.call(ko, key)).toBe(true);
+    expect((en as Record<string, string>)[key]).toBeTruthy();
+    expect((ko as Record<string, string>)[key]).toBeTruthy();
+  });
+
+  it('carries no label for a permission that is not in the catalogue', () => {
+    const labelled = Object.keys(en)
+      .filter((k) => k.startsWith('roles.permission.'))
+      .map((k) => k.slice('roles.permission.'.length));
+    expect(sorted(labelled)).toEqual(sorted(ALL_PERMISSIONS));
+  });
+
+  it('gives every switch the same name its permission has — one wording, not two', () => {
+    for (const s of PERMISSION_SWITCHES) {
+      const key = permissionLabelKey(s.permission);
+      expect(Object.prototype.hasOwnProperty.call(en, key)).toBe(true);
+    }
   });
 });

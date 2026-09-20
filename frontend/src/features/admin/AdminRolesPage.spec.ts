@@ -111,6 +111,16 @@ function click(el: Element | undefined) {
   });
 }
 
+/**
+ * Set a controlled input's value the way React sees it — assigning `.value`
+ * directly is swallowed by React's own value tracker.
+ */
+function setValue(el: HTMLInputElement | HTMLTextAreaElement, value: string) {
+  const proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement : HTMLInputElement;
+  Object.getOwnPropertyDescriptor(proto.prototype, 'value')!.set!.call(el, value);
+  el.dispatchEvent(new Event('input', { bubbles: true }));
+}
+
 function buttonWith(label: string): HTMLButtonElement | undefined {
   return buttons().find((b) => (b.textContent ?? '').includes(label));
 }
@@ -215,7 +225,7 @@ describe('AdminRolesPage — the editor', () => {
     // `admin` is the only role granting settings.manage that has members, so
     // switching it off would leave nobody able to reach Settings.
     const toggle = [...document.body.querySelectorAll('button[role="switch"]')].find(
-      (b) => (b.parentElement?.textContent ?? '').includes('Workspace settings'),
+      (b) => (b.parentElement?.textContent ?? '').includes('Change workspace settings'),
     );
     click(toggle);
 
@@ -224,11 +234,59 @@ describe('AdminRolesPage — the editor', () => {
     expect(buttonWith('Save')?.disabled).toBe(false);
   });
 
+  it('names every permission in the Advanced list, identifier and all', () => {
+    openEditor('Administrator');
+    const details = document.body.querySelector('details') as HTMLDetailsElement;
+    act(() => {
+      details.open = true;
+    });
+    // The owner's complaint: a bare `issue.read.task` said nothing. The name
+    // is what they read; the identifier stays beside it.
+    expect(text()).toContain('View tasks');
+    expect(text()).toContain('issue.read.task');
+    // The switch and its Advanced checkbox are the same permission, so they
+    // must read the same — not "Workspace settings" in one place and
+    // "Change workspace settings" in the other.
+    expect(text()).toContain('Change workspace settings');
+  });
+
+  it('discards a retyped name and description, not just the levels', () => {
+    openEditor('QA Lead');
+    const nameInput = [...document.body.querySelectorAll('input')].find(
+      (i) => i.value === 'QA Lead',
+    ) as HTMLInputElement;
+    const descInput = document.body.querySelector('textarea') as HTMLTextAreaElement;
+
+    act(() => {
+      setValue(nameInput, 'Renamed');
+      setValue(descInput, 'Rewritten');
+    });
+    expect(nameInput.value).toBe('Renamed');
+
+    click(buttonWith('Discard changes'));
+    expect(nameInput.value).toBe('QA Lead');
+    expect(descInput.value).toBe('Owns the test plan');
+  });
+
   it('pre-fills a duplicate with a suffixed name', () => {
     openEditor('QA Lead', 'Duplicate');
     const named = [...document.body.querySelectorAll('input')].find(
       (i) => i.value.includes('QA Lead'),
     );
     expect(named?.value).toBe('QA Lead (copy)');
+  });
+
+  it('exposes the generated key as an editable field when duplicating', () => {
+    openEditor('QA Lead', 'Duplicate');
+    const keyInput = document.body.querySelector('#role-key') as HTMLInputElement;
+    expect(keyInput).toBeTruthy();
+    // `qa-lead` is taken by the role being copied, so the suggestion steps on.
+    expect(keyInput.value).toBe('qa-lead-2');
+    expect(keyInput.disabled).toBe(false);
+  });
+
+  it('shows no key field when editing — an existing key is frozen', () => {
+    openEditor('QA Lead');
+    expect(document.body.querySelector('#role-key')).toBeNull();
   });
 });
