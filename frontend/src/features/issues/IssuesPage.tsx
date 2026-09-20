@@ -177,7 +177,7 @@ export type IssueScope = 'all' | 'mine';
  * - `/issues/me` (`scope="mine"`) — only what's assigned to me.
  */
 export function IssuesPage({ scope }: { scope: IssueScope }) {
-  const { user, has, canEditDelivery: canWrite, canManageDelivery } = useAuth();
+  const { user, has, canEditDelivery: canWrite } = useAuth();
   const isAll = scope === 'all';
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
@@ -301,8 +301,8 @@ export function IssuesPage({ scope }: { scope: IssueScope }) {
     // Only these two categories are checked: `severity` is a closed enum that
     // can't go stale, and a trustworthy valid set for `status` (team-specific,
     // and depends on the *target* kind we're about to switch to) or
-    // `assigneeId` (only loaded when `isAll && canManageDelivery`, and capped
-    // at 100) isn't cheaply available here. So a stale `status`/`assigneeId`
+    // `assigneeId` (only loaded when `isAll && has(Permission.USER_READ)`, and
+    // capped at 100) isn't cheaply available here. So a stale `status`/`assigneeId`
     // filter is left in place — the board just shows no matches for it, and
     // per `FilterMenu.tsx` the only way to drop it today is "Clear all".
     valid: {
