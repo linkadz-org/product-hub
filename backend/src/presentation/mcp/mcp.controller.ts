@@ -12,6 +12,8 @@ import {
 } from '@nestjs/common';
 import { ApiOperation, ApiSecurity, ApiTags } from '@nestjs/swagger';
 import { Public } from '@core/decorators';
+import { Permission } from '@core/interfaces';
+import { PermissionResolver } from '@core/presentation/permission-resolver.service';
 import { ValidationException } from '@core/exceptions';
 import { MCP_CLIENT_HEADER, UNKNOWN_MCP_CLIENT } from '@application/mcp/domain/enums/mcp.enums';
 import {
@@ -88,7 +90,7 @@ import {
 } from '@application/mcp/use-cases';
 import { ApiAuth, ApiKeyGuard } from '@presentation/api-keys/api-key.guard';
 import { requestBaseUrl } from './mcp-request-url';
-import { assertCanDelete, assertCanWrite } from './mcp-scope';
+import { assertMayDelete, assertMayWrite } from './mcp-scope';
 
 type McpRequest = {
   apiAuth: ApiAuth;
@@ -97,16 +99,31 @@ type McpRequest = {
   originalUrl?: string;
 };
 
-/** The REST mirror is an equal write path to the MCP tools, so it enforces the
- *  same scope gate — a read-only key is refused here too, not just over JSON-RPC. */
-function guardWrite(actor: McpActor): void {
-  const gate = assertCanWrite(actor);
+/**
+ * The REST mirror is an equal write path to the MCP tools, so it enforces the
+ * same two gates — the key's scope (a read-only key is refused here too, not
+ * just over JSON-RPC) and the key OWNER's permission, the one the JWT-facing
+ * route for the same thing declares with `@Requires`. Enforcing only scope
+ * here would leave the escalation open on this surface after closing it on
+ * the other.
+ */
+async function guardWrite(
+  actor: McpActor,
+  permission: Permission,
+  permissions: PermissionResolver,
+): Promise<void> {
+  const gate = await assertMayWrite(actor, permission, permissions);
   if (gate.isFailure) throw new ValidationException(gate.error as string);
 }
 
-/** The delete counterpart — a destructive route needs the higher delete scope. */
-function guardDelete(actor: McpActor): void {
-  const gate = assertCanDelete(actor);
+/** The delete counterpart — a destructive route needs the higher delete scope
+ *  on top of the owner's permission. */
+async function guardDelete(
+  actor: McpActor,
+  permission: Permission,
+  permissions: PermissionResolver,
+): Promise<void> {
+  const gate = await assertMayDelete(actor, permission, permissions);
   if (gate.isFailure) throw new ValidationException(gate.error as string);
 }
 
@@ -152,6 +169,9 @@ export class McpController {
     private readonly bugStats: McpGetBugStatsUseCase,
     private readonly uploadFile: McpUploadFileUseCase,
     private readonly createUploadUrl: McpCreateUploadUrlUseCase,
+    // Required, never `@Optional()` — an optional authorization dependency is
+    // fail-open.
+    private readonly permissions: PermissionResolver,
   ) {}
 
   @Get('context')
@@ -169,7 +189,7 @@ export class McpController {
     @Body() dto: McpCreateIssueDto,
   ): Promise<McpIssueResponseDto> {
     const actor = actorOf(req);
-    guardWrite(actor);
+    await guardWrite(actor, Permission.ISSUE_WRITE, this.permissions);
     const result = await this.createIssue.execute({ actor, dto });
     if (result.isFailure) throw new ValidationException(result.error as string);
     return result.getValue();
@@ -184,7 +204,7 @@ export class McpController {
     @Body() dto: McpUploadFileDto,
   ): Promise<McpUploadedFileDto> {
     const actor = actorOf(req);
-    guardWrite(actor);
+    await guardWrite(actor, Permission.UPLOAD_CREATE, this.permissions);
     const result = await this.uploadFile.execute({ actor, dto });
     if (result.isFailure) throw new ValidationException(result.error as string);
     return result.getValue();
@@ -199,7 +219,7 @@ export class McpController {
     @Body() dto: McpCreateUploadUrlDto,
   ): Promise<McpUploadUrlDto> {
     const actor = actorOf(req);
-    guardWrite(actor);
+    await guardWrite(actor, Permission.UPLOAD_CREATE, this.permissions);
     // `…/v1/mcp/uploads/url` minus this route's own tail — the ticket hangs off
     // the controller root, and deriving it beats hardcoding a host.
     const baseUrl = requestBaseUrl(req, '/v1/mcp/uploads/url').replace(/\/uploads\/url$/, '');
@@ -215,7 +235,7 @@ export class McpController {
     @Body() dto: McpCreateBacklogItemDto,
   ): Promise<McpBacklogItemResponseDto> {
     const actor = actorOf(req);
-    guardWrite(actor);
+    await guardWrite(actor, Permission.ROADMAP_WRITE, this.permissions);
     const result = await this.createBacklogItem.execute({ actor, dto });
     if (result.isFailure) throw new ValidationException(result.error as string);
     return result.getValue();
@@ -284,7 +304,7 @@ export class McpController {
   @ApiOperation({ summary: 'Write a doc, body included (API key)' })
   async addDoc(@Req() req: McpRequest, @Body() dto: McpCreateDocDto): Promise<McpDocResponseDto> {
     const actor = actorOf(req);
-    guardWrite(actor);
+    await guardWrite(actor, Permission.DOC_WRITE, this.permissions);
     const result = await this.createDoc.execute({ actor, dto });
     if (result.isFailure) throw new ValidationException(result.error as string);
     return result.getValue();
@@ -298,7 +318,7 @@ export class McpController {
     @Body() dto: McpUpdateDocDto,
   ): Promise<McpUpdatedDocResponseDto> {
     const actor = actorOf(req);
-    guardWrite(actor);
+    await guardWrite(actor, Permission.DOC_WRITE, this.permissions);
     const result = await this.updateDoc.execute({ actor, dto: { ...dto, doc } });
     if (result.isFailure) throw new ValidationException(result.error as string);
     return result.getValue();
@@ -334,7 +354,7 @@ export class McpController {
     @Body() dto: McpUpdateIssueDto,
   ): Promise<McpIssueResponseDto> {
     const actor = actorOf(req);
-    guardWrite(actor);
+    await guardWrite(actor, Permission.ISSUE_WRITE, this.permissions);
     const result = await this.updateIssue.execute({ actor, dto: { ...dto, issue } });
     if (result.isFailure) throw new ValidationException(result.error as string);
     return result.getValue();
@@ -348,7 +368,7 @@ export class McpController {
     @Body() dto: McpSetStatusDto,
   ): Promise<McpIssueResponseDto> {
     const actor = actorOf(req);
-    guardWrite(actor);
+    await guardWrite(actor, Permission.ISSUE_WRITE, this.permissions);
     const result = await this.setStatus.execute({ actor, dto: { ...dto, issue } });
     if (result.isFailure) throw new ValidationException(result.error as string);
     return result.getValue();
@@ -361,7 +381,7 @@ export class McpController {
     @Param('issue') issue: string,
   ): Promise<McpDeletedIssueResponseDto> {
     const actor = actorOf(req);
-    guardDelete(actor);
+    await guardDelete(actor, Permission.ISSUE_DELETE, this.permissions);
     const result = await this.deleteIssue.execute({ actor, dto: { issue } });
     if (result.isFailure) throw new ValidationException(result.error as string);
     return result.getValue();
@@ -386,7 +406,7 @@ export class McpController {
     @Body() dto: McpAddCommentDto,
   ): Promise<McpCommentResultDto> {
     const actor = actorOf(req);
-    guardWrite(actor);
+    await guardWrite(actor, Permission.COMMENT_WRITE, this.permissions);
     const result = await this.addComment.execute({ actor, dto: { ...dto, issue } });
     if (result.isFailure) throw new ValidationException(result.error as string);
     return result.getValue();
@@ -401,7 +421,7 @@ export class McpController {
     @Body() dto: McpUpdateCommentDto,
   ): Promise<McpCommentResultDto> {
     const actor = actorOf(req);
-    guardWrite(actor);
+    await guardWrite(actor, Permission.COMMENT_WRITE, this.permissions);
     const result = await this.updateComment.execute({ actor, dto: { ...dto, issue, comment } });
     if (result.isFailure) throw new ValidationException(result.error as string);
     return result.getValue();
@@ -415,7 +435,7 @@ export class McpController {
     @Param('comment') comment: string,
   ): Promise<McpDeletedCommentResponseDto> {
     const actor = actorOf(req);
-    guardDelete(actor);
+    await guardDelete(actor, Permission.COMMENT_WRITE, this.permissions);
     const result = await this.deleteComment.execute({ actor, dto: { issue, comment } });
     if (result.isFailure) throw new ValidationException(result.error as string);
     return result.getValue();
@@ -436,7 +456,7 @@ export class McpController {
   @ApiOperation({ summary: 'Link two issues with a typed relation (API key)' })
   async link(@Req() req: McpRequest, @Body() dto: McpLinkIssuesDto): Promise<McpLinkResultDto> {
     const actor = actorOf(req);
-    guardWrite(actor);
+    await guardWrite(actor, Permission.ISSUELINK_WRITE, this.permissions);
     const result = await this.linkIssues.execute({ actor, dto });
     if (result.isFailure) throw new ValidationException(result.error as string);
     return result.getValue();
@@ -449,7 +469,7 @@ export class McpController {
     @Param('link') link: string,
   ): Promise<McpUnlinkResultDto> {
     const actor = actorOf(req);
-    guardWrite(actor);
+    await guardWrite(actor, Permission.ISSUELINK_WRITE, this.permissions);
     const result = await this.unlinkIssues.execute({ actor, dto: { link } });
     if (result.isFailure) throw new ValidationException(result.error as string);
     return result.getValue();

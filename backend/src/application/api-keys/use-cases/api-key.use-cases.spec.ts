@@ -3,7 +3,6 @@ import { Permission } from '@core/interfaces';
 import { PermissionResolver } from '@core/presentation/permission-resolver.service';
 import { DEFAULT_ROLES } from '@application/roles/domain/default-roles';
 import {
-  capScopeToMinter,
   GenerateApiKeyUseCase,
   GetApiKeysUseCase,
   RevokeApiKeyUseCase,
@@ -94,82 +93,40 @@ describe('RevokeApiKeyUseCase', () => {
   });
 });
 
-describe('capScopeToMinter', () => {
-  const permsOf = (roleKey: string): ReadonlySet<Permission> =>
-    new Set((DEFAULT_ROLES.find((r) => r.key === roleKey)?.permissions ?? []) as Permission[]);
-
-  it('lets an admin mint the scope they asked for', () => {
-    expect(capScopeToMinter(ApiKeyScope.READ_WRITE_DELETE, permsOf('admin'))).toBe(
-      ApiKeyScope.READ_WRITE_DELETE,
-    );
-  });
-
-  it('leaves every seeded minter alone — all four key-minting roles hold issue.delete', () => {
-    for (const roleKey of ['admin', 'product', 'developer']) {
-      expect(capScopeToMinter(ApiKeyScope.READ_WRITE_DELETE, permsOf(roleKey))).toBe(
-        ApiKeyScope.READ_WRITE_DELETE,
-      );
-    }
-  });
-
-  it('caps a custom role that can write but not delete to read-write', () => {
-    const writeOnly: ReadonlySet<Permission> = new Set([Permission.ISSUE_WRITE]);
-    expect(capScopeToMinter(ApiKeyScope.READ_WRITE_DELETE, writeOnly)).toBe(
-      ApiKeyScope.READ_WRITE,
-    );
-  });
-
-  it("caps a guest-shaped set to read-only — guest holds neither issue.write nor issue.delete", () => {
-    expect(permsOf('guest').has(Permission.ISSUE_WRITE)).toBe(false);
-    expect(capScopeToMinter(ApiKeyScope.READ_WRITE_DELETE, permsOf('guest'))).toBe(
-      ApiKeyScope.READ_ONLY,
-    );
-  });
-
-  it('caps a minter with no write permission to read-only', () => {
-    expect(capScopeToMinter(ApiKeyScope.READ_WRITE_DELETE, new Set())).toBe(ApiKeyScope.READ_ONLY);
-  });
-
-  it('never raises a scope — a modest request stays modest', () => {
-    expect(capScopeToMinter(ApiKeyScope.READ_ONLY, permsOf('admin'))).toBe(ApiKeyScope.READ_ONLY);
-  });
-});
-
 describe('GenerateApiKeyUseCase', () => {
-  it('stores the capped scope, not the requested one', async () => {
-    const saved: ApiKeyEntity[] = [];
-    const repo = {
+  const repoCollecting = (saved: ApiKeyEntity[]): IApiKeyRepository =>
+    ({
       ...makeRepo([]),
       save: async (k: ApiKeyEntity) => {
         saved.push(k);
       },
-    } as unknown as IApiKeyRepository;
-    // `guest` is the stand-in for any role that cannot delete: it holds
-    // neither issue.write nor issue.delete, so the ceiling is read-only.
-    const useCase = new GenerateApiKeyUseCase(repo, resolverFor('guest'));
+    }) as unknown as IApiKeyRepository;
+
+  /**
+   * The mint-time cap (`capScopeToMinter`) is gone on purpose — see the long
+   * comment above the use case. A scope is a ceiling on the *kind* of
+   * operation, never a grant: what a key may actually write is resolved from
+   * its owner's permissions at each MCP write tool, on every call. Capping
+   * here could not express "docs but not issues", and it actively stripped
+   * MCP doc writes from a custom role that held `doc.write` without
+   * `issue.write`.
+   */
+  it('stores the requested scope verbatim — the scope is a ceiling, not a grant', async () => {
+    const saved: ApiKeyEntity[] = [];
+    const useCase = new GenerateApiKeyUseCase(repoCollecting(saved));
     const result = await useCase.execute({
       tenantId: 't1',
-      userId: 'guest-1',
+      userId: 'dev-1',
       dto: { name: 'ci', scope: ApiKeyScope.READ_WRITE_DELETE } as never,
     });
     expect(result.isSuccess).toBe(true);
-    expect(saved[0].scope).toBe(ApiKeyScope.READ_ONLY);
+    expect(saved[0].scope).toBe(ApiKeyScope.READ_WRITE_DELETE);
   });
 
-  it("leaves an admin's requested scope alone", async () => {
+  it('defaults to read-only when no scope is asked for', async () => {
     const saved: ApiKeyEntity[] = [];
-    const repo = {
-      ...makeRepo([]),
-      save: async (k: ApiKeyEntity) => {
-        saved.push(k);
-      },
-    } as unknown as IApiKeyRepository;
-    const useCase = new GenerateApiKeyUseCase(repo, resolverFor('admin'));
-    await useCase.execute({
-      tenantId: 't1',
-      userId: 'admin-1',
-      dto: { name: 'ci', scope: ApiKeyScope.READ_WRITE_DELETE } as never,
-    });
-    expect(saved[0].scope).toBe(ApiKeyScope.READ_WRITE_DELETE);
+    const useCase = new GenerateApiKeyUseCase(repoCollecting(saved));
+    await useCase.execute({ tenantId: 't1', userId: 'dev-1', dto: { name: 'ci' } as never });
+    expect(saved[0].scope).toBe(ApiKeyScope.READ_ONLY);
   });
 });

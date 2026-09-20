@@ -128,7 +128,7 @@ export interface McpActor {
   userId: string;
   /** The key's ceiling on write/delete — what the write-gate helpers check.
    *  (The owner's *role* — for per-issue ownership — is resolved fresh from the DB
-   *  by each write-wrapper via `roleOf`, not carried on the actor.) */
+   *  by each write-wrapper via `actorRoleOf`, not carried on the actor.) */
   scope: ApiKeyScope;
   /** Reported by the MCP server via `x-mcp-client`. */
   clientName: string;
