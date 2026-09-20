@@ -2,6 +2,7 @@ import { Body, Controller, Get, Post } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { AuthenticatedOnly, AuthUser, Public } from '@core/decorators';
 import { JwtPayload } from '@core/interfaces';
+import { PermissionResolver } from '@core/presentation/permission-resolver.service';
 import {
   ConflictException,
   EntityNotFoundException,
@@ -13,7 +14,7 @@ import { GetMeUseCase } from '@application/auth/use-cases/get-me.use-case';
 import { RegisterDto } from '@application/auth/dtos/register.dto';
 import { LoginDto } from '@application/auth/dtos/login.dto';
 import { AuthResponseDto } from '@application/auth/dtos/auth-response.dto';
-import { UserResponseDto } from '@application/users/dtos/user.response.dto';
+import { MeResponseDto } from '@application/auth/dtos/me-response.dto';
 import { UserMapper } from '@application/users/mappers';
 
 @ApiTags('Auth')
@@ -23,6 +24,11 @@ export class AuthController {
     private readonly registerUseCase: RegisterUseCase,
     private readonly loginUseCase: LoginUseCase,
     private readonly getMeUseCase: GetMeUseCase,
+    // Required, never `@Optional()`: an optional dependency on an
+    // authorization-adjacent path is fail-open — a module that forgot to
+    // wire it would hand every caller no permissions gate at all, or worse,
+    // silently skip the field.
+    private readonly permissions: PermissionResolver,
   ) {}
 
   @Public()
@@ -51,9 +57,13 @@ export class AuthController {
   @AuthenticatedOnly()
   @ApiBearerAuth('JWT-auth')
   @ApiOperation({ summary: 'Get the current authenticated user' })
-  async me(@AuthUser() auth: JwtPayload): Promise<UserResponseDto> {
+  async me(@AuthUser() auth: JwtPayload): Promise<MeResponseDto> {
     const result = await this.getMeUseCase.execute({ userId: auth.userId });
     if (result.isFailure) throw new EntityNotFoundException(result.error as string);
-    return UserMapper.toResponseDto(result.getValue());
+    const user = UserMapper.toResponseDto(result.getValue());
+    // Resolved through PermissionResolver — database-sourced, never the JWT,
+    // which lives 7 days and would delay a role edit by up to a week.
+    const permissions = await this.permissions.permissionsFor(auth.tenantId, auth.userId);
+    return { ...user, permissions: Array.from(permissions) };
   }
 }

@@ -92,6 +92,31 @@ export interface AuthResponse {
   user: UserDto;
 }
 
+/**
+ * `GET /auth/me` response — mirrors the backend `MeResponseDto`
+ * (backend/src/application/auth/dtos/me-response.dto.ts). Flat: repeats
+ * `UserDto`'s fields rather than nesting `{ user: UserDto }`.
+ *
+ * `permissions` is the caller's permission set as resolved right now by the
+ * backend's `PermissionResolver` (database-sourced, never the JWT) — a
+ * string array of `Permission` enum values (see
+ * backend/libs/core/interfaces/permission.enum.ts). Empty when the role
+ * fails to resolve (fail-closed), never absent or a hardcoded default.
+ */
+export interface MeDto {
+  id: string;
+  tenantId: string;
+  email: string;
+  name: string;
+  /** Tenant-scoped role key, not the fixed `Role` enum — see `UserDto.role`. */
+  role: string;
+  avatarUrl?: string | null;
+  lastActiveAt?: string | null;
+  createdAt: string;
+  updatedAt: string;
+  permissions: string[];
+}
+
 /** Flat project shape — mirrors the backend `ProjectResponseDto`. Dashboard-card
  * rollups (`reportsTotal` … `progress`) are inlined; 0 until reports exist. */
 export interface ProjectDto {
