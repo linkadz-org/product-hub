@@ -4,6 +4,7 @@ import { Result } from '@shared/logic/result';
 import { IIssueRepository } from '@application/issues/repositories/issue.repository';
 import { IssueKind } from '@application/issues/domain/enums/issue.enums';
 import { mayReadIssueOfKind } from '@application/issues/domain/issue-read-access';
+import { CodeLinkSubject } from '../domain/github.types';
 import { ICodeLinkRepository } from '../repositories/code-link.repository';
 import { CodeLinkMapper } from '../mappers/code-link.mapper';
 import { CodeLinkResponseDto } from '../dtos/code-link.dtos';
@@ -36,9 +37,21 @@ export interface GetCodeLinksRequest {
  * and the contents leaked more than existence.
  *
  * An unreadable subject answers with the same empty list a subject with no
- * commits gives — never a refusal, which would itself be the signal. A
- * backlog item id matches no issue and is unaffected: the panel keeps
- * working everywhere it already rendered.
+ * commits gives — never a refusal, which would itself be the signal.
+ *
+ * The narrowing is applied to the **rows**, on what each one says about
+ * itself, rather than to a hit in the issue store. A row carries its own
+ * `subjectType`, and that matters because issues are hard-deleted while
+ * `ICodeLinkRepository` has no delete at all: a deleted bug's links are
+ * orphaned and outlive it. Narrowing on an issue-store *hit* let those rows
+ * through — non-empty where a ghost id is empty, handing a task-only reader
+ * the branch name and commit subject that quote the bug's ref and title. So
+ * an `issue` row whose subject no longer resolves to a readable issue in this
+ * tenant is dropped: deleted, other-tenant and never-existed all answer the
+ * empty list an existing unreadable bug answers.
+ *
+ * A `roadmap_item` row never consults the issue store — that subject simply
+ * isn't an issue, and the store missing on it says nothing.
  */
 @Injectable()
 export class GetCodeLinksUseCase
@@ -54,15 +67,31 @@ export class GetCodeLinksUseCase
   async execute(req: GetCodeLinksRequest): Promise<Result<CodeLinkResponseDto[]>> {
     if (!req.subjectId) return Result.ok([]);
 
-    // Only an issue subject is behind a split read. A miss here is a backlog
-    // item (or nothing at all), and must fall through rather than refuse.
-    const issue = await this.issues.findById(req.subjectId);
-    if (issue && issue.tenantId === req.tenantId
-      && !mayReadIssueOfKind(req.readableKinds, issue.kind)) {
-      return Result.ok([]);
+    // Tenant-scoped at the query: another workspace's subject id matches
+    // nothing here, before any permission is consulted.
+    const rows = await this.links.findForSubject(req.tenantId, req.subjectId);
+    if (!rows.length) return Result.ok([]);
+
+    // Resolved at most once, and only if an `issue` row is actually present —
+    // a subject with no links, or only roadmap-item links, never touches the
+    // issue store.
+    let issueReadable: boolean | undefined;
+    const visible: typeof rows = [];
+    for (const row of rows) {
+      if (row.subjectType === CodeLinkSubject.ROADMAP_ITEM) {
+        visible.push(row);
+        continue;
+      }
+      if (issueReadable === undefined) {
+        const issue = await this.issues.findById(req.subjectId);
+        issueReadable =
+          !!issue &&
+          issue.tenantId === req.tenantId &&
+          mayReadIssueOfKind(req.readableKinds, issue.kind);
+      }
+      if (issueReadable) visible.push(row);
     }
 
-    const rows = await this.links.findForSubject(req.tenantId, req.subjectId);
-    return Result.ok(rows.map((r) => CodeLinkMapper.toResponseDto(r)));
+    return Result.ok(visible.map((r) => CodeLinkMapper.toResponseDto(r)));
   }
 }
