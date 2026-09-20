@@ -86,10 +86,18 @@ const READ_TOOLS: [tool: string, useCase: string, args: unknown][] = [
  * person can say which gate a tool *should* have — but checked against the
  * factory's own registry below, so a new tool cannot slip in unclassified.
  */
-const WRITE_TOOLS = [
-  'upload_file', 'create_upload_url', 'create_issue', 'update_issue', 'set_issue_status',
-  'add_comment', 'update_comment', 'create_backlog_item', 'create_doc', 'update_doc',
-  'link_issues',
+const WRITE_TOOLS: [tool: string, useCase: string][] = [
+  ['upload_file', 'uploadFile'],
+  ['create_upload_url', 'createUploadUrl'],
+  ['create_issue', 'createIssue'],
+  ['update_issue', 'updateIssue'],
+  ['set_issue_status', 'setStatus'],
+  ['add_comment', 'addComment'],
+  ['update_comment', 'updateComment'],
+  ['create_backlog_item', 'createBacklogItem'],
+  ['create_doc', 'createDoc'],
+  ['update_doc', 'updateDoc'],
+  ['link_issues', 'linkIssues'],
 ];
 
 /**
@@ -103,12 +111,20 @@ const WRITE_TOOLS = [
  * `read-write` key is one whose holder explicitly declined delete access, and
  * "this key removes nothing" has to hold for it to mean anything.
  */
-const DELETE_TOOLS = ['delete_issue', 'delete_comment', 'unlink_issues'];
+const DELETE_TOOLS: [tool: string, useCase: string][] = [
+  ['delete_issue', 'deleteIssue'],
+  ['delete_comment', 'deleteComment'],
+  ['unlink_issues', 'unlinkIssues'],
+];
 
 describe('MCP tools — the classification is the whole tool surface', () => {
   it('every registered tool is classified as a read, a write or a delete', () => {
     const derived = mcpTools().map((t) => t.name).sort();
-    const classified = [...READ_TOOLS.map(([t]) => t), ...WRITE_TOOLS, ...DELETE_TOOLS].sort();
+    const classified = [
+      ...READ_TOOLS.map(([t]) => t),
+      ...WRITE_TOOLS.map(([t]) => t),
+      ...DELETE_TOOLS.map(([t]) => t),
+    ].sort();
 
     // Equality both ways: a tool added to the factory and forgotten here
     // fails the build naming itself, and a tool left here after the factory
@@ -126,6 +142,56 @@ describe('MCP tools — the classification is the whole tool surface', () => {
   it('the derivation actually ran — an empty registry must not read as clean', () => {
     expect(mcpTools().length).toBeGreaterThan(20);
   });
+});
+
+/**
+ * Classification is not gating.
+ *
+ * The read side is exercised exhaustively (`it.each(READ_TOOLS)` below), so
+ * a read tool that forgot its gate fails. The write side was spot-checked:
+ * adding a tool to `WRITE_TOOLS` and forgetting to wrap it in `gated` /
+ * `gatedDelete` left every test green, because nothing asserted that each
+ * classified write actually goes through a gate. These two `it.each`
+ * blocks close that — the scope tier is the one gate every write shares, so
+ * it is the one a missing wrapper cannot fake.
+ */
+describe('MCP write tools — every classified write really is gated', () => {
+  it.each(WRITE_TOOLS)(
+    '%s is refused for a read-only key, before the use-case runs',
+    async (tool, useCase) => {
+      const stub = { execute: jest.fn() };
+      // `admin` holds every permission, so the ONLY thing that can refuse
+      // here is the scope gate — i.e. the wrapper being present at all.
+      const reply = await callTool('admin', tool, {}, { [useCase]: stub }, ApiKeyScope.READ_ONLY);
+
+      expect(stub.execute).not.toHaveBeenCalled();
+      expect(reply.isError).toBe(true);
+      expect(reply.content[0].text).toContain('read-only');
+    },
+  );
+
+  it.each(DELETE_TOOLS)(
+    '%s is refused for a read-write key — a delete needs the higher tier',
+    async (tool, useCase) => {
+      const stub = { execute: jest.fn() };
+      const reply = await callTool('admin', tool, {}, { [useCase]: stub }, ApiKeyScope.READ_WRITE);
+
+      expect(stub.execute).not.toHaveBeenCalled();
+      expect(reply.isError).toBe(true);
+      expect(reply.content[0].text).toContain('delete');
+    },
+  );
+
+  it.each([...WRITE_TOOLS, ...DELETE_TOOLS])(
+    '%s still runs for an admin on a read-write-delete key',
+    async (tool, useCase) => {
+      // Without this the refusals above would also pass for a tool that
+      // refuses everyone.
+      const stub = { execute: jest.fn().mockResolvedValue(Result.fail('stop here')) };
+      await callTool('admin', tool, {}, { [useCase]: stub });
+      expect(stub.execute).toHaveBeenCalled();
+    },
+  );
 });
 
 describe('MCP write tools — key owner permission', () => {
