@@ -1001,6 +1001,95 @@ export const en = {
   'milestones.unlockWeight': 'Unlock weight',
   'milestones.krWeightHint': 'Share of the objective. The other key results adjust to keep 100%.',
 
+  'nav.roles': 'Roles',
+
+  // Roles — the workspace's access model. Levels are a reading of the stored
+  // permission list, never a second source of truth: see role-levels.ts.
+  'roles.title': 'Roles',
+  'roles.hint': 'What each role in this workspace can do. Everyone has exactly one.',
+  'roles.listTitle': 'Roles in this workspace',
+  'roles.listHint': 'Edit what a role grants, or duplicate one to start a new role from it.',
+  'roles.members': '{n} members',
+  'roles.member': '1 member',
+  'roles.noMembers': 'No members',
+  'roles.duplicate': 'Duplicate',
+  'roles.copyName': '{name} (copy)',
+  'roles.empty': 'No roles yet.',
+  'roles.editTitle': 'Edit {name}',
+  'roles.name': 'Role name',
+  'roles.description': 'Description',
+  'roles.descriptionHint': 'One line, in plain language — what someone on this role is here to do.',
+  'roles.access': 'Access',
+  'roles.accessHint': 'One level per area. Each level includes everything below it.',
+  'roles.switchesTitle': 'Other permissions',
+  'roles.switchesHint': 'Single capabilities that are either on or off.',
+  'roles.advanced': 'Advanced — individual permissions',
+  'roles.advancedHint':
+    'The exact permissions stored on this role. Change one here and its area switches to Custom.',
+  'roles.systemLock':
+    'This is a built-in role. You can change what it grants, but it can never be deleted.',
+  'roles.restoreDefaults': 'Restore defaults',
+  'roles.lockoutWarning':
+    'No other role with members would still grant Workspace settings. Saving this would lock the workspace out of its own settings.',
+  'roles.deleteTitle': 'Delete {name}',
+  'roles.deleteConfirm': 'This role will be removed. This cannot be undone.',
+  'roles.deleteInUse': '{n} members hold this role. Choose the role they move to.',
+  'roles.replacement': 'Move members to',
+  'roles.replacementRequired': 'Choose a replacement role.',
+  'roles.deleteSystemLocked': 'Built-in roles cannot be deleted.',
+  'roles.saveFailed': "Couldn't save this role.",
+  'roles.loadFailed': "Couldn't load the roles for this workspace.",
+  'roles.adminsOnly': 'You need the Workspace settings permission to manage roles.',
+
+  // Areas — the eleven things a role can be given a level in.
+  'roles.area.issue': 'Issues & bugs',
+  'roles.area.comment': 'Comments',
+  'roles.area.report': 'Test cases',
+  'roles.area.project': 'Projects',
+  'roles.area.doc': 'Documents',
+  'roles.area.roadmap': 'Roadmap',
+  'roles.area.okr': 'OKRs',
+  'roles.area.team': 'Teams',
+  'roles.area.cycle': 'Sprints',
+  'roles.area.user': 'Members',
+  'roles.area.view': 'Saved views',
+
+  // Level names, shared across areas.
+  'roles.level.none': 'None',
+  'roles.level.view': 'View',
+  'roles.level.edit': 'Edit',
+  'roles.level.full': 'Full',
+  'roles.level.write': 'Write',
+  'roles.level.moderate': 'Moderate',
+  'roles.level.manage': 'Manage',
+  'roles.level.viewList': 'View list',
+  'roles.level.viewDetail': 'View details',
+  'roles.level.own': 'Own',
+  'roles.level.share': 'Share',
+  'roles.level.custom': 'Custom',
+  'roles.customHint':
+    'This role holds {permissions}, which matches no level. Picking a level replaces them.',
+
+  // The ten on/off permissions.
+  'roles.perm.groupWrite': 'Manage folders',
+  'roles.perm.uploadCreate': 'Upload files',
+  'roles.perm.issuelinkWrite': 'Link issues',
+  'roles.perm.reactionWrite': 'React',
+  'roles.perm.activityRead': 'View change history',
+  'roles.perm.mcpRead': 'MCP access',
+  'roles.perm.apikeyManage': 'Manage API keys',
+  'roles.perm.accessAuditAll': "See others' keys & MCP",
+  'roles.perm.integrationManage': 'GitHub integration',
+  'roles.perm.settingsManage': 'Workspace settings',
+
+  // Server rejections, surfaced by their stable code.
+  'roles.error.ROLE_LAST_ADMIN':
+    'This would leave nobody able to reach workspace settings. Keep Workspace settings on this role, or give it to another role that has members.',
+  'roles.error.ROLE_SYSTEM_LOCKED': 'Built-in roles cannot be deleted, only edited.',
+  'roles.error.ROLE_IN_USE': 'This role still has members. Choose a replacement role to move them to.',
+  'roles.error.ROLE_SELF_REPLACEMENT': 'A role cannot replace itself. Choose a different role.',
+  'roles.error.ROLE_KEY_TAKEN': 'A role with this key already exists.',
+
   'nav.people': 'People',
   'nav.settings': 'Settings',
 
