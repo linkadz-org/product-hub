@@ -1,0 +1,343 @@
+/**
+ * Task 11b, Item A — an MCP read is gated on the **domain** permission its
+ * HTTP twin declares, not only on `mcp.read`.
+ *
+ * Task 11 asked "is this read gated at all" and answered it with `mcp.read`
+ * (plus `user.read` for the `people` block of `list_workspace`). That leaves
+ * the second question open: gated on the *right* permission. A custom role
+ * holding `apikey.manage` + `mcp.read` and nothing else could mint a key and
+ * then read teams, roadmaps, issues, comments, links, backlog items, cycles,
+ * burndowns, velocity and bug stats — every one of which the HTTP API
+ * refuses that same person. The Roles UI ships today, so that role is one
+ * admin click away.
+ *
+ * Both surfaces are enumerated, because there are two and a list of one has
+ * been wrong here before: the JSON-RPC tools of `McpServerFactory` and the
+ * `@Get` mirror of `McpController`.
+ */
+import { ValidationException } from '@core/exceptions';
+import { Permission } from '@core/interfaces';
+import { PermissionResolver } from '@core/presentation/permission-resolver.service';
+import { Result } from '@shared/logic/result';
+import { DEFAULT_ROLES } from '@application/roles/domain/default-roles';
+import { ApiKeyScope } from '@application/api-keys/domain/api-key.enums';
+import { IssueKind } from '@application/issues/domain/enums/issue.enums';
+import { GetMcpContextUseCase } from '@application/mcp/use-cases';
+import type { McpActor } from '@application/mcp/use-cases';
+import { McpController } from './mcp.controller';
+import { McpServerFactory } from './mcp-server.factory';
+
+/** The role at the heart of this task: mints keys, may use MCP, holds not one
+ *  domain read. Built from the real catalogue, resolved by the real resolver. */
+const KEY_MINTER_ONLY: Permission[] = [Permission.APIKEY_MANAGE, Permission.MCP_READ];
+
+function resolverForPermissions(permissions: Permission[]): PermissionResolver {
+  return new PermissionResolver(
+    { findRoleKey: async () => 'key-minter' } as never,
+    { findByKey: async () => ({ permissions }) } as never,
+  );
+}
+
+function resolverForRole(roleKey: string): PermissionResolver {
+  return new PermissionResolver(
+    { findRoleKey: async () => roleKey } as never,
+    {
+      findByKey: async (_tenantId: string, key: string) =>
+        DEFAULT_ROLES.find((r) => r.key === key) ?? null,
+    } as never,
+  );
+}
+
+/* ── The REST mirror ──────────────────────────────────────────────────────── */
+
+/** `McpController`'s collaborators, in constructor order. */
+const DEPS = [
+  'getContext', 'createIssue', 'getIssue', 'updateIssue', 'setStatus', 'deleteIssue',
+  'listComments', 'addComment', 'updateComment', 'deleteComment', 'createBacklogItem',
+  'createDoc', 'updateDoc', 'searchIssues', 'listBacklogItems', 'linkIssues', 'listLinks',
+  'unlinkIssues', 'listCycles', 'cycleBurndown', 'velocity', 'bugStats', 'uploadFile',
+  'createUploadUrl',
+] as const;
+
+type DepName = (typeof DEPS)[number];
+
+function controllerWith(
+  resolver: PermissionResolver,
+  stubs: Partial<Record<DepName, unknown>>,
+): McpController {
+  const args = DEPS.map((d) => stubs[d] ?? { execute: jest.fn() });
+  return new (McpController as unknown as new (...a: unknown[]) => McpController)(
+    ...args,
+    resolver,
+  );
+}
+
+const req = {
+  apiAuth: {
+    tenantId: 't1',
+    name: 'Claude Code',
+    keyId: 'k1',
+    userId: 'u1',
+    scope: ApiKeyScope.READ_ONLY,
+  },
+  headers: {},
+  protocol: 'https',
+  originalUrl: '/v1/mcp/context',
+} as never;
+
+/**
+ * Every read route that reads a *domain* the HTTP API gates, with the
+ * permission its HTTP twin declares. `GET /mcp/context` is not here: it is
+ * one route returning several blocks and is gated per block below, the way
+ * `people` already was.
+ */
+const DOMAIN_READ_ROUTES: [
+  route: string,
+  dep: DepName,
+  permission: string,
+  call: (c: McpController) => Promise<unknown>,
+][] = [
+  ['GET /mcp/backlog-items', 'listBacklogItems', 'roadmap.read', (c) => c.backlogItems(req, {} as never)],
+  ['GET /mcp/cycles', 'listCycles', 'cycle.read', (c) => c.cycles(req, {} as never)],
+  ['GET /mcp/cycles/:cycle/burndown', 'cycleBurndown', 'cycle.read', (c) => c.cycleBurndownRoute(req, 'C1', 'Eng')],
+  ['GET /mcp/velocity', 'velocity', 'cycle.read', (c) => c.velocityRoute(req, {} as never)],
+  ['GET /mcp/bug-stats', 'bugStats', 'issue.read.bug', (c) => c.bugStatsRoute(req, {} as never)],
+  ['GET /mcp/issues', 'searchIssues', 'issue.read', (c) => c.search(req, {} as never)],
+  ['GET /mcp/issues/:issue', 'getIssue', 'issue.read', (c) => c.getOne(req, 'ENG-1')],
+  ['GET /mcp/issues/:issue/comments', 'listComments', 'issue.read', (c) => c.comments(req, 'ENG-1')],
+  ['GET /mcp/issues/:issue/links', 'listLinks', 'issue.read', (c) => c.links(req, 'ENG-1')],
+];
+
+describe('MCP REST mirror — a read needs the domain permission, not just mcp.read', () => {
+  it.each(DOMAIN_READ_ROUTES)(
+    '%s is refused for apikey.manage + mcp.read alone',
+    async (_route, dep, permission, call) => {
+      const stub = { execute: jest.fn() };
+      const c = controllerWith(resolverForPermissions(KEY_MINTER_ONLY), { [dep]: stub });
+
+      const err = await call(c).catch((e: Error) => e);
+      expect(err).toBeInstanceOf(ValidationException);
+      // Refused before any row was read, and naming what is missing so an
+      // admin can grant it rather than an assistant guessing at arguments.
+      expect(stub.execute).not.toHaveBeenCalled();
+      expect((err as Error).message).toContain(permission);
+    },
+  );
+
+  it.each(['admin', 'product', 'developer'])(
+    'seeded %s keeps every REST read it has today',
+    async (roleKey) => {
+      for (const [, dep, , call] of DOMAIN_READ_ROUTES) {
+        const stub = { execute: jest.fn().mockResolvedValue(Result.ok({})) };
+        const c = controllerWith(resolverForRole(roleKey), { [dep]: stub });
+        await call(c);
+        expect(stub.execute).toHaveBeenCalled();
+      }
+    },
+  );
+
+  it('bug-stats grouped by project additionally needs project.read', async () => {
+    const stub = { execute: jest.fn() };
+    const c = controllerWith(
+      resolverForPermissions([...KEY_MINTER_ONLY, Permission.ISSUE_READ_BUG]),
+      { bugStats: stub },
+    );
+
+    const err = await c.bugStatsRoute(req, { groupBy: ['project'] } as never).catch((e: Error) => e);
+    expect((err as Error).message).toContain('project.read');
+    expect(stub.execute).not.toHaveBeenCalled();
+  });
+
+  it('bug-stats without the project dimension does not demand project.read', async () => {
+    const stub = { execute: jest.fn().mockResolvedValue(Result.ok({})) };
+    const c = controllerWith(
+      resolverForPermissions([...KEY_MINTER_ONLY, Permission.ISSUE_READ_BUG]),
+      { bugStats: stub },
+    );
+
+    await c.bugStatsRoute(req, { groupBy: ['status'] } as never);
+    expect(stub.execute).toHaveBeenCalled();
+  });
+
+  it('either issue read admits an issue read — the two kinds are separate permissions', async () => {
+    const stub = { execute: jest.fn().mockResolvedValue(Result.ok({})) };
+    const c = controllerWith(
+      resolverForPermissions([...KEY_MINTER_ONLY, Permission.ISSUE_READ_BUG]),
+      { searchIssues: stub },
+    );
+
+    await c.search(req, {} as never);
+    expect(stub.execute).toHaveBeenCalled();
+  });
+});
+
+/* ── The JSON-RPC tools ───────────────────────────────────────────────────── */
+
+const actorAt = (scope: ApiKeyScope): McpActor => ({
+  tenantId: 't1',
+  keyId: 'k1',
+  keyName: 'Claude Code',
+  userId: 'u1',
+  scope,
+  clientName: 'claude-code/1.0',
+});
+
+interface ToolReply {
+  isError?: boolean;
+  content: { type: 'text'; text: string }[];
+}
+
+async function callTool(
+  resolver: PermissionResolver,
+  tool: string,
+  args: unknown,
+  useCases: Record<string, unknown>,
+): Promise<ToolReply> {
+  const f = Object.create(McpServerFactory.prototype) as McpServerFactory;
+  Object.assign(f, { appUrl: 'https://app.example.com', permissions: resolver }, useCases);
+  const server = f.create({
+    actor: actorAt(ApiKeyScope.READ_ONLY),
+    apiUrl: 'https://api.example.com/v1/mcp',
+  });
+  const registered = (server as unknown as {
+    _registeredTools: Record<string, { handler: (a: unknown, e: unknown) => Promise<ToolReply> }>;
+  })._registeredTools;
+  return registered[tool].handler(args, {});
+}
+
+/** Every read tool whose subject is a gated domain. `list_workspace` is gated
+ *  per block instead — see the `GetMcpContextUseCase` suite below. */
+const DOMAIN_READ_TOOLS: [tool: string, useCase: string, permission: string, args: unknown][] = [
+  ['search_issues', 'searchIssues', 'issue.read', { search: 'login' }],
+  ['get_issue', 'getIssue', 'issue.read', { issue: 'ENG-1' }],
+  ['list_comments', 'listComments', 'issue.read', { issue: 'ENG-1' }],
+  ['list_links', 'listLinks', 'issue.read', { issue: 'ENG-1' }],
+  ['list_backlog_items', 'listBacklogItems', 'roadmap.read', {}],
+  ['list_cycles', 'listCycles', 'cycle.read', { team: 'Eng' }],
+  ['get_cycle_burndown', 'cycleBurndown', 'cycle.read', { team: 'Eng', cycle: 'C1' }],
+  ['get_team_velocity', 'velocity', 'cycle.read', { team: 'Eng' }],
+  ['get_bug_stats', 'bugStats', 'issue.read.bug', {}],
+];
+
+describe('MCP tools — a read needs the domain permission, not just mcp.read', () => {
+  it.each(DOMAIN_READ_TOOLS)(
+    '%s is refused for apikey.manage + mcp.read alone',
+    async (tool, useCase, permission, args) => {
+      const stub = { execute: jest.fn() };
+      const reply = await callTool(resolverForPermissions(KEY_MINTER_ONLY), tool, args, {
+        [useCase]: stub,
+      });
+
+      expect(stub.execute).not.toHaveBeenCalled();
+      expect(reply.isError).toBe(true);
+      expect(reply.content[0].text).toContain(permission);
+    },
+  );
+
+  it.each(['admin', 'product', 'developer'])(
+    'seeded %s keeps every MCP read tool it has today',
+    async (roleKey) => {
+      for (const [tool, useCase, , args] of DOMAIN_READ_TOOLS) {
+        const stub = { execute: jest.fn().mockResolvedValue(Result.fail('stop here')) };
+        await callTool(resolverForRole(roleKey), tool, args, { [useCase]: stub });
+        expect(stub.execute).toHaveBeenCalled();
+      }
+    },
+  );
+});
+
+/* ── list_workspace, block by block ───────────────────────────────────────── */
+
+describe('GetMcpContextUseCase — each block needs its own read permission', () => {
+  const actor = actorAt(ApiKeyScope.READ_ONLY);
+
+  function useCaseFor(permissions: Permission[]) {
+    const getTeams = jest.fn().mockResolvedValue(
+      Result.ok([
+        {
+          id: { toString: () => 'team-1' },
+          name: 'Eng',
+          issueType: 'task',
+          isDefault: true,
+          archived: false,
+          statuses: [{ key: 'todo', name: 'To do' }],
+        },
+      ]),
+    );
+    const getRoadmaps = jest.fn().mockResolvedValue(
+      Result.ok([{ id: { toString: () => 'rm-1' }, title: 'H1', items: [], columns: [] }]),
+    );
+    const findByTenant = jest.fn().mockResolvedValue({
+      data: [{ id: { toString: () => 'u2' }, name: 'Ada', email: 'ada@example.com' }],
+    });
+    const uc = new GetMcpContextUseCase(
+      { execute: getTeams } as never,
+      { execute: getRoadmaps } as never,
+      { findByTenant, findById: async () => ({ name: 'Me', email: 'me@example.com' }) } as never,
+      resolverForPermissions(permissions),
+    );
+    return { uc, getTeams, getRoadmaps, findByTenant };
+  }
+
+  it('drops teams — and never queries them — without team.read', async () => {
+    const { uc, getTeams } = useCaseFor(KEY_MINTER_ONLY);
+    const ctx = (await uc.execute({ actor })).getValue();
+
+    expect(ctx.teams).toEqual([]);
+    expect(ctx.teamsRestricted).toBe(true);
+    expect(getTeams).not.toHaveBeenCalled();
+  });
+
+  it('drops roadmaps — and never queries them — without roadmap.read', async () => {
+    const { uc, getRoadmaps } = useCaseFor(KEY_MINTER_ONLY);
+    const ctx = (await uc.execute({ actor })).getValue();
+
+    expect(ctx.roadmaps).toEqual([]);
+    expect(ctx.roadmapsRestricted).toBe(true);
+    expect(getRoadmaps).not.toHaveBeenCalled();
+  });
+
+  it('is a partial answer, not an error — a caller with one read still gets that block', async () => {
+    const { uc } = useCaseFor([...KEY_MINTER_ONLY, Permission.TEAM_READ]);
+    const ctx = (await uc.execute({ actor })).getValue();
+
+    expect(ctx.teams).toHaveLength(1);
+    expect(ctx.teamsRestricted).toBe(false);
+    expect(ctx.roadmapsRestricted).toBe(true);
+    expect(ctx.peopleRestricted).toBe(true);
+  });
+
+  it.each(DEFAULT_ROLES.filter((r) => r.permissions.includes(Permission.MCP_READ)))(
+    'seeded role "$key" still sees every block',
+    async (role) => {
+      const { uc } = useCaseFor(role.permissions);
+      const ctx = (await uc.execute({ actor })).getValue();
+
+      expect(ctx.teamsRestricted).toBe(false);
+      expect(ctx.roadmapsRestricted).toBe(false);
+      expect(ctx.peopleRestricted).toBe(false);
+    },
+  );
+});
+
+/* ── The kinds an issue read may actually see ─────────────────────────────── */
+
+describe('MCP issue reads narrow by the owner’s readable kinds', () => {
+  it('search_issues passes only the kinds the owner may read', async () => {
+    const getIssues = jest.fn().mockResolvedValue(Result.ok({ data: [] }));
+    const { McpSearchIssuesUseCase } = await import('@application/mcp/use-cases');
+    const uc = new McpSearchIssuesUseCase(
+      { execute: async () => Result.ok([]) } as never,
+      { execute: getIssues } as never,
+      { execute: async () => Result.ok([]) } as never,
+      {} as never,
+      resolverForPermissions([Permission.MCP_READ, Permission.ISSUE_READ_BUG]),
+    );
+
+    await uc.execute({ actor: actorAt(ApiKeyScope.READ_ONLY), dto: {} as never });
+
+    expect(getIssues).toHaveBeenCalledWith(
+      expect.objectContaining({ readableKinds: [IssueKind.BUG] }),
+    );
+  });
+});

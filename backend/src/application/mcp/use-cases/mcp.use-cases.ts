@@ -7,7 +7,10 @@ import { PaginationDto } from '@module-shared/modules/pagination/pagination.dto'
 import { CreateIssueUseCase } from '@application/issues/use-cases/create-issue.use-case';
 import { GetIssuesUseCase } from '@application/issues/use-cases/get-issues.use-case';
 import { GetIssueUseCase } from '@application/issues/use-cases/get-issue.use-case';
-import { ALL_ISSUE_KINDS } from '@application/issues/domain/issue-read-access';
+import {
+  ALL_ISSUE_KINDS,
+  readableIssueKinds,
+} from '@application/issues/domain/issue-read-access';
 import { UpdateIssueUseCase } from '@application/issues/use-cases/update-issue.use-case';
 import { SetIssueStatusUseCase } from '@application/issues/use-cases/set-issue-status.use-case';
 import { DeleteIssueUseCase } from '@application/issues/use-cases/delete-issue.use-case';
@@ -173,6 +176,27 @@ const actorRoleOf = async (
 };
 
 /**
+ * Which issue kinds the key owner may actually read — the MCP counterpart of
+ * the private `readableKinds(auth)` in `issues.controller.ts`.
+ *
+ * Task 12 made the shared read use-cases kind-aware, and MCP passed
+ * `ALL_ISSUE_KINDS` at every call site because MCP was then gated on
+ * `mcp.read` alone. Task 11b gives each MCP read the domain permission its
+ * HTTP twin declares, and for an issue read that is
+ * `@RequiresAny(issue.read.task, issue.read.bug)` — so the rows narrow the
+ * same way too, or a key whose owner may read only bugs would still see
+ * every task over MCP.
+ *
+ * Resolved per call from the database, never captured on the actor, for the
+ * same reason `actorRoleOf` is.
+ */
+const actorReadableKinds = async (
+  permissions: PermissionResolver,
+  actor: McpActor,
+): Promise<IssueKind[]> =>
+  readableIssueKinds(await permissions.permissionsFor(actor.tenantId, actor.userId));
+
+/**
  * The `actorName` an MCP write records: the key OWNER's name, falling back to
  * the key's own name when the owner is gone.
  *
@@ -228,22 +252,32 @@ export class GetMcpContextUseCase
   ) {}
 
   async execute({ actor }: { actor: McpActor }): Promise<Result<McpContextResponseDto>> {
-    // `people` is the workspace's user directory. Over HTTP that is
-    // `users.controller.ts` GET /users, `@Requires(user.read)` — a permission
-    // the seeded `guest` does not hold. Returning it on any valid API key
-    // handed the directory to a key whose owner is refused it in the app, so
-    // the owner's permission is resolved here, shared by both MCP surfaces.
-    const mayReadPeople = await this.permissions.can(
-      actor.tenantId,
-      actor.userId,
-      Permission.USER_READ,
-    );
+    // This is one tool returning three independently-gated blocks, so it is
+    // gated **per block**, not as a whole: the HTTP twin of each block
+    // declares its own permission, and a caller who may read roadmaps but
+    // not the user directory should get the roadmaps rather than a refusal
+    // that hides them.
+    //
+    //   teams    → `teams.controller.ts`  GET /teams    @Requires(team.read)
+    //   roadmaps → `roadmaps.controller.ts` GET /roadmaps @Requires(roadmap.read)
+    //   people   → `users.controller.ts`   GET /users    @Requires(user.read)
+    //
+    // Resolved once, from the owner's current role, and shared by both MCP
+    // surfaces because both call this use-case.
+    const held = await this.permissions.permissionsFor(actor.tenantId, actor.userId);
+    const mayReadTeams = held.has(Permission.TEAM_READ);
+    const mayReadRoadmaps = held.has(Permission.ROADMAP_READ);
+    const mayReadPeople = held.has(Permission.USER_READ);
 
+    // A block the owner may not read is never *fetched*, let alone filtered
+    // out afterwards — the rows do not enter the process at all.
     const [teams, roadmaps, people, owner] = await Promise.all([
-      this.getTeams.execute({ tenantId: actor.tenantId }),
-      this.getRoadmaps.execute({ tenantId: actor.tenantId }),
-      // Not fetched at all without the permission — the page is never read,
-      // let alone filtered afterwards.
+      mayReadTeams
+        ? this.getTeams.execute({ tenantId: actor.tenantId })
+        : Promise.resolve(Result.ok([] as never[])),
+      mayReadRoadmaps
+        ? this.getRoadmaps.execute({ tenantId: actor.tenantId })
+        : Promise.resolve(Result.ok([] as never[])),
       mayReadPeople
         ? this.users.findByTenant(actor.tenantId, ALL_USERS)
         : Promise.resolve({ data: [] as never[] }),
@@ -275,9 +309,11 @@ export class GetMcpContextUseCase
         name: u.name,
         email: u.email,
       })),
-      // An empty `people` means two very different things; saying which is
+      // An empty block means two very different things; saying which is
       // the difference between an assistant asking an admin for access and
-      // one concluding the workspace has no members.
+      // one concluding the workspace has no teams, roadmaps or members.
+      teamsRestricted: !mayReadTeams,
+      roadmapsRestricted: !mayReadRoadmaps,
       peopleRestricted: !mayReadPeople,
     });
   }
@@ -460,6 +496,7 @@ export class McpGetIssueUseCase
     dto: McpGetIssueDto;
   }): Promise<Result<McpIssueDetailResponseDto>> {
     const { isAdmin } = await actorRoleOf(this.permissions, actor);
+    const readableKinds = await actorReadableKinds(this.permissions, actor);
 
     // GetIssueUseCase resolves the ref itself (findByRef), so no pre-resolve here.
     const found = await this.getIssue.execute({
@@ -467,10 +504,10 @@ export class McpGetIssueUseCase
       tenantId: actor.tenantId,
       requesterId: actor.userId,
       isAdmin,
-      // MCP is gated on the key owner's `mcp.read` (plus the key's scope), not
-      // on the per-kind issue reads — see the Task 12 report. Both kinds,
-      // explicitly, so the choice is visible here rather than implied.
-      readableKinds: ALL_ISSUE_KINDS,
+      // Narrowed to the kinds this owner may read, the way `issues.controller.ts`
+      // narrows a JWT caller (Task 11b). The gate admits a holder of *either* issue
+      // read; this decides which rows they get, so a bug-only key cannot open a task.
+      readableKinds,
     });
     if (found.isFailure) return Result.fail(found.error as string);
     const { issue, parent } = found.getValue();
@@ -488,8 +525,8 @@ export class McpGetIssueUseCase
         tenantId: actor.tenantId,
         userId: '',
         query: { parentId: [issueId], page: 1, limit: INLINE_CAP } as QueryIssueDto,
-        // See above: MCP does not split issue reads by kind.
-        readableKinds: ALL_ISSUE_KINDS,
+        // Same narrowing as the read above (Task 11b).
+        readableKinds,
       })
     ).getValue();
 
@@ -500,9 +537,8 @@ export class McpGetIssueUseCase
       await this.getComments.execute({
         tenantId: actor.tenantId,
         issueId,
-        // MCP is gated on the key owner's `mcp.read`, not on the per-kind
-        // issue reads — see the Task 12 report.
-        readableKinds: ALL_ISSUE_KINDS,
+        // Same narrowing as the read above (Task 11b).
+        readableKinds,
       })
     ).getValue();
     const recent = allComments.slice(-INLINE_CAP);
@@ -842,7 +878,11 @@ export class McpDeleteIssueUseCase
           tenantId: actor.tenantId,
           userId: '',
           query: { parentId: [issueId], page: 1, limit: INLINE_CAP } as QueryIssueDto,
-          // See above: MCP does not split issue reads by kind.
+          // Both kinds, deliberately (Task 11b narrows the *read* tools, not
+          // this). This list only names the subtasks that block the delete,
+          // and the count that blocks it (`countChildren`) is kind-blind
+          // already — narrowing here would hide a child from the message
+          // while it still refuses the delete, which reads as a bug.
           readableKinds: ALL_ISSUE_KINDS,
         })
       ).getValue().data;
@@ -917,6 +957,7 @@ export class McpListCommentsUseCase
     dto: McpListCommentsDto;
   }): Promise<Result<McpCommentDto[]>> {
     const { isAdmin } = await actorRoleOf(this.permissions, actor);
+    const readableKinds = await actorReadableKinds(this.permissions, actor);
 
     // Resolve the ref *and* confirm the key may see this issue in one step —
     // GetIssueUseCase enforces tenant + personal-task privacy. A ref the actor
@@ -926,10 +967,10 @@ export class McpListCommentsUseCase
       tenantId: actor.tenantId,
       requesterId: actor.userId,
       isAdmin,
-      // MCP is gated on the key owner's `mcp.read` (plus the key's scope), not
-      // on the per-kind issue reads — see the Task 12 report. Both kinds,
-      // explicitly, so the choice is visible here rather than implied.
-      readableKinds: ALL_ISSUE_KINDS,
+      // Narrowed to the kinds this owner may read, the way `issues.controller.ts`
+      // narrows a JWT caller (Task 11b). The gate admits a holder of *either* issue
+      // read; this decides which rows they get, so a bug-only key cannot open a task.
+      readableKinds,
     });
     if (found.isFailure) return Result.fail(found.error as string);
 
@@ -937,9 +978,8 @@ export class McpListCommentsUseCase
       await this.getComments.execute({
         tenantId: actor.tenantId,
         issueId: found.getValue().issue.id.toString(),
-        // MCP is gated on the key owner's `mcp.read`, not on the per-kind
-        // issue reads — see the Task 12 report.
-        readableKinds: ALL_ISSUE_KINDS,
+        // Same narrowing as the read above (Task 11b).
+        readableKinds,
       })
     ).getValue();
     // Bound the reply: the thread is oldest-first, so the most recent
@@ -1447,6 +1487,9 @@ export class McpSearchIssuesUseCase
     private readonly getIssues: GetIssuesUseCase,
     private readonly getRoadmaps: GetRoadmapsUseCase,
     @Inject(IIssueRepository) private readonly issues: IIssueRepository,
+    // Required, never `@Optional()`: an optional dependency on an
+    // authorization check is fail-open.
+    private readonly permissions: PermissionResolver,
   ) {}
 
   async execute({
@@ -1456,6 +1499,7 @@ export class McpSearchIssuesUseCase
     actor: McpActor;
     dto: McpSearchIssuesDto;
   }): Promise<Result<McpIssueResponseDto[]>> {
+    const readableKinds = await actorReadableKinds(this.permissions, actor);
     const teams = (await this.getTeams.execute({ tenantId: actor.tenantId })).getValue();
     const byId = new Map(teams.map((t) => [t.id.toString(), t.name]));
 
@@ -1496,9 +1540,10 @@ export class McpSearchIssuesUseCase
     const result = await this.getIssues.execute({
       tenantId: actor.tenantId,
       userId: '',
-      // MCP is gated on the key owner's `mcp.read`, not on the per-kind issue
-      // reads — see the Task 12 report.
-      readableKinds: ALL_ISSUE_KINDS,
+      // Narrowed to the kinds this owner may read, the way `issues.controller.ts`
+      // narrows a JWT caller (Task 11b). The gate admits a holder of *either* issue
+      // read; this decides which rows they get, so a bug-only key cannot open a task.
+      readableKinds,
       query: {
         search: dto.search,
         kind: dto.kind ? [dto.kind] : undefined,
@@ -1624,9 +1669,10 @@ export class McpLinkIssuesUseCase
       tenantId: actor.tenantId,
       requesterId: actor.userId,
       isAdmin,
-      // MCP is gated on the key owner's `mcp.read` (plus the key's scope), not
-      // on the per-kind issue reads — see the Task 12 report. Both kinds,
-      // explicitly, so the choice is visible here rather than implied.
+      // Both kinds, deliberately. `link_issues` is a **write**, gated on
+      // `issuelink.write` — the permission `POST /issue-links` declares,
+      // which does not narrow its two ends by read kind either. Task 11b
+      // narrows the read tools; matching HTTP here means not narrowing.
       readableKinds: ALL_ISSUE_KINDS,
     });
     if (fromR.isFailure) return Result.fail(`Issue "${dto.from}" not found`);
@@ -1636,9 +1682,10 @@ export class McpLinkIssuesUseCase
       tenantId: actor.tenantId,
       requesterId: actor.userId,
       isAdmin,
-      // MCP is gated on the key owner's `mcp.read` (plus the key's scope), not
-      // on the per-kind issue reads — see the Task 12 report. Both kinds,
-      // explicitly, so the choice is visible here rather than implied.
+      // Both kinds, deliberately. `link_issues` is a **write**, gated on
+      // `issuelink.write` — the permission `POST /issue-links` declares,
+      // which does not narrow its two ends by read kind either. Task 11b
+      // narrows the read tools; matching HTTP here means not narrowing.
       readableKinds: ALL_ISSUE_KINDS,
     });
     if (toR.isFailure) return Result.fail(`Issue "${dto.to}" not found`);
@@ -1702,6 +1749,7 @@ export class McpListLinksUseCase
     dto: McpListLinksDto;
   }): Promise<Result<McpIssueLinkDto[]>> {
     const { isAdmin } = await actorRoleOf(this.permissions, actor);
+    const readableKinds = await actorReadableKinds(this.permissions, actor);
 
     // Resolve the ref *and* confirm the key may see this issue in one step —
     // GetIssueUseCase enforces tenant + personal-task privacy, so a ref the actor
@@ -1711,10 +1759,10 @@ export class McpListLinksUseCase
       tenantId: actor.tenantId,
       requesterId: actor.userId,
       isAdmin,
-      // MCP is gated on the key owner's `mcp.read` (plus the key's scope), not
-      // on the per-kind issue reads — see the Task 12 report. Both kinds,
-      // explicitly, so the choice is visible here rather than implied.
-      readableKinds: ALL_ISSUE_KINDS,
+      // Narrowed to the kinds this owner may read, the way `issues.controller.ts`
+      // narrows a JWT caller (Task 11b). The gate admits a holder of *either* issue
+      // read; this decides which rows they get, so a bug-only key cannot open a task.
+      readableKinds,
     });
     if (found.isFailure) return Result.fail(found.error as string);
 
@@ -1722,9 +1770,8 @@ export class McpListLinksUseCase
       await this.getLinks.execute({
         tenantId: actor.tenantId,
         issueId: found.getValue().issue.id.toString(),
-        // MCP is gated on the key owner's `mcp.read`, not on the per-kind
-        // issue reads — see the Task 12 report.
-        readableKinds: ALL_ISSUE_KINDS,
+        // Same narrowing as the read above (Task 11b).
+        readableKinds,
       })
     ).getValue();
 

@@ -71,6 +71,21 @@ export class McpContextResponseDto {
 
   @ApiProperty({
     description:
+      'True when `teams` is empty because the key owner lacks "team.read", not because the '
+      + 'workspace has no teams. An assistant that cannot tell the two apart will try to file '
+      + 'an issue with no team and blame itself for the failure.',
+  })
+  teamsRestricted: boolean;
+
+  @ApiProperty({
+    description:
+      'True when `roadmaps` is empty because the key owner lacks "roadmap.read", not because '
+      + 'the workspace has none.',
+  })
+  roadmapsRestricted: boolean;
+
+  @ApiProperty({
+    description:
       'True when `people` is empty because the key owner lacks "user.read", not because the '
       + 'workspace has no members. Without it an empty list reads as "nobody to assign", and '
       + 'an assistant stops trying instead of saying who to ask.',

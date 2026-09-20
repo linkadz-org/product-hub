@@ -91,7 +91,14 @@ import {
   McpUploadFileUseCase,
   McpCreateUploadUrlUseCase,
 } from '@application/mcp/use-cases';
-import { assertMayDelete, assertMayRead, assertMayWrite } from './mcp-scope';
+import {
+  assertMayDelete,
+  assertMayRead,
+  assertMayWrite,
+  bugStatsReads,
+  ISSUE_READS,
+  ReadRequirement,
+} from './mcp-scope';
 
 /** Version advertised to the client during the MCP handshake. */
 const SERVER_VERSION = '1.0.0';
@@ -148,21 +155,31 @@ function gated<T>(
 }
 
 /**
- * Runs a read call only if the key OWNER holds `mcp.read`.
+ * Runs a read call only if the key OWNER holds `mcp.read` **and** every
+ * `requires` entry — the domain permission the HTTP route for the same data
+ * declares with `@Requires` / `@RequiresAny`.
  *
  * No scope gate: every scope tier may read. `mcp.read` is the one the seeded
- * `tester` and `guest` are denied (`OPEN_READS_DENIED`), and until now **no**
- * MCP read checked it — the tools were reachable on any valid key regardless
- * of what its owner may do. Every read tool registered below goes through
- * this; `list_workspace` additionally drops `people` without `user.read`,
- * inside `GetMcpContextUseCase` so the REST mirror gets it too.
+ * `tester` and `guest` are denied (`OPEN_READS_DENIED`); before Task 11 **no**
+ * MCP read checked even that, and before Task 11b `mcp.read` was the whole
+ * bar — so a custom role holding `apikey.manage` + `mcp.read` and nothing
+ * else could mint a key and read every roadmap, cycle and issue the app
+ * refuses that same person. `mcp.read` says a key may speak MCP, not that
+ * its owner may read roadmaps; `requires` says which domain.
+ *
+ * `list_workspace` passes **no** `requires` on purpose: it is one tool
+ * returning teams, roadmaps and people, each with its own HTTP permission,
+ * so it is gated *per block* inside `GetMcpContextUseCase` (shared with the
+ * REST mirror). A caller without `team.read` gets no teams — not an error
+ * that hides the roadmaps they may in fact read.
  */
 function gatedRead<T>(
   actor: McpActor,
   permissions: PermissionResolver,
+  requires: ReadRequirement[],
   call: () => Promise<Result<T>>,
 ): Promise<Result<T>> {
-  return assertMayRead(actor, permissions).then((gate) =>
+  return assertMayRead(actor, permissions, ...requires).then((gate) =>
     gate.isFailure ? Result.fail<T>(gate.error as string) : call(),
   );
 }
@@ -304,7 +321,7 @@ export class McpServerFactory {
       },
       () =>
         run<McpContextResponseDto>(
-          (actor) => gatedRead(actor, this.permissions, () => this.getContext.execute({ actor })),
+          (actor) => gatedRead(actor, this.permissions, [], () => this.getContext.execute({ actor })),
           (ctx) => this.describeWorkspace(ctx),
         ),
     );
@@ -431,7 +448,7 @@ export class McpServerFactory {
       },
       (dto) =>
         run<McpIssueResponseDto[]>(
-          (actor) => gatedRead(actor, this.permissions, () => this.searchIssues.execute({ actor, dto })),
+          (actor) => gatedRead(actor, this.permissions, [ISSUE_READS], () => this.searchIssues.execute({ actor, dto })),
           (issues) =>
             issues.length
               ? `${issues.length} issue(s):\n\n${issues.map((i) => this.describeIssue(i)).join('\n\n')}`
@@ -522,7 +539,7 @@ export class McpServerFactory {
       },
       (dto) =>
         run<McpIssueDetailResponseDto>(
-          (actor) => gatedRead(actor, this.permissions, () => this.getIssue.execute({ actor, dto })),
+          (actor) => gatedRead(actor, this.permissions, [ISSUE_READS], () => this.getIssue.execute({ actor, dto })),
           (issue) => this.describeIssueDetail(issue),
         ),
     );
@@ -649,7 +666,7 @@ export class McpServerFactory {
       },
       (dto) =>
         run<McpCommentDto[]>(
-          (actor) => gatedRead(actor, this.permissions, () => this.listComments.execute({ actor, dto })),
+          (actor) => gatedRead(actor, this.permissions, [ISSUE_READS], () => this.listComments.execute({ actor, dto })),
           (comments) =>
             comments.length
               ? `${comments.length} comment(s):\n\n${this.describeComments(comments)}`
@@ -805,7 +822,7 @@ export class McpServerFactory {
       },
       (dto) =>
         run<McpBacklogItemBriefDto[]>(
-          (actor) => gatedRead(actor, this.permissions, () => this.listBacklogItems.execute({ actor, dto })),
+          (actor) => gatedRead(actor, this.permissions, [Permission.ROADMAP_READ], () => this.listBacklogItems.execute({ actor, dto })),
           (items) =>
             items.length
               ? `${items.length} backlog item(s):\n\n${items.map((i) => this.describeBacklogItem(i)).join('\n\n')}`
@@ -950,7 +967,7 @@ export class McpServerFactory {
       },
       (dto) =>
         run<McpIssueLinkDto[]>(
-          (actor) => gatedRead(actor, this.permissions, () => this.listLinks.execute({ actor, dto })),
+          (actor) => gatedRead(actor, this.permissions, [ISSUE_READS], () => this.listLinks.execute({ actor, dto })),
           (links) =>
             links.length
               ? `${links.length} relation(s):\n\n${links.map((l) => this.describeLink(l)).join('\n')}`
@@ -1000,7 +1017,7 @@ export class McpServerFactory {
       },
       (dto) =>
         run<McpCycleSummaryDto[]>(
-          (actor) => gatedRead(actor, this.permissions, () => this.listCycles.execute({ actor, dto })),
+          (actor) => gatedRead(actor, this.permissions, [Permission.CYCLE_READ, Permission.TEAM_READ], () => this.listCycles.execute({ actor, dto })),
           (cycles) =>
             cycles.length
               ? `${cycles.length} sprint(s):\n\n${cycles.map((c) => this.describeCycle(c)).join('\n\n')}`
@@ -1029,7 +1046,7 @@ export class McpServerFactory {
       },
       (dto) =>
         run<CycleBurndownResponseDto>(
-          (actor) => gatedRead(actor, this.permissions, () => this.cycleBurndown.execute({ actor, dto })),
+          (actor) => gatedRead(actor, this.permissions, [Permission.CYCLE_READ], () => this.cycleBurndown.execute({ actor, dto })),
           (b) => this.describeBurndown(b),
         ),
     );
@@ -1061,7 +1078,7 @@ export class McpServerFactory {
       },
       (dto) =>
         run<McpVelocityResponseDto>(
-          (actor) => gatedRead(actor, this.permissions, () => this.velocity.execute({ actor, dto })),
+          (actor) => gatedRead(actor, this.permissions, [Permission.CYCLE_READ, Permission.TEAM_READ], () => this.velocity.execute({ actor, dto })),
           (v) => this.describeVelocity(v),
         ),
     );
@@ -1097,7 +1114,7 @@ export class McpServerFactory {
       },
       (dto) =>
         run<McpBugStatsResponseDto>(
-          (actor) => gatedRead(actor, this.permissions, () => this.bugStats.execute({ actor, dto })),
+          (actor) => gatedRead(actor, this.permissions, bugStatsReads(dto.groupBy), () => this.bugStats.execute({ actor, dto })),
           (s) => this.describeBugStats(s),
         ),
     );
@@ -1317,6 +1334,9 @@ export class McpServerFactory {
   }
 
   private describeWorkspace(ctx: McpContextResponseDto): string {
+    const restricted = (permission: string): string =>
+      `- (not shown — this key's owner does not have "${permission}", which this list requires. `
+      + 'Ask a workspace admin to grant it.)';
     const teams = ctx.teams
       .map(
         (t) =>
@@ -1338,16 +1358,13 @@ export class McpServerFactory {
       `Acting as ${ctx.userName}${ctx.userEmail ? ` <${ctx.userEmail}>` : ''} via API key "${ctx.keyName}".`,
       '',
       'Teams:',
-      teams || '- (none)',
+      ctx.teamsRestricted ? restricted('team.read') : teams || '- (none)',
       '',
       'Roadmaps:',
-      roadmaps,
+      ctx.roadmapsRestricted ? restricted('roadmap.read') : roadmaps,
       '',
       'People:',
-      ctx.peopleRestricted
-        ? '- (not shown — this key\'s owner does not have "user.read", which the workspace '
-          + 'directory requires. Ask a workspace admin to grant it.)'
-        : people || '- (none)',
+      ctx.peopleRestricted ? restricted('user.read') : people || '- (none)',
     ].join('\n');
   }
 }

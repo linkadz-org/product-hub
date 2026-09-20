@@ -72,6 +72,41 @@ export async function assertMayWrite(
 }
 
 /**
+ * The `@RequiresAny(issue.read.task, issue.read.bug)` pair, as one
+ * requirement. Tasks and bugs are one collection but two permissions, so an
+ * issue read admits a caller holding *either* and then narrows the rows to
+ * the kinds they may actually see (`readableIssueKinds`) — exactly what
+ * `issues.controller.ts` and `issue-links.controller.ts` do.
+ */
+export const ISSUE_READS: readonly Permission[] = [
+  Permission.ISSUE_READ_TASK,
+  Permission.ISSUE_READ_BUG,
+];
+
+/**
+ * One thing a read must clear: a single permission (all-of) or a list of
+ * alternatives (any-of, the `@RequiresAny` shape).
+ */
+export type ReadRequirement = Permission | readonly Permission[];
+
+/** Any one of `anyOf` admits the caller. Names them all when none does, so an
+ *  admin can grant whichever fits rather than guess. */
+export async function assertHasAnyPermission(
+  actor: McpActor,
+  anyOf: readonly Permission[],
+  permissions: PermissionResolver,
+): Promise<Result<void>> {
+  const held = await permissions.permissionsFor(actor.tenantId, actor.userId);
+  return anyOf.some((p) => held.has(p))
+    ? Result.ok()
+    : Result.fail(
+        `This key's owner has none of ${anyOf.map((p) => `"${p}"`).join(' or ')}, one of which ` +
+          'this action requires — the API refuses it for the same reason. ' +
+          'Ask a workspace admin to grant it.',
+      );
+}
+
+/**
  * The read counterpart. **No scope check** — every scope tier, `read-only`
  * included, is allowed to read; what a read has to clear is the owner's
  * `mcp.read`, which `OPEN_READS_DENIED` deliberately withholds from the
@@ -87,12 +122,47 @@ export async function assertMayWrite(
  * `apikey.manage`, so they cannot mint a key). It becomes reachable two ways:
  * a key minted before a demotion, and a custom role given `apikey.manage`
  * without `mcp.read`.
+ *
+ * `mcp.read` answers "may this key read over MCP **at all**" — it is not a
+ * licence to read every domain. Task 11b adds the second question: each read
+ * also states the **domain** permission its HTTP twin declares with
+ * `@Requires` / `@RequiresAny`, passed here as `requires`. Without them a
+ * custom role holding `apikey.manage` + `mcp.read` and nothing else could
+ * mint a key and read teams, roadmaps, issues, cycles and bug stats that the
+ * same person is refused in the app.
+ *
+ * A tool returning several independently-gated blocks (`list_workspace`)
+ * passes none of them here and gates *per block* in its use-case instead: a
+ * caller without `team.read` gets no teams, not an error.
  */
 export async function assertMayRead(
   actor: McpActor,
   permissions: PermissionResolver,
+  ...requires: ReadRequirement[]
 ): Promise<Result<void>> {
-  return assertHasPermission(actor, Permission.MCP_READ, permissions);
+  const mcp = await assertHasPermission(actor, Permission.MCP_READ, permissions);
+  if (mcp.isFailure) return mcp;
+
+  for (const requirement of requires) {
+    const gate = Array.isArray(requirement)
+      ? await assertHasAnyPermission(actor, requirement, permissions)
+      : await assertHasPermission(actor, requirement as Permission, permissions);
+    if (gate.isFailure) return gate;
+  }
+  return Result.ok();
+}
+
+/**
+ * What `get_bug_stats` / `GET /mcp/bug-stats` must clear. The subject is bugs
+ * (`issue.read.bug`), but grouping by `project` makes the reply carry project
+ * *names* — which over HTTP is `projects.controller.ts` `@Requires(project.read)`.
+ * So that permission is required exactly when the caller asks for that
+ * dimension, rather than demanding it of every stats call.
+ */
+export function bugStatsReads(groupBy: readonly string[] | undefined): ReadRequirement[] {
+  return groupBy?.includes('project')
+    ? [Permission.ISSUE_READ_BUG, Permission.PROJECT_READ]
+    : [Permission.ISSUE_READ_BUG];
 }
 
 /** As {@link assertMayWrite}, for a destructive tool: the delete scope is a

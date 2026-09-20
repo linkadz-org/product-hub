@@ -90,7 +90,14 @@ import {
 } from '@application/mcp/use-cases';
 import { ApiAuth, ApiKeyGuard } from '@presentation/api-keys/api-key.guard';
 import { requestBaseUrl } from './mcp-request-url';
-import { assertMayDelete, assertMayRead, assertMayWrite } from './mcp-scope';
+import {
+  assertMayDelete,
+  assertMayRead,
+  assertMayWrite,
+  bugStatsReads,
+  ISSUE_READS,
+  ReadRequirement,
+} from './mcp-scope';
 
 type McpRequest = {
   apiAuth: ApiAuth;
@@ -117,17 +124,28 @@ async function guardWrite(
 }
 
 /**
- * The read counterpart — the key OWNER must hold `mcp.read`. No scope gate:
- * every scope tier may read.
+ * The read counterpart — the key OWNER must hold `mcp.read` **and** the
+ * domain permission the JWT-facing route for the same data declares. No
+ * scope gate: every scope tier may read.
  *
  * This surface needs it as much as the JSON-RPC one. Task 5b found the REST
  * mirror only by enumerating the routes rather than trusting a list of tools,
  * and the same applies here: each of the ten `@Get` handlers below mirrors a
  * read tool, so gating only the tools would leave the whole hole open one
  * `curl` away.
+ *
+ * `mcp.read` alone was never the right bar: it says a key may speak MCP, not
+ * that its owner may read roadmaps. `GET /mcp/context` is the one read that
+ * passes no domain permission here — it returns several independently-gated
+ * blocks, and `GetMcpContextUseCase` drops each block the owner may not read
+ * rather than refusing the whole call.
  */
-async function guardRead(actor: McpActor, permissions: PermissionResolver): Promise<void> {
-  const gate = await assertMayRead(actor, permissions);
+async function guardRead(
+  actor: McpActor,
+  permissions: PermissionResolver,
+  ...requires: ReadRequirement[]
+): Promise<void> {
+  const gate = await assertMayRead(actor, permissions, ...requires);
   if (gate.isFailure) throw new ValidationException(gate.error as string);
 }
 
@@ -265,7 +283,7 @@ export class McpController {
     @Query() query: McpListBacklogItemsDto,
   ): Promise<McpBacklogItemBriefDto[]> {
     const actor = actorOf(req);
-    await guardRead(actor, this.permissions);
+    await guardRead(actor, this.permissions, Permission.ROADMAP_READ);
     const result = await this.listBacklogItems.execute({ actor, dto: query });
     if (result.isFailure) throw new ValidationException(result.error as string);
     return result.getValue();
@@ -278,7 +296,7 @@ export class McpController {
     @Query() query: McpListCyclesDto,
   ): Promise<McpCycleSummaryDto[]> {
     const actor = actorOf(req);
-    await guardRead(actor, this.permissions);
+    await guardRead(actor, this.permissions, Permission.CYCLE_READ, Permission.TEAM_READ);
     const result = await this.listCycles.execute({ actor, dto: query });
     if (result.isFailure) throw new ValidationException(result.error as string);
     return result.getValue();
@@ -292,7 +310,7 @@ export class McpController {
     @Query('team') team: string,
   ): Promise<CycleBurndownResponseDto> {
     const actor = actorOf(req);
-    await guardRead(actor, this.permissions);
+    await guardRead(actor, this.permissions, Permission.CYCLE_READ);
     const result = await this.cycleBurndown.execute({ actor, dto: { team, cycle } });
     if (result.isFailure) throw new ValidationException(result.error as string);
     return result.getValue();
@@ -305,7 +323,7 @@ export class McpController {
     @Query() query: McpTeamVelocityDto,
   ): Promise<McpVelocityResponseDto> {
     const actor = actorOf(req);
-    await guardRead(actor, this.permissions);
+    await guardRead(actor, this.permissions, Permission.CYCLE_READ, Permission.TEAM_READ);
     const result = await this.velocity.execute({ actor, dto: query });
     if (result.isFailure) throw new ValidationException(result.error as string);
     return result.getValue();
@@ -321,7 +339,7 @@ export class McpController {
     // via `@Transform` before `@IsArray()` runs, so `query.groupBy` is already an
     // array (or undefined) here — no further normalization needed.
     const actor = actorOf(req);
-    await guardRead(actor, this.permissions);
+    await guardRead(actor, this.permissions, ...bugStatsReads(query.groupBy));
     const result = await this.bugStats.execute({ actor, dto: query });
     if (result.isFailure) throw new ValidationException(result.error as string);
     return result.getValue();
@@ -358,7 +376,7 @@ export class McpController {
     @Query() query: McpSearchIssuesDto,
   ): Promise<McpIssueResponseDto[]> {
     const actor = actorOf(req);
-    await guardRead(actor, this.permissions);
+    await guardRead(actor, this.permissions, ISSUE_READS);
     const result = await this.searchIssues.execute({ actor, dto: query });
     if (result.isFailure) throw new ValidationException(result.error as string);
     return result.getValue();
@@ -371,7 +389,7 @@ export class McpController {
     @Param('issue') issue: string,
   ): Promise<McpIssueDetailResponseDto> {
     const actor = actorOf(req);
-    await guardRead(actor, this.permissions);
+    await guardRead(actor, this.permissions, ISSUE_READS);
     const result = await this.getIssue.execute({ actor, dto: { issue } });
     if (result.isFailure) throw new ValidationException(result.error as string);
     return result.getValue();
@@ -425,7 +443,7 @@ export class McpController {
     @Param('issue') issue: string,
   ): Promise<McpCommentDto[]> {
     const actor = actorOf(req);
-    await guardRead(actor, this.permissions);
+    await guardRead(actor, this.permissions, ISSUE_READS);
     const result = await this.listComments.execute({ actor, dto: { issue } });
     if (result.isFailure) throw new ValidationException(result.error as string);
     return result.getValue();
@@ -481,7 +499,7 @@ export class McpController {
     @Param('issue') issue: string,
   ): Promise<McpIssueLinkDto[]> {
     const actor = actorOf(req);
-    await guardRead(actor, this.permissions);
+    await guardRead(actor, this.permissions, ISSUE_READS);
     const result = await this.listLinks.execute({ actor, dto: { issue } });
     if (result.isFailure) throw new ValidationException(result.error as string);
     return result.getValue();
