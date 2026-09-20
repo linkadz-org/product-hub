@@ -1,5 +1,5 @@
 import { DEFAULT_ROLES } from '../src/application/roles/domain/default-roles';
-import { run, RolesBackfillDb } from './backfill-default-roles';
+import { run, RolesBackfillDb, RunResult } from './backfill-default-roles';
 
 /**
  * A minimal in-memory stand-in for the two Mongo collections this script
@@ -27,11 +27,11 @@ function fakeDb() {
       },
     ) => {
       const doc = roles.find((r) => r['_id'] === filter._id);
-      if (!doc) return { modifiedCount: 0 };
+      if (!doc) return { matchedCount: 0, modifiedCount: 0 };
       const add = update.$addToSet?.permissions.$each ?? [];
       doc['permissions'] = [...new Set([...((doc['permissions'] as string[]) ?? []), ...add])];
       Object.assign(doc, update.$set ?? {});
-      return { modifiedCount: 1 };
+      return { matchedCount: 1, modifiedCount: 1 };
     },
   );
 
@@ -67,8 +67,10 @@ function fakeDb() {
         isSystem: true,
         ...overrides,
       }),
-    getRole: (tenantId: string, key: string) =>
-      roles.find((r) => r.tenantId === tenantId && r.key === key),
+    getRole: (tenantId: string, key: string, id?: string) =>
+      roles.find(
+        (r) => r.tenantId === tenantId && r.key === key && (id === undefined || r['_id'] === id),
+      ),
   };
 }
 
@@ -240,6 +242,112 @@ describe('backfill-default-roles: system-role permission top-up', () => {
     expect(updateOne).not.toHaveBeenCalled();
     expect(res.topUps).toEqual([]);
     expect(getRole('t1', 'reviewer')).toMatchObject({ permissions: ['issue.read'] });
+  });
+
+  it('writes to the SYSTEM document when a custom role shares its key, not whichever came first', async () => {
+    // F1. `RoleSchema`'s unique {tenantId, key} index should make this
+    // unreachable — but `mongoose.module.ts` ships `reportIndexBuildFailures`
+    // precisely because index builds fail silently here, and `roles` is a
+    // brand-new collection whose unique index may not be built on production
+    // yet. If the write re-resolves its target by `key`, the driver's document
+    // order decides which document is written: here the custom `admin` is
+    // returned first, so a key-based lookup grants IT the four new permissions
+    // and leaves the real system admin short.
+    const { db, seedTenant, seedRole, getRole, updateOne } = fakeDb();
+    seedTenant('t1');
+    // Custom first — this is what a `find(r => r.key === 'admin')` would hit.
+    seedRole('t1', 'admin', {
+      _id: 't1:admin:custom',
+      isSystem: false,
+      permissions: ['issue.read'],
+    });
+    seedRole('t1', 'admin', {
+      _id: 't1:admin:system',
+      permissions: adminDefaults.filter((p) => !NEW_FOUR.includes(p)),
+    });
+    for (const def of DEFAULT_ROLES.filter((d) => d.key !== 'admin')) {
+      seedRole('t1', def.key, { permissions: [...new Set(def.permissions)] });
+    }
+
+    const res = await run(db, { apply: true });
+
+    expect(updateOne).toHaveBeenCalledTimes(1);
+    expect(updateOne).toHaveBeenCalledWith({ _id: 't1:admin:system' }, expect.anything());
+    expect(res.updated).toBe(1);
+
+    const system = getRole('t1', 'admin', 't1:admin:system') as { permissions: string[] };
+    expect(new Set(system.permissions)).toEqual(new Set(adminDefaults));
+
+    const custom = getRole('t1', 'admin', 't1:admin:custom') as { permissions: string[] };
+    expect(custom.permissions).toEqual(['issue.read']);
+  });
+
+  it('skips an isSystem role whose key is not in DEFAULT_ROLES', async () => {
+    // F4. A system-flagged document for a key the catalogue no longer names
+    // (a renamed or retired role) has no `def` to compare against — it must be
+    // left entirely alone rather than compared to some other role's set.
+    const { db, seedTenant, seedRole, getRole, updateOne } = fakeDb();
+    seedTenant('t1');
+    seedRole('t1', 'legacy-owner', { isSystem: true, permissions: ['issue.read'] });
+    for (const def of DEFAULT_ROLES) {
+      seedRole('t1', def.key, { permissions: [...new Set(def.permissions)] });
+    }
+
+    const res = await run(db, { apply: true });
+
+    expect(updateOne).not.toHaveBeenCalled();
+    expect(res.topUps).toEqual([]);
+    expect(res.updated).toBe(0);
+    expect(getRole('t1', 'legacy-owner')).toMatchObject({ permissions: ['issue.read'] });
+  });
+
+  it('counts writes the driver actually made, not attempts', async () => {
+    // F2. An operator reads `Topped up N` as "N documents changed". If the
+    // update matched nothing (a concurrent delete, a filter that missed), the
+    // count must not include it, and the addition must not be reported as
+    // applied.
+    const f = seedAllButNewFour();
+    f.updateOne.mockResolvedValue({ matchedCount: 0, modifiedCount: 0 });
+
+    const res = await run(f.db, { apply: true });
+
+    expect(f.updateOne).toHaveBeenCalled();
+    expect(res.updated).toBe(0);
+    expect(res.topUps).toEqual([]);
+    expect(res.unapplied.length).toBeGreaterThan(0);
+  });
+
+  it('carries the partial result on the error when a write fails mid-run', async () => {
+    // F3. Three tenants, tenant 2 throws. The operator must still be able to
+    // learn that tenant 1 was topped up — without re-running the dry run.
+    const f = seedAllButNewFour();
+    f.seedTenant('t2');
+    f.seedTenant('t3');
+    for (const id of ['t2', 't3']) {
+      for (const def of DEFAULT_ROLES) {
+        f.seedRole(id, def.key, {
+          permissions: [...new Set(def.permissions)].filter((p) => !NEW_FOUR.includes(p)),
+        });
+      }
+    }
+    const real = f.updateOne.getMockImplementation()!;
+    f.updateOne.mockImplementation(async (filter: { _id?: string }, update: never) => {
+      if (String(filter._id).startsWith('t2:')) throw new Error('write failed on tenant 2');
+      return real(filter, update);
+    });
+
+    const err = await run(f.db, { apply: true }).then(
+      () => null,
+      (e: Error & { partial?: RunResult }) => e,
+    );
+
+    expect(err).toBeInstanceOf(Error);
+    expect(err!.partial).toBeDefined();
+    // Tenant 1 finished; tenant 2 threw on its first write, tenant 3 never ran.
+    expect(err!.partial!.updated).toBeGreaterThan(0);
+    expect(err!.partial!.topUps).toHaveLength(err!.partial!.updated);
+    expect(err!.partial!.topUps.every((t) => t.tenantId === 't1')).toBe(true);
+    expect(err!.partial!.tenantsScanned).toBe(3);
   });
 
   it('is idempotent — a second run tops up nothing', async () => {

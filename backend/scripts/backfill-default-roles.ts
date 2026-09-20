@@ -110,6 +110,16 @@ export interface RunOptions {
 /** One system role that is missing permissions its `DEFAULT_ROLES` entry names. */
 export interface RoleTopUp {
   tenantId: string;
+  /**
+   * The `_id` of the exact document that was planned from. The write filters
+   * by this and never re-resolves by `key`: `roles` is a new collection and
+   * `mongoose.module.ts` ships `reportIndexBuildFailures` because index builds
+   * fail silently in this system, so the unique {tenantId, key} index may not
+   * be built on production. If two documents ever shared a key and one were
+   * `isSystem: false`, a key-based lookup could land the write on the custom
+   * role — defeating the system-roles-only guard in both directions at once.
+   */
+  id?: string;
   key: string;
   /** Permissions that would be (or were) added. Never a removal. */
   adding: string[];
@@ -138,11 +148,23 @@ export interface RunResult {
   updated: number;
   /** Every addition, per tenant and per role — printed verbatim on a dry run. */
   topUps: RoleTopUp[];
+  /** Planned additions the driver reported as not applied. Always empty on a dry run. */
+  unapplied: RoleTopUp[];
   tenantsScanned: number;
 }
 
 interface RoleFilter {
   tenantId?: string;
+}
+
+/**
+ * The part of the driver's `UpdateResult` this script reads. Both fields are
+ * optional so an older driver (or a stub) that omits them is treated as "did
+ * not confirm a write" rather than silently counted as success.
+ */
+interface UpdateOutcome {
+  matchedCount?: number;
+  modifiedCount?: number;
 }
 
 /** The fields of a stored role document the top-up reads. */
@@ -167,7 +189,7 @@ export interface RolesBackfillDb {
         $addToSet?: { permissions: { $each: string[] } };
         $set?: Record<string, unknown>;
       },
-    ): Promise<unknown>;
+    ): Promise<UpdateOutcome>;
   };
 }
 
@@ -209,9 +231,21 @@ function planTopUps(tenantId: string, stored: StoredRole[]): RoleTopUp[] {
     if (!def) continue;
     const have = new Set(role.permissions ?? []);
     const adding = [...new Set<string>(def.permissions)].filter((p) => !have.has(p));
-    if (adding.length > 0) plans.push({ tenantId, key: role.key, adding });
+    if (adding.length > 0) plans.push({ tenantId, id: role._id, key: role.key, adding });
   }
   return plans;
+}
+
+/** An error thrown mid-run, carrying what the run had achieved up to that point. */
+export type PartialRunError = Error & { partial: RunResult };
+
+/**
+ * Attach the run's progress to whatever was thrown, so `main()` can print a
+ * real summary instead of a bare stack. A non-`Error` throw is wrapped.
+ */
+function withPartialResult(e: unknown, partial: RunResult): PartialRunError {
+  const err = e instanceof Error ? e : new Error(String(e));
+  return Object.assign(err, { partial });
 }
 
 /**
@@ -228,46 +262,85 @@ export async function run(db: RolesBackfillDb, opts: RunOptions): Promise<RunRes
   let created = 0;
   let wouldTopUp = 0;
   let updated = 0;
-  const topUps: RoleTopUp[] = [];
+  /** Planned, for a dry run's report. */
+  const planned: RoleTopUp[] = [];
+  /** Confirmed written, for an --apply report. */
+  const applied: RoleTopUp[] = [];
+  const unapplied: RoleTopUp[] = [];
 
-  for (const tenant of tenants) {
-    const tenantId = tenant._id;
-    const existing = await rolesCol.find({ tenantId }).toArray();
-    const existingKeys = new Set(existing.map((r) => r.key));
-    const missing = DEFAULT_ROLES.filter((def) => !existingKeys.has(def.key));
-    // A tenant missing any system role (not just all of them) is the same
-    // hazard `reportTenantsWithoutRoles` flags at boot.
-    if (missing.length > 0) wouldCreate++;
+  /**
+   * Built eagerly and kept in sync as the run proceeds, so a mid-run failure
+   * can hand the operator the state of production up to the throw instead of a
+   * bare stack — see `withPartialResult` below.
+   */
+  const snapshot = (): RunResult => ({
+    wouldCreate,
+    created,
+    wouldTopUp,
+    updated,
+    topUps: opts.apply ? applied : planned,
+    unapplied,
+    tenantsScanned: tenants.length,
+  });
 
-    if (opts.apply && missing.length > 0) {
-      const docs = missing.map((def) => toDoc(tenantId, def));
-      await rolesCol.insertMany(docs);
-      created += docs.length;
+  try {
+    for (const tenant of tenants) {
+      const tenantId = tenant._id;
+      const existing = await rolesCol.find({ tenantId }).toArray();
+      const existingKeys = new Set(existing.map((r) => r.key));
+      const missing = DEFAULT_ROLES.filter((def) => !existingKeys.has(def.key));
+      // A tenant missing any system role (not just all of them) is the same
+      // hazard `reportTenantsWithoutRoles` flags at boot.
+      if (missing.length > 0) wouldCreate++;
+
+      if (opts.apply && missing.length > 0) {
+        const docs = missing.map((def) => toDoc(tenantId, def));
+        await rolesCol.insertMany(docs);
+        created += docs.length;
+      }
+
+      // Top-up. Only documents that already existed before this run are
+      // considered — anything just inserted above is complete by construction.
+      const tenantTopUps = planTopUps(tenantId, existing);
+      if (tenantTopUps.length > 0) {
+        wouldTopUp++;
+        planned.push(...tenantTopUps);
+      }
+      if (!opts.apply) continue;
+
+      for (const topUp of tenantTopUps) {
+        // No `_id` means no safe filter: `{ _id: undefined }` matches every
+        // document in the collection. Report it, never write it.
+        if (topUp.id === undefined) {
+          unapplied.push(topUp);
+          continue;
+        }
+        const res = await rolesCol.updateOne(
+          { _id: topUp.id },
+          {
+            $addToSet: { permissions: { $each: topUp.adding } },
+            $set: { updatedAt: new Date() },
+          },
+        );
+        // Count what the driver says it changed, not what we asked for. An
+        // operator reads `Topped up N` as "N documents changed"; a write that
+        // matched nothing must not be reported as applied.
+        if ((res?.modifiedCount ?? 0) > 0) {
+          updated++;
+          applied.push(topUp);
+        } else {
+          unapplied.push(topUp);
+        }
+      }
     }
-
-    // Top-up. Only documents that already existed before this run are
-    // considered — anything just inserted above is complete by construction.
-    const tenantTopUps = planTopUps(tenantId, existing);
-    if (tenantTopUps.length > 0) {
-      wouldTopUp++;
-      topUps.push(...tenantTopUps);
-    }
-    if (!opts.apply) continue;
-
-    for (const topUp of tenantTopUps) {
-      const role = existing.find((r) => r.key === topUp.key)!;
-      await rolesCol.updateOne(
-        { _id: role._id },
-        {
-          $addToSet: { permissions: { $each: topUp.adding } },
-          $set: { updatedAt: new Date() },
-        },
-      );
-      updated++;
-    }
+  } catch (e) {
+    // A write threw partway through. Re-running is idempotent, so this is
+    // recoverable — but the operator should not have to re-run the dry run to
+    // learn which tenants were already topped up.
+    throw withPartialResult(e, snapshot());
   }
 
-  return { wouldCreate, created, wouldTopUp, updated, topUps, tenantsScanned: tenants.length };
+  return snapshot();
 }
 
 /**
@@ -334,10 +407,35 @@ async function main(): Promise<void> {
   await client.connect();
   const db = client.db() as unknown as RolesBackfillDb;
 
-  const result = await run(db, { apply: APPLY, tenant: TENANT });
+  let result: RunResult;
+  try {
+    result = await run(db, { apply: APPLY, tenant: TENANT });
+  } catch (e) {
+    // A write failed partway through. Print what DID happen before rethrowing:
+    // re-running is idempotent, so this is recoverable — but the operator must
+    // not have to re-run the dry run to learn the state of production.
+    const partial = (e as PartialRunError).partial;
+    console.error('\n✋ THE RUN FAILED PARTWAY THROUGH.');
+    console.error(e);
+    if (partial) {
+      console.error(
+        '\n   The summary below covers everything completed BEFORE the failure.\n' +
+          '   Every write this script makes is idempotent and add-only, so\n' +
+          '   re-running it after fixing the cause is safe and will finish the job.',
+      );
+      printSummary(partial, maskedUri);
+    }
+    await client.close().catch(() => undefined);
+    process.exit(1);
+  }
 
   await client.close();
 
+  printSummary(result, maskedUri);
+}
+
+/** Everything an operator reads after a run — printed on success AND on failure. */
+function printSummary(result: RunResult, maskedUri: string): void {
   console.log('\n────────────────────────────────');
   console.log(`Tenants scanned: ${result.tenantsScanned}`);
   if (result.tenantsScanned === 0) {
@@ -350,7 +448,18 @@ async function main(): Promise<void> {
   }
   if (APPLY) {
     console.log(`✅ Created ${result.created} role document(s).`);
-    console.log(`✅ Topped up ${result.updated} existing system role document(s).`);
+    console.log(
+      `✅ Topped up ${result.updated} existing system role document(s) ` +
+        '(confirmed by the driver, not attempted).',
+    );
+    if (result.unapplied.length > 0) {
+      console.log(
+        `\n⚠️  ${result.unapplied.length} planned top-up(s) were NOT applied — the write\n` +
+          '   matched no document (a concurrent delete, or a document that moved).\n' +
+          '   These roles are still missing permissions. Re-run this script.',
+      );
+      for (const t of result.unapplied) console.log(`   · ${t.tenantId} / ${t.key}`);
+    }
     printTopUps(result.topUps, true);
   } else {
     console.log(`${result.wouldCreate} tenant(s) are missing one or more system roles.`);
