@@ -26,6 +26,7 @@ import { GetMcpContextUseCase } from '@application/mcp/use-cases';
 import type { McpActor } from '@application/mcp/use-cases';
 import { McpController } from './mcp.controller';
 import { McpServerFactory } from './mcp-server.factory';
+import { mcpReadRoutes, mcpReadTools } from '../../../test/mcp-surface';
 
 /** The role at the heart of this task: mints keys, may use MCP, holds not one
  *  domain read. Built from the real catalogue, resolved by the real resolver. */
@@ -107,6 +108,27 @@ const DOMAIN_READ_ROUTES: [
   ['GET /mcp/issues/:issue/comments', 'listComments', 'issue.read', (c) => c.comments(req, 'ENG-1')],
   ['GET /mcp/issues/:issue/links', 'listLinks', 'issue.read', (c) => c.links(req, 'ENG-1')],
 ];
+
+/** The reads gated per block inside their use-case instead of at the gate —
+ *  the whole list, so the derivation below stays exhaustive. */
+const PER_BLOCK_ROUTES = ['GET /mcp/context'];
+const PER_BLOCK_TOOLS = ['list_workspace'];
+
+describe('MCP reads — every one is classified', () => {
+  it('every @Get is either domain-gated here or gated per block', () => {
+    const derived = mcpReadRoutes().map((r) => r.signature).sort();
+    const classified = [...DOMAIN_READ_ROUTES.map(([r]) => r), ...PER_BLOCK_ROUTES].sort();
+
+    // An eleventh read route fails here naming itself, until someone says
+    // which domain permission it needs.
+    expect(classified).toEqual(derived);
+  });
+
+  it('every read tool is either domain-gated here or gated per block', () => {
+    const classified = [...DOMAIN_READ_TOOLS.map(([t]) => t), ...PER_BLOCK_TOOLS].sort();
+    expect(classified).toEqual(mcpReadTools().sort());
+  });
+});
 
 describe('MCP REST mirror — a read needs the domain permission, not just mcp.read', () => {
   it.each(DOMAIN_READ_ROUTES)(

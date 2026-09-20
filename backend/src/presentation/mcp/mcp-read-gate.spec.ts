@@ -24,6 +24,7 @@ import { DEFAULT_ROLES } from '@application/roles/domain/default-roles';
 import { ApiKeyScope } from '@application/api-keys/domain/api-key.enums';
 import { GetMcpContextUseCase } from '@application/mcp/use-cases';
 import { McpController } from './mcp.controller';
+import { mcpReadRoutes } from '../../../test/mcp-surface';
 
 /** A real resolver over the seeded catalogue — never a boolean stub. */
 function resolverFor(roleKey: string): PermissionResolver {
@@ -68,7 +69,16 @@ const req = {
   originalUrl: '/v1/mcp/context',
 } as never;
 
-/** Every read route on the REST mirror, with a call that reaches the gate. */
+/**
+ * Every read route on the REST mirror, with a call that reaches the gate.
+ *
+ * Hand-written on purpose — a list nobody typed cannot say *how* to call a
+ * route — but no longer trusted: the suite below asserts this list equals
+ * the routes derived from `McpController`'s own Nest metadata, so an
+ * eleventh `@Get` fails the build here until someone classifies it. A
+ * `toHaveLength(10)` could never do that; it passes happily while the new
+ * route goes ungated.
+ */
 const READ_ROUTES: [route: string, dep: DepName, call: (c: McpController) => Promise<unknown>][] = [
   ['GET /mcp/context', 'getContext', (c) => c.context(req)],
   ['GET /mcp/backlog-items', 'listBacklogItems', (c) => c.backlogItems(req, {} as never)],
@@ -82,10 +92,23 @@ const READ_ROUTES: [route: string, dep: DepName, call: (c: McpController) => Pro
   ['GET /mcp/issues/:issue/links', 'listLinks', (c) => c.links(req, 'ENG-1')],
 ];
 
-describe('MCP REST mirror — every read route checks the owner’s mcp.read', () => {
-  it('the enumeration covers all ten read routes', () => {
-    expect(READ_ROUTES).toHaveLength(10);
+describe('MCP REST mirror — the enumeration is the whole read surface', () => {
+  it('covers every @Get McpController declares — derived, not counted', () => {
+    const derived = mcpReadRoutes().map((r) => r.signature).sort();
+    const enumerated = READ_ROUTES.map(([route]) => route).sort();
+
+    // Equality both ways: a route added to the controller and forgotten here
+    // fails, and so does a route left here after the controller dropped it.
+    expect(enumerated).toEqual(derived);
   });
+
+  it('names a handler for each, so the derivation cannot be satisfied by an empty scan', () => {
+    expect(mcpReadRoutes().length).toBeGreaterThan(0);
+    expect(mcpReadRoutes().every((r) => typeof r.handler === 'string' && r.handler)).toBe(true);
+  });
+});
+
+describe('MCP REST mirror — every read route checks the owner’s mcp.read', () => {
 
   it.each(READ_ROUTES)('%s is refused for an owner without mcp.read', async (_name, dep, call) => {
     const stub = { execute: jest.fn() };

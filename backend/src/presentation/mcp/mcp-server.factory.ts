@@ -397,7 +397,14 @@ export class McpServerFactory {
           '`upload_file` lossy for big or high-resolution files). Run the returned `curl` line; it ' +
           'replies with JSON whose `url` is the stored file. Uploading does NOT attach anything: ' +
           'pass that `url` to `update_issue` (`attachments`, for a bug) or `add_comment` (`images`).',
-        annotations: { readOnlyHint: true },
+        // NOT read-only, despite returning only a URL: it mints a short-lived
+        // upload credential, is gated on `upload.create`, and a read-only key
+        // is refused it. Advertising `readOnlyHint` here told clients a write
+        // was side-effect-free — the unsafe direction for a client deciding
+        // what to auto-approve. Found by the derived tool-surface check in
+        // `mcp-permission-gate.spec.ts`, which compares the annotation
+        // against the gate each tool actually goes through.
+        annotations: {},
         inputSchema: {
           name: z
             .string()

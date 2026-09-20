@@ -19,6 +19,7 @@ import { DEFAULT_ROLES } from '@application/roles/domain/default-roles';
 import { ApiKeyScope } from '@application/api-keys/domain/api-key.enums';
 import type { McpActor } from '@application/mcp/use-cases';
 import { McpServerFactory } from './mcp-server.factory';
+import { mcpReadTools, mcpTools } from '../../../test/mcp-surface';
 
 /** A real resolver over the seeded catalogue — never a boolean stub. */
 function resolverFor(roleKey: string): PermissionResolver {
@@ -62,6 +63,59 @@ async function callTool(
   })._registeredTools;
   return registered[tool].handler(args, {});
 }
+
+/** Every read tool the factory registers, with a use-case stub name and
+ *  arguments good enough to reach the gate. Asserted against the factory's
+ *  own registry above, so it cannot fall behind `create()`. */
+const READ_TOOLS: [tool: string, useCase: string, args: unknown][] = [
+  ['list_workspace', 'getContext', {}],
+  ['search_issues', 'searchIssues', { q: 'login' }],
+  ['get_issue', 'getIssue', { issue: 'ENG-1' }],
+  ['list_comments', 'listComments', { issue: 'ENG-1' }],
+  ['list_backlog_items', 'listBacklogItems', {}],
+  ['list_links', 'listLinks', { issue: 'ENG-1' }],
+  ['list_cycles', 'listCycles', { team: 'Eng' }],
+  ['get_cycle_burndown', 'cycleBurndown', { team: 'Eng', cycle: 'C1' }],
+  ['get_team_velocity', 'velocity', { team: 'Eng' }],
+  ['get_bug_stats', 'bugStats', {}],
+];
+
+/**
+ * Every tool, classified by the gate it goes through. Hand-written — only a
+ * person can say which gate a tool *should* have — but checked against the
+ * factory's own registry below, so a new tool cannot slip in unclassified.
+ */
+const WRITE_TOOLS = [
+  'upload_file', 'create_upload_url', 'create_issue', 'update_issue', 'set_issue_status',
+  'add_comment', 'update_comment', 'create_backlog_item', 'create_doc', 'update_doc',
+  'link_issues', 'unlink_issues',
+];
+
+/** Tools behind `gatedDelete` — the delete scope on top of the permission. */
+const DELETE_TOOLS = ['delete_issue', 'delete_comment'];
+
+describe('MCP tools — the classification is the whole tool surface', () => {
+  it('every registered tool is classified as a read, a write or a delete', () => {
+    const derived = mcpTools().map((t) => t.name).sort();
+    const classified = [...READ_TOOLS.map(([t]) => t), ...WRITE_TOOLS, ...DELETE_TOOLS].sort();
+
+    // Equality both ways: a tool added to the factory and forgotten here
+    // fails the build naming itself, and a tool left here after the factory
+    // dropped it fails too. A hardcoded count catches neither.
+    expect(classified).toEqual(derived);
+  });
+
+  it('the read enumeration matches the tools that declare readOnlyHint', () => {
+    // The annotation is what a connected client is shown. A tool that says
+    // it is read-only but is gated as a write (or the reverse) is a bug in
+    // one of the two, and this is where it surfaces.
+    expect(READ_TOOLS.map(([t]) => t).sort()).toEqual(mcpReadTools().sort());
+  });
+
+  it('the derivation actually ran — an empty registry must not read as clean', () => {
+    expect(mcpTools().length).toBeGreaterThan(20);
+  });
+});
 
 describe('MCP write tools — key owner permission', () => {
   describe('a seeded developer (apikey.manage, no doc.write, no roadmap.write)', () => {
@@ -153,21 +207,6 @@ describe('MCP write tools — key owner permission', () => {
  * that catches a tool nobody remembered to gate.
  */
 describe('MCP read tools — key owner mcp.read', () => {
-  /** Every read tool the factory registers, with a use-case stub name and
-   *  arguments good enough to reach the gate. Keep in step with `create()`. */
-  const READ_TOOLS: [tool: string, useCase: string, args: unknown][] = [
-    ['list_workspace', 'getContext', {}],
-    ['search_issues', 'searchIssues', { q: 'login' }],
-    ['get_issue', 'getIssue', { issue: 'ENG-1' }],
-    ['list_comments', 'listComments', { issue: 'ENG-1' }],
-    ['list_backlog_items', 'listBacklogItems', {}],
-    ['list_links', 'listLinks', { issue: 'ENG-1' }],
-    ['list_cycles', 'listCycles', { team: 'Eng' }],
-    ['get_cycle_burndown', 'cycleBurndown', { team: 'Eng', cycle: 'C1' }],
-    ['get_team_velocity', 'velocity', { team: 'Eng' }],
-    ['get_bug_stats', 'bugStats', {}],
-  ];
-
   it.each(READ_TOOLS)(
     '%s is refused for an owner without mcp.read, before the use-case runs',
     async (tool, useCase, args) => {
