@@ -76,10 +76,23 @@ describe('PermissionGuard denial logging + response detail', () => {
     expect(warnSpy).not.toHaveBeenCalled();
   });
 
-  it('never logs on a plain allow (no @Requires/@Roles/@AuthenticatedOnly)', async () => {
+  it('names the route when it denies an undeclared one, and says so at error level', async () => {
+    const errorSpy = jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+    const request: Record<string, any> = { user, method: 'GET', originalUrl: '/v1/issues' };
+    const context = {
+      switchToHttp: () => ({ getRequest: () => request }),
+      getHandler: () => 'h',
+      getClass: () => 'c',
+    } as any;
     const g = new PermissionGuard(reflectorFor({}), resolver);
-    await g.canActivate(ctx(user));
-    expect(warnSpy).not.toHaveBeenCalled();
+    await expect(g.canActivate(context)).resolves.toBe(false);
+    // `error`, not `warn`: an undeclared route is a wiring bug to fix with a
+    // decorator, not a caller who lacks a permission.
+    expect(errorSpy).toHaveBeenCalledWith(
+      expect.objectContaining({ method: 'GET', path: '/v1/issues' }),
+    );
+    expect(request['permissionDenial']).toEqual({ code: 'PERMISSION_DENIED' });
+    errorSpy.mockRestore();
   });
 
   it('logs (without a permission key) when @Requires is present but there is no user', async () => {

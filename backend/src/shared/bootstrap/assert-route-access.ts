@@ -9,6 +9,20 @@ import { ROLES_KEY } from '@core/decorators/roles.decorator';
 
 const logger = new Logger('RouteAccess');
 
+/**
+ * Thrown to stop the boot when the route scan finds a declaration gap (or is
+ * itself untrustworthy) outside production. A named class so the outer
+ * `try/catch` — which exists to keep a *broken scan* from blocking boot — can
+ * tell this deliberate failure apart from an accidental one and rethrow it
+ * instead of logging it away.
+ */
+export class RouteAccessGapError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'RouteAccessGapError';
+  }
+}
+
 export interface RouteAccess {
   requires?: string[];
   /** `@RequiresAny(...)` — holding any one of these admits the caller. */
@@ -166,20 +180,40 @@ export function enumerateRoutes(app: INestApplication): RouteRef[] {
 }
 
 /**
- * Boot-time report of every route that declares neither `@Requires`, nor
- * legacy `@Roles`, nor `@Public` — the same permissive default
- * `PermissionGuard`'s step 4 still allows. Report-only in Part 1: a later
- * change upgrades this to throw outside production.
+ * True when a declaration gap must stop the boot. Outside production a gap is
+ * a developer's missing decorator, caught seconds after they wrote it, and
+ * refusing to start is the cheapest possible feedback. In production the same
+ * gap is already deployed, and refusing to start turns one unreachable route
+ * into a total outage for every other route in the app — strictly worse than
+ * serving the app with `PermissionGuard` denying that one route.
  *
- * Never fatal — same shape as `reportIndexBuildFailures` /
- * `reportTenantsWithoutRoles`: `main.ts` calls `bootstrap()` with no
- * `.catch()`, so an error here must not stop `app.listen()` from being
- * reached. A single unreadable controller is already handled inside
- * `enumerateRoutes` without losing the rest of the report; this outer
- * `try/catch` is the last-resort fallback for a failure in the walk itself
- * (e.g. `app.get(ModulesContainer)` throwing) — deliberately logged with
- * different wording, since "the whole scan didn't run" is a materially
- * different, worse case than "one controller was skipped."
+ * Pure. See `assert-route-access.spec.ts`.
+ */
+export const shouldFailBootOnGaps = (nodeEnv: string | undefined): boolean =>
+  nodeEnv !== 'production';
+
+/**
+ * Boot-time check that every route declares `@Requires`, `@RequiresAny`,
+ * `@AuthenticatedOnly` or `@Public` — the declarations `PermissionGuard`
+ * decides on before its now deny-by-default fallback.
+ *
+ * **Fatal outside production** (see {@link shouldFailBootOnGaps}): a gap means
+ * a route nobody can call, and a developer should learn that at boot rather
+ * than from a 403 in a support ticket. `main.ts` calls `bootstrap()` with no
+ * `.catch()`, so the throw surfaces as an unhandled rejection and the process
+ * never reaches `app.listen()`.
+ *
+ * **Never fatal in production**: the gap is logged at `error` with every
+ * offending route named, and the app boots and serves. The guard still denies
+ * the undeclared routes, so nothing is left open; declining to boot would only
+ * add an outage on top of that.
+ *
+ * A single unreadable controller is already handled inside `enumerateRoutes`
+ * without losing the rest of the report; this outer `try/catch` is the
+ * last-resort fallback for a failure in the walk itself (e.g.
+ * `app.get(ModulesContainer)` throwing) — deliberately logged with different
+ * wording, and deliberately non-fatal even outside production, since "the scan
+ * crashed" is not evidence of a gap and must not be turned into one.
  */
 export function reportRouteAccessGaps(app: INestApplication): void {
   try {
@@ -192,29 +226,48 @@ export function reportRouteAccessGaps(app: INestApplication): void {
     // healthy "0 of 199" and would sail straight through Part 2's planned
     // upgrade to throw on gaps, so this is a distinct, louder failure mode.
     if (isScanUntrustworthy(routes.length)) {
-      logger.error(
+      const message =
         `route-access scan only found ${routes.length} route(s) — expected at least `
-          + `${EXPECTED_ROUTE_FLOOR}. The scan itself is untrustworthy, not the app: `
-          + 'treat this as a broken check, not a clean result, and fix enumerateRoutes '
-          + 'before trusting its report.',
-      );
+        + `${EXPECTED_ROUTE_FLOOR}. The scan itself is untrustworthy, not the app: `
+        + 'treat this as a broken check, not a clean result, and fix enumerateRoutes '
+        + 'before trusting its report.';
+      logger.error(message);
+      // A broken scan is exactly as dangerous as a gap now that the guard
+      // denies by default: "0 gaps" from a scan that found nothing is a
+      // false all-clear. Fail the boot for it outside production too.
+      if (shouldFailBootOnGaps(process.env['NODE_ENV'])) {
+        throw new RouteAccessGapError(message);
+      }
       return;
     }
 
     const gaps = collectUndeclaredRoutes(routes);
 
     for (const gap of gaps) {
-      logger.warn(`${gap.method} ${gap.path} declares no @Requires, @Roles, or @Public`);
+      logger.error(`${gap.method} ${gap.path} declares no @Requires, @RequiresAny, `
+        + '@AuthenticatedOnly or @Public — PermissionGuard will deny every caller');
     }
     const summary = `${gaps.length} of ${routes.length} route(s) declare no access control`;
-    // A clean result (0 gaps) is the expected steady state Part 2 depends on —
-    // logging it at `warn` trains people to ignore the one line that matters.
+    // A clean result (0 gaps) is the steady state the deny-by-default guard
+    // depends on — logging it at `warn` trains people to ignore the one line
+    // that matters.
     if (gaps.length === 0) {
       logger.log(summary);
-    } else {
-      logger.warn(summary);
+      return;
+    }
+    logger.error(summary);
+    if (shouldFailBootOnGaps(process.env['NODE_ENV'])) {
+      throw new RouteAccessGapError(
+        `${summary}. PermissionGuard denies by default, so each of these routes is `
+        + 'unreachable. Declare access on every route listed above, then boot again.',
+      );
     }
   } catch (err) {
+    // Rethrow our own fail-the-boot error — the `try` is here to stop a broken
+    // *scan* from blocking boot, not to swallow the deliberate failure above.
+    if (err instanceof RouteAccessGapError) {
+      throw err;
+    }
     logger.error(
       'route-access check failed to run at all — skipping the whole report, not blocking boot.',
       err instanceof Error ? err.stack : String(err),

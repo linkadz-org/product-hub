@@ -66,9 +66,26 @@ describe('PermissionGuard', () => {
     await expect(g.canActivate(ctx(user))).resolves.toBe(true);
   });
 
-  it('allows when neither is present (Part 1 behaviour)', async () => {
+  it('DENIES when no access is declared at all (deny by default)', async () => {
     const g = new PermissionGuard(reflectorFor({}), resolver);
-    await expect(g.canActivate(ctx(user))).resolves.toBe(true);
+    await expect(g.canActivate(ctx(user))).resolves.toBe(false);
+    expect(resolver.can).not.toHaveBeenCalled();
+  });
+
+  it('denies an undeclared route for an unauthenticated caller too', async () => {
+    const g = new PermissionGuard(reflectorFor({}), resolver);
+    await expect(g.canActivate(ctx(undefined))).resolves.toBe(false);
+  });
+
+  it('treats a decorator called with no arguments as undeclared, not as a grant', async () => {
+    const g = new PermissionGuard(reflectorFor({ requires: [], requiresAny: [], roles: [] }), resolver);
+    await expect(g.canActivate(ctx(user))).resolves.toBe(false);
+    expect(resolver.can).not.toHaveBeenCalled();
+  });
+
+  it('still allows @Public after the flip — the first step runs before the fallback', async () => {
+    const g = new PermissionGuard(reflectorFor({ isPublic: true }), resolver);
+    await expect(g.canActivate(ctx(undefined))).resolves.toBe(true);
   });
 
   it('denies when there is no authenticated user', async () => {

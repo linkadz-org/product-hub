@@ -41,7 +41,12 @@ export interface PermissionDenial {
  *    to override it.
  * 4. else `@Roles(...)` → legacy role-name check, identical to the old
  *    `RolesGuard`.
- * 5. else → allow (unchanged for now; a later change flips this to deny).
+ * 5. else → **deny**. A route that declares nothing is not a public route;
+ *    it is an undeclared one, and the only safe reading of an undeclared
+ *    route is that nobody may call it. The boot check
+ *    (`assert-route-access.ts`) is the pair to this step: it refuses to start
+ *    the app outside production when any route would land here, so a missing
+ *    declaration is caught at boot rather than as a 403 in production.
  *
  * Metadata is always read from both the handler and the class, matching the
  * old `RolesGuard` — several controllers decorate at class level only.
@@ -171,6 +176,16 @@ export class PermissionGuard implements CanActivate {
       return true;
     }
 
-    return true;
+    // Deny by default. Reaching here means the route declared no access
+    // control at all — which the boot check will not let happen outside
+    // production — so this is a wiring bug, not a caller's fault. Say so
+    // separately from the ordinary permission denial above, because the fix
+    // is a decorator on a controller and not a role edit for the user.
+    this.logger.error({
+      message: 'Route declares no access control — denying by default',
+      method: request.method,
+      path: request.originalUrl ?? request.url,
+    });
+    return deny({ code: 'PERMISSION_DENIED' });
   }
 }

@@ -6,6 +6,7 @@ import {
   isScanUntrustworthy,
   joinPath,
   RouteRef,
+  shouldFailBootOnGaps,
 } from './assert-route-access';
 
 const route = (path: string, access = {}): RouteRef =>
@@ -86,6 +87,18 @@ describe('isScanUntrustworthy', () => {
   it('is trustworthy at or above the floor, well below the real ~199', () => {
     expect(isScanUntrustworthy(EXPECTED_ROUTE_FLOOR)).toBe(false);
     expect(isScanUntrustworthy(199)).toBe(false);
+  });
+});
+
+describe('shouldFailBootOnGaps', () => {
+  it('fails the boot outside production — a gap is a missing decorator, caught at once', () => {
+    expect(shouldFailBootOnGaps('development')).toBe(true);
+    expect(shouldFailBootOnGaps('test')).toBe(true);
+    expect(shouldFailBootOnGaps(undefined)).toBe(true);
+  });
+
+  it('does NOT fail the boot in production — refusing to start would be a total outage', () => {
+    expect(shouldFailBootOnGaps('production')).toBe(false);
   });
 });
 
