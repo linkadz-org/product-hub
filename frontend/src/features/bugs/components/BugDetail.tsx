@@ -30,6 +30,7 @@ import {
   FavouriteKind,
   IssueKind,
   TeamIssueType,
+  Permission,
 } from '@/types/enums';
 import { useUsers } from '@/features/users/api';
 import { IssueDetail, PropField, PropSection, PropValue } from '@/features/issues/IssueDetail';
@@ -70,7 +71,11 @@ interface BugDetailProps {
  * pane; the route page wraps this with the breadcrumb + Esc handling.
  */
 export function BugDetail({ bugId, onDeleted, menuTarget = 'header', dense = false }: BugDetailProps) {
-  const { user, canManageDelivery: isAdmin, canEditDelivery: canWrite } = useAuth();
+  const { user, has, canEditDelivery: canWrite } = useAuth();
+  // Three separate powers that used to share one `team.manage` alias: moderating
+  // the thread, deleting the bug, and setting its assignees.
+  const canModerate = has(Permission.COMMENT_MODERATE);
+  const canDelete = has(Permission.ISSUE_DELETE_BUG);
 
   const { data: bug, isLoading } = useBug(bugId);
   const update = useUpdateBug();
@@ -151,7 +156,7 @@ export function BugDetail({ bugId, onDeleted, menuTarget = 'header', dense = fal
       createdAt={bug.createdAt}
       createdLabel={t('bugs.reportedThis')}
       canWrite={canWrite}
-      isAdmin={isAdmin}
+      canModerate={canModerate}
       currentUserId={user?.id}
       users={users}
       onSaveTitle={(title) => save({ title })}
@@ -210,7 +215,7 @@ export function BugDetail({ bugId, onDeleted, menuTarget = 'header', dense = fal
       menuTarget={menuTarget}
       menuItems={[
         ...(canWrite ? [markAsItem] : []),
-        ...(isAdmin
+        ...(canDelete
           ? [
               {
                 label: t('bugs.delete'),
@@ -269,7 +274,7 @@ export function BugDetail({ bugId, onDeleted, menuTarget = 'header', dense = fal
                 multiple
                 value={bug.assignees.map((a) => a.id)}
                 onChange={(ids) => save({ assigneeIds: ids })}
-                readOnly={!isAdmin}
+                readOnly={!canWrite}
                 fallbackNames={fallbackNames(bug.assignees)}
                 aria-label={t('bugs.assignee')}
               />

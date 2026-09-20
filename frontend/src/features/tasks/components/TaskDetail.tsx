@@ -45,6 +45,7 @@ import { rootsOf } from '@/features/issues/issueTree';
 import { ParentPropField } from '@/features/issues/ParentPropField';
 import { BacklogItemPropField } from '@/features/issues/BacklogItemPropField';
 import { SubtaskSection } from './SubtaskSection';
+import { Permission } from '@/types/enums';
 
 /** Local calendar day (`YYYY-MM-DD`) — string-compared to the end date so
  * timezones never shift the overdue boundary. */
@@ -72,7 +73,10 @@ interface TaskDetailProps {
  * and a sub-task peek renders it inside a drawer.
  */
 export function TaskDetail({ taskId, onDeleted, menuTarget = 'header', dense = false }: TaskDetailProps) {
-  const { user, canManageDelivery: isAdmin, canEditDelivery: canWrite } = useAuth();
+  const { user, has, canEditDelivery: canWrite } = useAuth();
+  // Editing someone else's comment is `comment.moderate`, which is what the
+  // backend checks — not "manages teams".
+  const canModerate = has(Permission.COMMENT_MODERATE);
 
   const { data: task, isLoading } = useTask(taskId);
   const update = useUpdateTask();
@@ -161,7 +165,7 @@ export function TaskDetail({ taskId, onDeleted, menuTarget = 'header', dense = f
       createdAt={task.createdAt}
       createdLabel={t('tasks.createdThis')}
       canWrite={canWrite}
-      isAdmin={isAdmin}
+      canModerate={canModerate}
       currentUserId={user?.id}
       users={users}
       onSaveTitle={(title) => save({ title })}

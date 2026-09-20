@@ -120,7 +120,7 @@ export function SubtaskSection({
   onLinkExisting,
   className,
 }: SubtaskSectionProps) {
-  const { user, canManageDelivery: isAdmin, canEditDelivery: canWrite } = useAuth();
+  const { user, canEditDelivery: canWrite } = useAuth();
 
   // Spans both kinds: a backlog item lists its linked tasks *and* bugs.
   const { data, isLoading } = useIssues(query);
@@ -314,7 +314,7 @@ export function SubtaskSection({
 
           {/* Assignee */}
           <div className="flex min-w-0 flex-1 items-center sm:flex-none">
-            {isAdmin ? (
+            {canWrite ? (
               <AssigneeField
                 multiple
                 value={assigneeIds}

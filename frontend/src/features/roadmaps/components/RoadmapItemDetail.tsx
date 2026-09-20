@@ -61,6 +61,7 @@ import { useReplaceRoadmapItems, useRoadmap } from '../api';
 import { useRoadmapSprints } from '../useRoadmapSprints';
 import { sprintMoveRows, useSprintMove } from '../useSprintMove';
 import { BACKLOG_TEMPLATES } from '../backlogTemplates';
+import { Permission } from '@/types/enums';
 
 /** RICE inputs, in order, with the field key + help copy. */
 const RICE_FIELDS = [
@@ -111,7 +112,12 @@ export function RoadmapItemDetail({
   menuTarget = 'header',
   dense = false,
 }: RoadmapItemDetailProps) {
-  const { user, canManageDelivery, canEditDelivery: canWrite, isAdmin } = useAuth();
+  const { user, has, canEditDelivery: canWrite } = useAuth();
+  // Assignees are one field of the item like any other, so they ride the same
+  // `roadmap.write` the API puts on the update route — not `team.manage`, which
+  // left a roadmap.write role able to edit everything here *except* assignees.
+  const canEditItem = has(Permission.ROADMAP_WRITE);
+  const canModerate = has(Permission.COMMENT_MODERATE);
 
   const { data: roadmap, isLoading } = useRoadmap(roadmapId);
   const replaceItems = useReplaceRoadmapItems();
@@ -390,7 +396,7 @@ export function RoadmapItemDetail({
             multiple
             value={item.assignees.map((a) => a.id)}
             onChange={(ids) => save({ assignees: ids.map(toAssignee) })}
-            readOnly={!canManageDelivery}
+            readOnly={!canEditItem}
             placeholder={t('roadmaps.addAssignee')}
             fallbackNames={fallbackNames(item.assignees)}
             aria-label={t('roadmaps.assignees')}
@@ -620,7 +626,7 @@ export function RoadmapItemDetail({
             source={{ kind: 'roadmapItem', roadmapId: roadmap.id, id: item.id }}
             users={users}
             canWrite={canWrite}
-            isAdmin={isAdmin}
+            canModerate={canModerate}
             currentUserId={user?.id}
           />
         </div>

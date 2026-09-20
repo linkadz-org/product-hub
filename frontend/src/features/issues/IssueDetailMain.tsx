@@ -38,7 +38,8 @@ export interface IssueDetailMainProps {
   createdAt: string;
   createdLabel: string;
   canWrite: boolean;
-  isAdmin: boolean;
+  /** May moderate the thread — `comment.moderate`. */
+  canModerate: boolean;
   currentUserId?: string;
   /** People who can be @-mentioned in a comment. */
   users: Person[];
@@ -98,7 +99,7 @@ export function IssueDetailMain({
   createdAt,
   createdLabel,
   canWrite,
-  isAdmin,
+  canModerate,
   currentUserId,
   users,
   comments,
@@ -286,7 +287,7 @@ export function IssueDetailMain({
             source={subject === 'bug' ? { kind: 'bug', id: issueId } : { kind: 'task', id: issueId }}
             users={users}
             canWrite={canWrite}
-            isAdmin={isAdmin}
+            canModerate={canModerate}
             currentUserId={currentUserId}
             comments={comments}
             // The issue's creation opens the change log, so it lives in the
