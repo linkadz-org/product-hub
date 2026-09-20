@@ -45,10 +45,20 @@ export class ToggleReactionUseCase
 
     if (req.targetType === ReactionTargetType.Issue) {
       const issue = await this.issues.findById(req.targetId);
-      // An issue of a kind this caller may not read is 'Not found' — the same
-      // answer a deleted one gives, so the difference can't be measured.
-      if (issue && issue.tenantId === req.tenantId
-        && !mayReadIssueOfKind(req.readableKinds, issue.kind)) {
+      // One answer for every issue this caller cannot react to: missing,
+      // deleted, another workspace's, or a kind they may not read.
+      //
+      // The ghost case has to refuse too, and not only for tidiness. When it
+      // fell through, an existing bug answered 'Not found' while an id
+      // matching no issue answered 200 — so the refusal itself confirmed
+      // BUG-1 exists, which is the oracle the kind check was added to close.
+      // It is also plainly wrong on its own: a reaction row against a target
+      // that does not exist is a dangling write.
+      if (
+        !issue
+        || issue.tenantId !== req.tenantId
+        || !mayReadIssueOfKind(req.readableKinds, issue.kind)
+      ) {
         return Result.fail('Not found');
       }
     }

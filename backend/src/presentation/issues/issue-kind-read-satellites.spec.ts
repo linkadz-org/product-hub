@@ -36,10 +36,10 @@ function auth(): JwtPayload {
   return { tenantId: TENANT, userId: ME, name: 'Me', role: 'custom' as Role } as JwtPayload;
 }
 
-function issueOf(kind: IssueKind, shortId: string): IssueEntity {
+function issueOf(kind: IssueKind, shortId: string, tenantId = TENANT): IssueEntity {
   const created = IssueEntity.create({
     kind,
-    tenantId: TENANT,
+    tenantId,
     teamId: 'team-1',
     title: `${kind} ${shortId}`,
     createdBy: 'user-other',
@@ -121,11 +121,14 @@ describe('kind-aware reads on the paths that reach an issue by id', () => {
   });
 
   describe('reactions on an issue', () => {
-    function controller(issue: IssueEntity, perms: Permission[]): ReactionsController {
+    const added: unknown[] = [];
+    function controller(issue: IssueEntity | null, perms: Permission[]): ReactionsController {
       const reactions = {
         findByTarget: async () => [],
         findOne: async () => null,
-        add: async () => undefined,
+        add: async (r: unknown) => {
+          added.push(r);
+        },
         removeById: async () => undefined,
       };
       const issues = { findById: async () => issue };
@@ -163,6 +166,67 @@ describe('kind-aware reads on the paths that reach an issue by id', () => {
           emoji: '👍',
         } as never),
       ).resolves.toEqual([]);
+    });
+
+    // The pair that matters. Covering only the bug case is what let the hole
+    // through: an existing bug answered 404 while an id matching *no* issue
+    // answered 200, so the 404 itself told the caller BUG-1 exists.
+    it('answers a ghost id exactly as it answers an existing bug — both 404', async () => {
+      const onBug = controller(issueOf(IssueKind.BUG, 'BUG-1'), TASK_ONLY);
+      const onGhost = controller(null, TASK_ONLY);
+      const body = (targetId: string) => ({
+        targetType: ReactionTargetType.Issue,
+        targetId,
+        emoji: '👍',
+      });
+
+      const bug = await onBug.toggle(auth(), body('BUG-1') as never).catch((e: unknown) => e);
+      const ghost = await onGhost.toggle(auth(), body('nope') as never).catch((e: unknown) => e);
+
+      expect(bug).toBeInstanceOf(EntityNotFoundException);
+      expect(ghost).toBeInstanceOf(EntityNotFoundException);
+      expect((ghost as Error).message).toEqual((bug as Error).message);
+    });
+
+    it('writes no reaction row against a target that does not exist', async () => {
+      added.length = 0;
+      const c = controller(null, [...TASK_ONLY, Permission.ISSUE_READ_BUG]);
+      await expect(
+        c.toggle(auth(), {
+          targetType: ReactionTargetType.Issue,
+          targetId: 'nope',
+          emoji: '👍',
+        } as never),
+      ).rejects.toBeInstanceOf(EntityNotFoundException);
+      expect(added).toEqual([]);
+    });
+
+    // A deleted issue is a ghost id — `findById` returns null for both — so the
+    // commit message's claim ("the same answer a deleted one gives") is only
+    // true once the ghost branch refuses too.
+    it('answers a deleted issue the same way', async () => {
+      const c = controller(null, [...TASK_ONLY, Permission.ISSUE_READ_BUG]);
+      await expect(
+        c.toggle(auth(), {
+          targetType: ReactionTargetType.Issue,
+          targetId: 'deleted-issue-id',
+          emoji: '👍',
+        } as never),
+      ).rejects.toBeInstanceOf(EntityNotFoundException);
+    });
+
+    // Tenant isolation, same answer: another workspace's issue id must not
+    // become a reaction row in yours.
+    it("refuses another workspace's issue id with the same 404", async () => {
+      const foreign = issueOf(IssueKind.TASK, 'TSK-9', 'other-tenant');
+      const c = controller(foreign, [...TASK_ONLY, Permission.ISSUE_READ_BUG]);
+      await expect(
+        c.toggle(auth(), {
+          targetType: ReactionTargetType.Issue,
+          targetId: 'TSK-9',
+          emoji: '👍',
+        } as never),
+      ).rejects.toBeInstanceOf(EntityNotFoundException);
     });
   });
 });
