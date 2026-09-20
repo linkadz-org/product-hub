@@ -23,6 +23,7 @@ import {
   WEBHOOK_PROVIDERS,
   WebhookEvent,
   WebhookProvider,
+  Permission,
 } from '@/types/enums';
 import type { WebhookConfig, WebhookMemberMapping } from '@/types/dto';
 import { useSettings, useUpdateWebhooks } from '@/features/settings/api';
@@ -104,9 +105,9 @@ function clean(h: WebhookConfig): WebhookConfig {
  * mapping so assignees/mentions get @pinged in their platform. Saved together.
  */
 export function WebhooksSection() {
-  const { isAdmin } = useAuth();
+  const { has } = useAuth();
   const { data, isLoading } = useSettings();
-  const { data: users } = useUsers({ limit: 100 }, isAdmin);
+  const { data: users } = useUsers({ limit: 100 }, has(Permission.USER_READ));
   const save = useUpdateWebhooks();
   const [byProvider, setByProvider] = useState<ByProvider>(() => seed([]));
   // Snapshot of the last-saved state, captured at seed time. A fresh seed() can't

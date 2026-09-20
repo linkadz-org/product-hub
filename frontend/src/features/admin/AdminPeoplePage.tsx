@@ -18,7 +18,7 @@ import { UserAvatar } from '@/components/UserAvatar';
 import { formatDateTime, timeAgo } from '@/lib/format';
 import { t } from '@/i18n';
 import { PageHeader } from '@/layouts/headers/PageHeader';
-import { ROLE_LABEL, Role } from '@/types/enums';
+import { Permission, ROLE_LABEL, Role } from '@/types/enums';
 import { useDeleteUser, useUpdateUser, useUsers } from '@/features/users/api';
 import { InvitePersonDialog } from '@/features/users/InvitePersonDialog';
 import { CenteredPageLayout } from '@/layouts/shared';
@@ -53,15 +53,19 @@ function LastOnline({ at }: { at?: string | null }) {
 }
 
 export function AdminPeoplePage() {
-  const { user, isAdmin } = useAuth();
-  const { data, isLoading } = useUsers({ limit: 100 }, isAdmin);
+  // Inviting, editing a role, resetting a password and removing a member are
+  // all `user.manage` (users.controller.ts:140,172,202,219). The list itself is
+  // the laxer `user.read`, but it is unreachable without the page.
+  const { user, has } = useAuth();
+  const canManageUsers = has(Permission.USER_MANAGE);
+  const { data, isLoading } = useUsers({ limit: 100 }, canManageUsers);
   const updateUser = useUpdateUser();
   const deleteUser = useDeleteUser();
 
   const [open, setOpen] = useState(false);
   const [resetUser, setResetUser] = useState<{ id: string; name: string } | null>(null);
 
-  if (!isAdmin)
+  if (!canManageUsers)
     return (
       <div className="rounded-xl border border-dashed p-8 text-center text-muted-foreground">
         Admins only.
