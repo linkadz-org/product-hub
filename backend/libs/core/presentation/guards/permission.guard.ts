@@ -1,12 +1,16 @@
-import { CanActivate, ExecutionContext, Injectable, Logger } from '@nestjs/common';
+import { CanActivate, ExecutionContext, Inject, Injectable, Logger } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
-import { Permission, Role } from '@core/interfaces';
+import {
+  IPermissionResolver,
+  PERMISSION_RESOLVER,
+  Permission,
+  Role,
+} from '@core/interfaces';
 import { AUTHENTICATED_ONLY_KEY } from '@core/decorators/authenticated-only.decorator';
 import { IS_PUBLIC_KEY } from '@core/decorators/public.decorator';
 import { REQUIRES_ANY_KEY } from '@core/decorators/requires-any.decorator';
 import { REQUIRES_KEY } from '@core/decorators/requires.decorator';
 import { ROLES_KEY } from '@core/decorators/roles.decorator';
-import { PermissionResolver } from '@core/presentation/permission-resolver.service';
 
 /**
  * The shape a denial leaves on the request object, for {@link AllExceptionsFilter}
@@ -26,7 +30,7 @@ export interface PermissionDenial {
  *    flips the final fallback (5) to deny, and every public route depends on
  *    this step running first.
  * 2. `@Requires(...)` → every listed permission must be held (AND), checked
- *    against {@link PermissionResolver}. A route may additionally (or
+ *    against {@link IPermissionResolver}. A route may additionally (or
  *    instead) carry `@RequiresAny(...)`, which admits a caller holding **at
  *    least one** of its permissions — opt-in per route, for the routes that
  *    then narrow their result to the subset the caller may read (see
@@ -51,7 +55,11 @@ export class PermissionGuard implements CanActivate {
 
   constructor(
     private readonly reflector: Reflector,
-    private readonly permissionResolver: PermissionResolver,
+    // Required, never `@Optional()`: an optional dependency on an
+    // authorization check is fail-open — a missing provider would make the
+    // check evaluate to "no service, so allow". Unbound, this fails loudly
+    // at boot instead.
+    @Inject(PERMISSION_RESOLVER) private readonly permissionResolver: IPermissionResolver,
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
