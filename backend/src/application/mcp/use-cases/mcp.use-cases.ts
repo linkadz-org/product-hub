@@ -7,6 +7,7 @@ import { PaginationDto } from '@module-shared/modules/pagination/pagination.dto'
 import { CreateIssueUseCase } from '@application/issues/use-cases/create-issue.use-case';
 import { GetIssuesUseCase } from '@application/issues/use-cases/get-issues.use-case';
 import { GetIssueUseCase } from '@application/issues/use-cases/get-issue.use-case';
+import { ALL_ISSUE_KINDS } from '@application/issues/domain/issue-read-access';
 import { UpdateIssueUseCase } from '@application/issues/use-cases/update-issue.use-case';
 import { SetIssueStatusUseCase } from '@application/issues/use-cases/set-issue-status.use-case';
 import { DeleteIssueUseCase } from '@application/issues/use-cases/delete-issue.use-case';
@@ -466,6 +467,10 @@ export class McpGetIssueUseCase
       tenantId: actor.tenantId,
       requesterId: actor.userId,
       isAdmin,
+      // MCP is gated on the key owner's `mcp.read` (plus the key's scope), not
+      // on the per-kind issue reads — see the Task 12 report. Both kinds,
+      // explicitly, so the choice is visible here rather than implied.
+      readableKinds: ALL_ISSUE_KINDS,
     });
     if (found.isFailure) return Result.fail(found.error as string);
     const { issue, parent } = found.getValue();
@@ -483,6 +488,8 @@ export class McpGetIssueUseCase
         tenantId: actor.tenantId,
         userId: '',
         query: { parentId: [issueId], page: 1, limit: INLINE_CAP } as QueryIssueDto,
+        // See above: MCP does not split issue reads by kind.
+        readableKinds: ALL_ISSUE_KINDS,
       })
     ).getValue();
 
@@ -829,6 +836,8 @@ export class McpDeleteIssueUseCase
           tenantId: actor.tenantId,
           userId: '',
           query: { parentId: [issueId], page: 1, limit: INLINE_CAP } as QueryIssueDto,
+          // See above: MCP does not split issue reads by kind.
+          readableKinds: ALL_ISSUE_KINDS,
         })
       ).getValue().data;
       const shown = visible.map((k) => `${k.shortId} · ${k.title}`).join(', ');
@@ -911,6 +920,10 @@ export class McpListCommentsUseCase
       tenantId: actor.tenantId,
       requesterId: actor.userId,
       isAdmin,
+      // MCP is gated on the key owner's `mcp.read` (plus the key's scope), not
+      // on the per-kind issue reads — see the Task 12 report. Both kinds,
+      // explicitly, so the choice is visible here rather than implied.
+      readableKinds: ALL_ISSUE_KINDS,
     });
     if (found.isFailure) return Result.fail(found.error as string);
 
@@ -1474,6 +1487,9 @@ export class McpSearchIssuesUseCase
     const result = await this.getIssues.execute({
       tenantId: actor.tenantId,
       userId: '',
+      // MCP is gated on the key owner's `mcp.read`, not on the per-kind issue
+      // reads — see the Task 12 report.
+      readableKinds: ALL_ISSUE_KINDS,
       query: {
         search: dto.search,
         kind: dto.kind ? [dto.kind] : undefined,
@@ -1599,6 +1615,10 @@ export class McpLinkIssuesUseCase
       tenantId: actor.tenantId,
       requesterId: actor.userId,
       isAdmin,
+      // MCP is gated on the key owner's `mcp.read` (plus the key's scope), not
+      // on the per-kind issue reads — see the Task 12 report. Both kinds,
+      // explicitly, so the choice is visible here rather than implied.
+      readableKinds: ALL_ISSUE_KINDS,
     });
     if (fromR.isFailure) return Result.fail(`Issue "${dto.from}" not found`);
     const { issue: from } = fromR.getValue();
@@ -1607,6 +1627,10 @@ export class McpLinkIssuesUseCase
       tenantId: actor.tenantId,
       requesterId: actor.userId,
       isAdmin,
+      // MCP is gated on the key owner's `mcp.read` (plus the key's scope), not
+      // on the per-kind issue reads — see the Task 12 report. Both kinds,
+      // explicitly, so the choice is visible here rather than implied.
+      readableKinds: ALL_ISSUE_KINDS,
     });
     if (toR.isFailure) return Result.fail(`Issue "${dto.to}" not found`);
     const { issue: to } = toR.getValue();
@@ -1678,6 +1702,10 @@ export class McpListLinksUseCase
       tenantId: actor.tenantId,
       requesterId: actor.userId,
       isAdmin,
+      // MCP is gated on the key owner's `mcp.read` (plus the key's scope), not
+      // on the per-kind issue reads — see the Task 12 report. Both kinds,
+      // explicitly, so the choice is visible here rather than implied.
+      readableKinds: ALL_ISSUE_KINDS,
     });
     if (found.isFailure) return Result.fail(found.error as string);
 

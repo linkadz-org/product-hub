@@ -15,6 +15,7 @@ import { IssueMapper } from '@application/issues/mappers/issue.mapper';
 import { IssueResponseDto } from '@application/issues/dtos/issue.response.dto';
 import { QueryIssueDto } from '@application/issues/dtos/query-issue.dto';
 import { IssueKind } from '@application/issues/domain/enums/issue.enums';
+import { ALL_ISSUE_KINDS } from '@application/issues/domain/issue-read-access';
 import { GetIssueCommentsUseCase } from '@application/activity/use-cases';
 import { CommentMapper } from '@application/activity/mappers/comment.mapper';
 import { CommentResponseDto } from '@application/activity/dtos/comment.response.dto';
@@ -61,6 +62,9 @@ export class PublicTeamsController {
       tenantId,
       userId: '',
       query: { teamId, kind: [kind] } as QueryIssueDto,
+      // Same as above: a share link is scoped by its token, not by a role's
+      // per-kind reads — and `kind` here is already the shared team's own.
+      readableKinds: ALL_ISSUE_KINDS,
     });
     const items = IssueMapper.toResponseDtoArray(issues.getValue().data);
     // Nothing on a shared board is editable, but the flag must still tell the
@@ -91,7 +95,16 @@ export class PublicTeamsController {
     // comments of other items in the same workspace. isVisibleTo('', false) is
     // true for a team task/bug but false for a personal task, so a personal ref
     // can't be read through a shared team link.
-    const issue = await this.getIssue.execute({ id: itemId, tenantId, requesterId: '', isAdmin: false });
+    const issue = await this.getIssue.execute({
+      id: itemId,
+      tenantId,
+      requesterId: '',
+      isAdmin: false,
+      // A share link has no user and therefore no role: what it exposes is
+      // decided by the token (the shared team's own board), not by the
+      // per-kind issue reads. Both kinds, explicitly.
+      readableKinds: ALL_ISSUE_KINDS,
+    });
     if (issue.isFailure || issue.getValue().issue.teamId !== teamId) throw gone();
 
     // Bugs and tasks share one comment thread keyed by the issue id.

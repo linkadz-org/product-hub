@@ -2,6 +2,8 @@ import { Inject, Injectable } from '@nestjs/common';
 import { IUsecaseExecute } from '@core/interfaces';
 import { Result } from '@shared/logic/result';
 import { IssueEntity } from '../domain/entities/issue.entity';
+import { IssueKind } from '../domain/enums/issue.enums';
+import { mayReadIssueOfKind } from '../domain/issue-read-access';
 import { IIssueRepository } from '../repositories/issue.repository';
 
 export interface GetIssueRequest {
@@ -10,6 +12,13 @@ export interface GetIssueRequest {
   /** The caller — a personal task is only readable by its owner or an admin. */
   requesterId: string;
   isAdmin: boolean;
+  /**
+   * The kinds this caller may read — `issue.read.task` and `issue.read.bug`
+   * are separate permissions, so a role can hold one without the other.
+   * Required, never optional: an omitted list would read as "everything" and
+   * hand a task-only role every bug in the workspace.
+   */
+  readableKinds: readonly IssueKind[];
 }
 
 /**
@@ -35,6 +44,7 @@ export class GetIssueUseCase implements IUsecaseExecute<GetIssueRequest, Result<
     tenantId,
     requesterId,
     isAdmin,
+    readableKinds,
   }: GetIssueRequest): Promise<Result<IssueWithParent>> {
     // `id` is the URL ref: a shortId (TSK-7 / BUG-12) or a legacy uuid.
     const issue = await this.issues.findByRef(tenantId, id);
@@ -42,6 +52,10 @@ export class GetIssueUseCase implements IUsecaseExecute<GetIssueRequest, Result<
     // A personal task is private to its owner (+ admins). Report "not found"
     // rather than "forbidden" so a stranger can't even confirm the ref exists.
     if (!issue.isVisibleTo(requesterId, isAdmin)) return Result.fail('Issue not found');
+    // ...and the same answer when the caller may not read this *kind*. 'Not
+    // found', never 'forbidden': a 403 here would confirm BUG-4127 exists to
+    // somebody who is not allowed to know that.
+    if (!mayReadIssueOfKind(readableKinds, issue.kind)) return Result.fail('Issue not found');
 
     // The parent goes through the same tenant scope and the same visibility
     // rule, so a crumb can't leak the title of a private task the caller isn't
@@ -50,7 +64,10 @@ export class GetIssueUseCase implements IUsecaseExecute<GetIssueRequest, Result<
 
     return Result.ok({
       issue,
-      parent: parent?.isVisibleTo(requesterId, isAdmin) ? parent : null,
+      parent:
+        parent?.isVisibleTo(requesterId, isAdmin) && mayReadIssueOfKind(readableKinds, parent.kind)
+          ? parent
+          : null,
     });
   }
 }

@@ -9,7 +9,7 @@ import {
   Query,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
-import { AuthUser, Requires } from '@core/decorators';
+import { AuthUser, Requires, RequiresAny } from '@core/decorators';
 import { JwtPayload, Permission } from '@core/interfaces';
 import { PermissionResolver } from '@core/presentation/permission-resolver.service';
 import { EntityNotFoundException } from '@core/exceptions';
@@ -28,6 +28,8 @@ import { UpdateIssueStatusDto } from '@application/issues/dtos/update-issue-stat
 import { QueryIssueDto } from '@application/issues/dtos/query-issue.dto';
 import { IssueResponseDto } from '@application/issues/dtos/issue.response.dto';
 import { IssueMapper } from '@application/issues/mappers';
+import { IssueKind } from '@application/issues/domain/enums/issue.enums';
+import { readableIssueKinds } from '@application/issues/domain/issue-read-access';
 
 /**
  * The unified issues API — one endpoint for both tasks and bugs, told apart by
@@ -64,13 +66,21 @@ export class IssuesController {
     return this.permissions.can(auth.tenantId, auth.userId, Permission.ISSUE_PERSONAL_ANY);
   }
 
+  /**
+   * Which of the two kinds this caller may read. `@RequiresAny` has already
+   * refused a caller holding neither, so this is never empty on these routes
+   * — but it is resolved from the database either way, never assumed.
+   */
+  private async readableKinds(auth: JwtPayload): Promise<IssueKind[]> {
+    return readableIssueKinds(await this.permissions.permissionsFor(auth.tenantId, auth.userId));
+  }
+
   @Get()
-  // Part 2: kind-aware. Bugs and tasks share this route (`?kind=`), so for now a
-  // caller must hold both read permissions; a later plan makes this route
-  // kind-aware, at which point holding only one of the two must be enough to
-  // read that kind. All five seeded roles hold both today, so this is a
-  // no-op on today's verdict.
-  @Requires(Permission.ISSUE_READ_TASK, Permission.ISSUE_READ_BUG)
+  // Kind-aware: bugs and tasks share this route (`?kind=`), and the two are
+  // separate permissions. Holding *either* admits the caller; the use-case
+  // then narrows `query.kind` to the subset they may read, inside the Mongo
+  // filter, so `total` never counts rows they cannot open.
+  @RequiresAny(Permission.ISSUE_READ_TASK, Permission.ISSUE_READ_BUG)
   @ApiOperation({ summary: 'List issues (filter by kind, team, assignee, status, backlog item…)' })
   async list(
     @AuthUser() auth: JwtPayload,
@@ -80,6 +90,7 @@ export class IssuesController {
       tenantId: auth.tenantId,
       userId: auth.userId,
       query,
+      readableKinds: await this.readableKinds(auth),
     });
     const { data, total, page, limit } = result.getValue();
     return ServiceResponse.paginate(IssueMapper.toResponseDtoArray(data), total, page, limit);
@@ -103,8 +114,10 @@ export class IssuesController {
   }
 
   @Get(':id')
-  // Part 2: kind-aware — same placeholder as the list route above.
-  @Requires(Permission.ISSUE_READ_TASK, Permission.ISSUE_READ_BUG)
+  // Kind-aware, and deliberately a **404** when the loaded issue is of a kind
+  // this caller may not read — not a 403, which would confirm the issue
+  // exists. See `GetIssueUseCase`.
+  @RequiresAny(Permission.ISSUE_READ_TASK, Permission.ISSUE_READ_BUG)
   @ApiOperation({ summary: 'Get an issue' })
   async findOne(
     @AuthUser() auth: JwtPayload,
@@ -115,6 +128,7 @@ export class IssuesController {
       tenantId: auth.tenantId,
       requesterId: auth.userId,
       isAdmin: await this.canReachAnyPersonalIssue(auth),
+      readableKinds: await this.readableKinds(auth),
     });
     if (result.isFailure) throw new EntityNotFoundException(result.error as string);
     // The one read that carries the parent, so a detail page can name it rather

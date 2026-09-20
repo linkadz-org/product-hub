@@ -1,6 +1,7 @@
 import { GetIssueUseCase } from './get-issue.use-case';
 import { IssueEntity } from '../domain/entities/issue.entity';
 import { IssueKind } from '../domain/enums/issue.enums';
+import { ALL_ISSUE_KINDS } from '../domain/issue-read-access';
 
 const makeIssue = (over: Partial<Parameters<typeof IssueEntity.create>[0]> = {}) =>
   IssueEntity.create({
@@ -23,7 +24,14 @@ const build = (byRef: Record<string, IssueEntity>) => {
 };
 
 describe('GetIssueUseCase parent resolution', () => {
-  const read = { tenantId: 't1', requesterId: 'u1', isAdmin: false };
+  // These fixtures are all bugs; the caller here may read both kinds, so the
+  // kind gate (covered in issues-kind-read.spec.ts) is out of the way.
+  const read = {
+    tenantId: 't1',
+    requesterId: 'u1',
+    isAdmin: false,
+    readableKinds: ALL_ISSUE_KINDS,
+  };
 
   it('resolves the parent so a sub-issue can name it', async () => {
     // The whole point: `parentId` on its own is an opaque id, so every surface

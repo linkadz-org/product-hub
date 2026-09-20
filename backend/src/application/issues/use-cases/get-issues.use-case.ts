@@ -3,6 +3,8 @@ import { IUsecaseExecute } from '@core/interfaces';
 import { Result } from '@shared/logic/result';
 import { ITeamRepository } from '@application/teams/repositories/team.repository';
 import { CycleSchedulerService } from '@application/cycles/services/cycle-scheduler.service';
+import { IssueKind } from '../domain/enums/issue.enums';
+import { narrowIssueKinds } from '../domain/issue-read-access';
 import { QueryIssueDto } from '../dtos/query-issue.dto';
 import { IssuePaginationResponse, IIssueRepository } from '../repositories/issue.repository';
 
@@ -11,6 +13,11 @@ export interface GetIssuesRequest {
   /** The caller — used to scope a `personal` query to their own private board. */
   userId: string;
   query: QueryIssueDto;
+  /**
+   * The kinds this caller may read (`issue.read.task` / `issue.read.bug`).
+   * Required, never optional — an omitted list would read as "everything".
+   */
+  readableKinds: readonly IssueKind[];
 }
 
 @Injectable()
@@ -23,7 +30,27 @@ export class GetIssuesUseCase
     private readonly cycleScheduler: CycleSchedulerService,
   ) {}
 
-  async execute({ tenantId, userId, query }: GetIssuesRequest): Promise<Result<IssuePaginationResponse>> {
+  async execute({
+    tenantId,
+    userId,
+    query,
+    readableKinds,
+  }: GetIssuesRequest): Promise<Result<IssuePaginationResponse>> {
+    // Kind-aware read: what the caller asked for, narrowed to what they may
+    // read, pushed into the Mongo filter (`kind: {$in: [...]}`) rather than
+    // dropped from the page afterwards — so `total` never counts rows the
+    // caller cannot open.
+    const kinds = narrowIssueKinds(query.kind, readableKinds);
+    if (kinds.length === 0) {
+      // They asked only for a kind they may not read. The repository drops an
+      // empty `kind` filter, so querying here would return *everything* —
+      // answer with an empty page instead, never a 403 (which would confirm
+      // rows exist).
+      const limit = query.limit ?? 10;
+      return Result.ok({ data: [], total: 0, page: query.page ?? 1, limit, totalPages: 1 });
+    }
+    query.kind = kinds;
+
     // Cycles are lazy — a team board read is one of the ticks that advances the
     // clock (there is no cron; see CycleSchedulerService). Only reads that name a
     // team pay the team lookup, and only cycles-enabled teams run the scheduler.

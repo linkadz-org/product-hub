@@ -287,8 +287,14 @@ export const EXPECTED_VERDICTS: Row[] = [
  */
 function decideVerdict(access: RouteAccess, roleKey: RoleKey, perms: Set<Permission>): Verdict {
   if (access.isPublic) return 'allow';
-  if (access.requires && access.requires.length > 0) {
-    return access.requires.every((p) => perms.has(p as Permission)) ? 'allow' : 'deny';
+  // Mirrors the guard: `@Requires` (AND) and the opt-in `@RequiresAny` (OR)
+  // both apply when both are present.
+  const all = access.requires ?? [];
+  const any = access.requiresAny ?? [];
+  if (all.length > 0 || any.length > 0) {
+    if (!all.every((p) => perms.has(p as Permission))) return 'deny';
+    if (any.length > 0 && !any.some((p) => perms.has(p as Permission))) return 'deny';
+    return 'allow';
   }
   if (access.authenticatedOnly) return 'allow';
   if (access.roles && access.roles.length > 0) {

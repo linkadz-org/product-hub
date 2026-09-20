@@ -3,6 +3,7 @@ import { METHOD_METADATA, MODULE_PATH, PATH_METADATA } from '@nestjs/common/cons
 import { MetadataScanner, ModulesContainer, Reflector } from '@nestjs/core';
 import { AUTHENTICATED_ONLY_KEY } from '@core/decorators/authenticated-only.decorator';
 import { IS_PUBLIC_KEY } from '@core/decorators/public.decorator';
+import { REQUIRES_ANY_KEY } from '@core/decorators/requires-any.decorator';
 import { REQUIRES_KEY } from '@core/decorators/requires.decorator';
 import { ROLES_KEY } from '@core/decorators/roles.decorator';
 
@@ -10,6 +11,8 @@ const logger = new Logger('RouteAccess');
 
 export interface RouteAccess {
   requires?: string[];
+  /** `@RequiresAny(...)` — holding any one of these admits the caller. */
+  requiresAny?: string[];
   roles?: string[];
   isPublic?: boolean;
   authenticatedOnly?: boolean;
@@ -33,6 +36,7 @@ export interface RouteRef {
 export function isRouteDeclared(access: RouteAccess): boolean {
   return access.isPublic === true
     || (access.requires?.length ?? 0) > 0
+    || (access.requiresAny?.length ?? 0) > 0
     || (access.roles?.length ?? 0) > 0
     || access.authenticatedOnly === true;
 }
@@ -138,6 +142,10 @@ export function enumerateRoutes(app: INestApplication): RouteRef[] {
             ),
             access: {
               requires: reflector.getAllAndOverride<string[]>(REQUIRES_KEY, [handler, controllerClass]),
+              requiresAny: reflector.getAllAndOverride<string[]>(REQUIRES_ANY_KEY, [
+                handler,
+                controllerClass,
+              ]),
               roles: reflector.getAllAndOverride<string[]>(ROLES_KEY, [handler, controllerClass]),
               isPublic: reflector.getAllAndOverride<boolean>(IS_PUBLIC_KEY, [handler, controllerClass]),
               authenticatedOnly: reflector.getAllAndOverride<boolean>(
