@@ -90,6 +90,8 @@ import {
   GetMcpEventsUseCase,
   McpGetIssueUseCase,
   McpDeleteIssueUseCase,
+  McpUpdateIssueUseCase,
+  McpSetStatusUseCase,
 } from '@application/mcp/use-cases';
 
 type RoleKey = 'admin' | 'product' | 'tester' | 'developer' | 'guest';
@@ -313,6 +315,50 @@ function issuesControllerFor(issue: IssueEntity, role: RoleKey): IssuesControlle
     ),
     new SetIssueStatusUseCase(repo as never, noopActivity as never),
     new DeleteIssueUseCase(repo as never, noopActivity as never),
+    resolverFor(role),
+  );
+}
+
+/** The MCP actor every category-E row acts as: a read-write key owned by ME. */
+function mcpActor() {
+  return {
+    tenantId: TENANT,
+    keyId: 'k1',
+    keyName: 'bot',
+    userId: ME,
+    scope: 'read-write' as never,
+    clientName: 'test',
+  };
+}
+
+/** `update_issue` over the real write use-case and a one-bug repo. */
+function mcpUpdateFor(role: RoleKey): McpUpdateIssueUseCase {
+  const repo = issueRepo(teamBug());
+  return new McpUpdateIssueUseCase(
+    new UpdateIssueUseCase(
+      repo as never,
+      { findById: async () => null, findByTenant: async () => [] } as never,
+      { findById: async () => null } as never,
+      noopActivity as never,
+    ),
+    { execute: async () => ok([]) } as never,
+    { execute: async () => ok([]) } as never,
+    repo as never,
+    { findById: async () => userWithRole(role) } as never,
+    { append: async () => undefined } as never,
+    resolverFor(role),
+  );
+}
+
+/** `set_issue_status` over the real write use-case and a one-bug repo. */
+function mcpStatusFor(role: RoleKey): McpSetStatusUseCase {
+  const repo = issueRepo(teamBug());
+  return new McpSetStatusUseCase(
+    new SetIssueStatusUseCase(repo as never, noopActivity as never),
+    { execute: async () => ok([]) } as never,
+    repo as never,
+    { findById: async () => userWithRole(role) } as never,
+    { append: async () => undefined } as never,
     resolverFor(role),
   );
 }
@@ -881,17 +927,87 @@ export const CAPABILITIES: Capability[] = [
       return rows.length > 0 ? 'allow' : 'deny';
     },
   },
+  // ── Category E: the write routes on the split-read domain (Part 2 fix) ────
+  // `issue.write` is one permission over two readable kinds, and all four of
+  // these handlers answer with the issue itself. Every `UpdateIssueDto` field
+  // is optional, so `PATCH /issues/:id` with an empty body mutated nothing
+  // and still returned the complete `IssueResponseDto` — a full **read** of
+  // any bug for a role holding `issue.write` without `issue.read.bug`. The
+  // rule now enforced at all four: *a write gate on a split-read domain
+  // implies the corresponding read gate.*
+  //
+  // As with categories C and D, all five seeded roles hold both issue reads,
+  // so every cell is `allow`: these rows go red the moment a seed change — or
+  // a bug in the new kind check — takes a bug away from a role that could
+  // reach one. Guest's *route-level* refusal at `e162e97`
+  // (`@Roles(ADMIN, TESTER, PRODUCT, DEVELOPER)`) is Gate 1's business; this
+  // gate only ever exercises the handler, below the route.
+  {
+    id: 'E1',
+    name: 'read a bug back through an empty-body PATCH /issues/:id',
+    frozenFrom:
+      'e162e97 issues.controller.ts:107 — PATCH /issues/:id, no kind branch below the ' +
+      'route gate (the split into issue.read.task / issue.read.bug did not exist)',
+    expect: ALL_ROLES,
+    run: (role) => {
+      const c = issuesControllerFor(teamBug(), role);
+      return didNotThrow(() => c.update(authAs(role), 'BUG-1', {} as never));
+    },
+  },
+  {
+    id: 'E2',
+    name: 'read a bug back through PATCH /issues/:id/status',
+    frozenFrom:
+      'e162e97 issues.controller.ts:127 — PATCH /issues/:id/status, no kind branch below ' +
+      'the route gate',
+    expect: ALL_ROLES,
+    run: (role) => {
+      const c = issuesControllerFor(teamBug(), role);
+      return didNotThrow(() => c.changeStatus(authAs(role), 'BUG-1', { status: 'done' } as never));
+    },
+  },
+  {
+    id: 'E3',
+    name: 'read a bug back through the MCP update_issue tool',
+    frozenFrom:
+      'e162e97 mcp.use-cases.ts:623 — McpUpdateIssueUseCase → UpdateIssueUseCase, no kind ' +
+      'branch (MCP was gated on the key scope alone)',
+    expect: ALL_ROLES,
+    run: async (role) => {
+      const r = await mcpUpdateFor(role).execute({
+        actor: mcpActor(),
+        dto: { issue: 'BUG-1' } as never,
+      });
+      return r.isSuccess ? 'allow' : 'deny';
+    },
+  },
+  {
+    id: 'E4',
+    name: 'read a bug back through the MCP set_issue_status tool',
+    frozenFrom:
+      'e162e97 mcp.use-cases.ts:704 — McpSetStatusUseCase → SetIssueStatusUseCase, no kind ' +
+      'branch (MCP was gated on the key scope alone)',
+    expect: ALL_ROLES,
+    run: async (role) => {
+      const r = await mcpStatusFor(role).execute({
+        actor: mcpActor(),
+        dto: { issue: 'BUG-1', status: 'done' } as never,
+      });
+      return r.isSuccess ? 'allow' : 'deny';
+    },
+  },
 ];
 
 describe('Capability parity (Gate 3 — sub-route role branches, no DB, no HTTP)', () => {
   // 19 at Part 1, + the 4 kind-split branches Task 12 added below the route
   // gate (category C), + the 4 reads Task 12's fix round gated below an
-  // `@AuthenticatedOnly` route (category D). The count is harness
-  // bookkeeping, not a frozen verdict: no row's `expect` or `frozenFrom` has
-  // been touched — rows are only ever appended.
-  it('covers all 27 backend sub-route capabilities, each with five role expectations', () => {
-    expect(CAPABILITIES).toHaveLength(27);
-    expect(new Set(CAPABILITIES.map((c) => c.id)).size).toBe(27);
+  // `@AuthenticatedOnly` route (category D), + the 4 write routes on the
+  // split-read domain that answered with the issue itself (category E). The
+  // count is harness bookkeeping, not a frozen verdict: no row's `expect` or
+  // `frozenFrom` has been touched — rows are only ever appended.
+  it('covers all 31 backend sub-route capabilities, each with five role expectations', () => {
+    expect(CAPABILITIES).toHaveLength(31);
+    expect(new Set(CAPABILITIES.map((c) => c.id)).size).toBe(31);
     for (const c of CAPABILITIES) {
       expect(Object.keys(c.expect).sort()).toEqual([...ROLE_KEYS].sort());
     }
