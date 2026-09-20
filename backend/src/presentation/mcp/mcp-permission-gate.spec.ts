@@ -20,7 +20,6 @@ import { ApiKeyScope } from '@application/api-keys/domain/api-key.enums';
 import type { McpActor } from '@application/mcp/use-cases';
 import { McpServerFactory } from './mcp-server.factory';
 import { mcpControllerWith, mcpReadTools, mcpTools } from '../../../test/mcp-surface';
-import { ApiKeyScope as Scope } from '@application/api-keys/domain/api-key.enums';
 
 /** A real resolver over the seeded catalogue — never a boolean stub. */
 function resolverFor(roleKey: string): PermissionResolver {
@@ -259,75 +258,75 @@ describe('MCP write tools — key owner permission', () => {
   });
 
   describe('unlinking is destructive — it needs the delete scope (Item C)', () => {
-  const unlinkIssues = () => ({ execute: jest.fn().mockResolvedValue(Result.ok({ linkId: 'l1' })) });
+    const unlinkIssues = () => ({ execute: jest.fn().mockResolvedValue(Result.ok({ linkId: 'l1' })) });
 
-  it('a read-write key may not unlink, the way it may not delete an issue', async () => {
-    const stub = unlinkIssues();
-    const reply = await callTool(
-      'admin',
-      'unlink_issues',
-      { link: 'l1' },
-      { unlinkIssues: stub },
-      ApiKeyScope.READ_WRITE,
-    );
+    it('a read-write key may not unlink, the way it may not delete an issue', async () => {
+      const stub = unlinkIssues();
+      const reply = await callTool(
+        'admin',
+        'unlink_issues',
+        { link: 'l1' },
+        { unlinkIssues: stub },
+        ApiKeyScope.READ_WRITE,
+      );
 
-    expect(stub.execute).not.toHaveBeenCalled();
-    expect(reply.isError).toBe(true);
-    expect(reply.content[0].text).toContain('delete');
+      expect(stub.execute).not.toHaveBeenCalled();
+      expect(reply.isError).toBe(true);
+      expect(reply.content[0].text).toContain('delete');
+    });
+
+    it('a read-write-delete key still unlinks', async () => {
+      const stub = unlinkIssues();
+      await callTool('admin', 'unlink_issues', { link: 'l1' }, { unlinkIssues: stub });
+      expect(stub.execute).toHaveBeenCalled();
+    });
+
+    it('the permission is unchanged — issuelink.write, as DELETE /issue-links declares', async () => {
+      // Only the key's scope tier moved. A role that may link may still unlink,
+      // so no seeded role's capability changed; `guest` holds `issuelink.write`
+      // through COMMON_SIX and keeps it.
+      const stub = unlinkIssues();
+      const reply = await callTool('guest', 'unlink_issues', { link: 'l1' }, { unlinkIssues: stub });
+
+      expect(reply.content[0].text).not.toContain('issuelink.write');
+      expect(stub.execute).toHaveBeenCalled();
+    });
+
+    it('the REST mirror moved with it — DELETE /mcp/links/:link needs the same scope', async () => {
+      // Both MCP surfaces or neither: gating only the tool leaves the hole one
+      // `curl` away, which is how the REST mirror was missed in Task 5b.
+      const stub = unlinkIssues();
+      const req = {
+        apiAuth: {
+          tenantId: 't1',
+          name: 'Claude Code',
+          keyId: 'k1',
+          userId: 'u1',
+          scope: ApiKeyScope.READ_WRITE,
+        },
+        headers: {},
+      } as never;
+      const c = mcpControllerWith(resolverFor('admin'), { unlinkIssues: stub });
+
+      await expect(c.unlink(req, 'l1')).rejects.toThrow(/delete/);
+      expect(stub.execute).not.toHaveBeenCalled();
+    });
+
+    it('a role without issuelink.write is still refused by name', async () => {
+      const stub = unlinkIssues();
+      const reply = await callTool(
+        'no-links',
+        'unlink_issues',
+        { link: 'l1' },
+        { unlinkIssues: stub },
+      );
+
+      expect(stub.execute).not.toHaveBeenCalled();
+      expect(reply.content[0].text).toContain('issuelink.write');
+    });
   });
 
-  it('a read-write-delete key still unlinks', async () => {
-    const stub = unlinkIssues();
-    await callTool('admin', 'unlink_issues', { link: 'l1' }, { unlinkIssues: stub });
-    expect(stub.execute).toHaveBeenCalled();
-  });
-
-  it('the permission is unchanged — issuelink.write, as DELETE /issue-links declares', async () => {
-    // Only the key's scope tier moved. A role that may link may still unlink,
-    // so no seeded role's capability changed; `guest` holds `issuelink.write`
-    // through COMMON_SIX and keeps it.
-    const stub = unlinkIssues();
-    const reply = await callTool('guest', 'unlink_issues', { link: 'l1' }, { unlinkIssues: stub });
-
-    expect(reply.content[0].text).not.toContain('issuelink.write');
-    expect(stub.execute).toHaveBeenCalled();
-  });
-
-  it('the REST mirror moved with it — DELETE /mcp/links/:link needs the same scope', async () => {
-    // Both MCP surfaces or neither: gating only the tool leaves the hole one
-    // `curl` away, which is how the REST mirror was missed in Task 5b.
-    const stub = unlinkIssues();
-    const req = {
-      apiAuth: {
-        tenantId: 't1',
-        name: 'Claude Code',
-        keyId: 'k1',
-        userId: 'u1',
-        scope: Scope.READ_WRITE,
-      },
-      headers: {},
-    } as never;
-    const c = mcpControllerWith(resolverFor('admin'), { unlinkIssues: stub });
-
-    await expect(c.unlink(req, 'l1')).rejects.toThrow(/delete/);
-    expect(stub.execute).not.toHaveBeenCalled();
-  });
-
-  it('a role without issuelink.write is still refused by name', async () => {
-    const stub = unlinkIssues();
-    const reply = await callTool(
-      'no-links',
-      'unlink_issues',
-      { link: 'l1' },
-      { unlinkIssues: stub },
-    );
-
-    expect(stub.execute).not.toHaveBeenCalled();
-    expect(reply.content[0].text).toContain('issuelink.write');
-  });
-});
-
-describe('scope is still the outer gate', () => {
+  describe('scope is still the outer gate', () => {
     it('refuses a read-only key held by an admin before it ever resolves a permission', async () => {
       const createDoc = { execute: jest.fn() };
       const reply = await callTool(
