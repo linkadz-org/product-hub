@@ -10,7 +10,8 @@ import {
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { AuthUser, Requires } from '@core/decorators';
-import { JwtPayload, Permission, Role } from '@core/interfaces';
+import { JwtPayload, Permission } from '@core/interfaces';
+import { PermissionResolver } from '@core/presentation/permission-resolver.service';
 import { EntityNotFoundException } from '@core/exceptions';
 import { IServiceListResponse, ServiceResponse } from '@core/helpers';
 import {
@@ -43,7 +44,25 @@ export class IssuesController {
     private readonly updateIssue: UpdateIssueUseCase,
     private readonly setStatus: SetIssueStatusUseCase,
     private readonly deleteIssue: DeleteIssueUseCase,
+    // Required, never `@Optional()`: an optional dependency on an
+    // authorization check is fail-open — a module that forgot to wire it
+    // would hand every caller admin-shaped reach over personal issues.
+    private readonly permissions: PermissionResolver,
   ) {}
+
+  /**
+   * "May this caller reach a *personal* issue somebody else owns?" — the flag
+   * every issue use-case calls `isAdmin`, kept under that name because that is
+   * the parameter they take.
+   *
+   * Resolved from the database, never from `auth.role`: the JWT lives 7 days
+   * with no refresh path, so reading the role string there would delay an
+   * admin's permission edit by up to a week — and a tenant's custom role
+   * would never match the literal key `admin` at all.
+   */
+  private canReachAnyPersonalIssue(auth: JwtPayload): Promise<boolean> {
+    return this.permissions.can(auth.tenantId, auth.userId, Permission.ISSUE_PERSONAL_ANY);
+  }
 
   @Get()
   // Part 2: kind-aware. Bugs and tasks share this route (`?kind=`), so for now a
@@ -95,7 +114,7 @@ export class IssuesController {
       id,
       tenantId: auth.tenantId,
       requesterId: auth.userId,
-      isAdmin: auth.role === Role.ADMIN,
+      isAdmin: await this.canReachAnyPersonalIssue(auth),
     });
     if (result.isFailure) throw new EntityNotFoundException(result.error as string);
     // The one read that carries the parent, so a detail page can name it rather
@@ -117,7 +136,7 @@ export class IssuesController {
       tenantId: auth.tenantId,
       requesterId: auth.userId,
       requesterName: auth.name,
-      isAdmin: auth.role === Role.ADMIN,
+      isAdmin: await this.canReachAnyPersonalIssue(auth),
       dto,
     });
     if (result.isFailure) throw new EntityNotFoundException(result.error as string);
@@ -137,7 +156,7 @@ export class IssuesController {
       tenantId: auth.tenantId,
       requesterId: auth.userId,
       requesterName: auth.name,
-      isAdmin: auth.role === Role.ADMIN,
+      isAdmin: await this.canReachAnyPersonalIssue(auth),
       status: dto.status,
     });
     if (result.isFailure) throw new EntityNotFoundException(result.error as string);
@@ -146,7 +165,7 @@ export class IssuesController {
 
   @Delete(':id')
   @Requires(Permission.ISSUE_DELETE)
-  @ApiOperation({ summary: 'Delete an issue (deleting a bug is admin/product only)' })
+  @ApiOperation({ summary: 'Delete an issue (deleting a bug needs issue.delete.bug)' })
   async remove(
     @AuthUser() auth: JwtPayload,
     @Param('id') id: string,
@@ -156,10 +175,16 @@ export class IssuesController {
       tenantId: auth.tenantId,
       requesterId: auth.userId,
       requesterName: auth.name,
-      isAdmin: auth.role === Role.ADMIN,
-      // Bugs were admin/product-only to delete; tasks stay deletable by the broader
-      // board-write roles (their owner-or-admin check is enforced in the use-case).
-      canDeleteBug: auth.role === Role.ADMIN || auth.role === Role.PRODUCT,
+      isAdmin: await this.canReachAnyPersonalIssue(auth),
+      // Deleting a bug is its own permission: `issue.delete` alone covers
+      // tasks and is seeded to tester and developer too, so it cannot express
+      // this. Tasks stay deletable by the broader board-write roles (their
+      // owner-or-personal check is enforced in the use-case).
+      canDeleteBug: await this.permissions.can(
+        auth.tenantId,
+        auth.userId,
+        Permission.ISSUE_DELETE_BUG,
+      ),
     });
     if (result.isFailure) throw new EntityNotFoundException(result.error as string);
     return { ok: true };

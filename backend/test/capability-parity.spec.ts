@@ -246,8 +246,10 @@ async function didNotThrow(fn: () => Promise<unknown>): Promise<Verdict> {
   }
 }
 
-/** Builds an `IssuesController` over the real use-cases and a one-issue repo. */
-function issuesControllerFor(issue: IssueEntity): IssuesController {
+/** Builds an `IssuesController` over the real use-cases and a one-issue repo.
+ *  The controller now resolves `issue.personal.any` / `issue.delete.bug`
+ *  itself, so it takes a real `PermissionResolver` over the seeded roles. */
+function issuesControllerFor(issue: IssueEntity, role: RoleKey): IssuesController {
   const repo = issueRepo(issue);
   return new IssuesController(
     null as never, // createIssue — not exercised here
@@ -261,6 +263,7 @@ function issuesControllerFor(issue: IssueEntity): IssuesController {
     ),
     new SetIssueStatusUseCase(repo as never, noopActivity as never),
     new DeleteIssueUseCase(repo as never, noopActivity as never),
+    resolverFor(role),
   );
 }
 
@@ -594,7 +597,7 @@ export const CAPABILITIES: Capability[] = [
       'e162e97 issues.controller.ts:90 — `isAdmin: auth.role === Role.ADMIN` into GetIssueUseCase',
     expect: ADMIN_ONLY,
     run: (role) => {
-      const c = issuesControllerFor(personalTaskOfOther());
+      const c = issuesControllerFor(personalTaskOfOther(), role);
       return didNotThrow(() => c.findOne(authAs(role), 'TSK-1'));
     },
   },
@@ -605,7 +608,7 @@ export const CAPABILITIES: Capability[] = [
       'e162e97 issues.controller.ts:112 — `isAdmin: auth.role === Role.ADMIN` into UpdateIssueUseCase',
     expect: ADMIN_ONLY,
     run: (role) => {
-      const c = issuesControllerFor(personalTaskOfOther());
+      const c = issuesControllerFor(personalTaskOfOther(), role);
       return didNotThrow(() =>
         c.update(authAs(role), 'TSK-1', { title: 'renamed by me' } as never),
       );
@@ -618,7 +621,7 @@ export const CAPABILITIES: Capability[] = [
       'e162e97 issues.controller.ts:132 — `isAdmin: auth.role === Role.ADMIN` into SetIssueStatusUseCase',
     expect: ADMIN_ONLY,
     run: (role) => {
-      const c = issuesControllerFor(personalTaskOfOther());
+      const c = issuesControllerFor(personalTaskOfOther(), role);
       return didNotThrow(() =>
         c.changeStatus(authAs(role), 'TSK-1', { status: 'done' } as never),
       );
@@ -631,7 +634,7 @@ export const CAPABILITIES: Capability[] = [
       'e162e97 issues.controller.ts:151 — `isAdmin: auth.role === Role.ADMIN` into DeleteIssueUseCase',
     expect: ADMIN_ONLY,
     run: (role) => {
-      const c = issuesControllerFor(personalTaskOfOther());
+      const c = issuesControllerFor(personalTaskOfOther(), role);
       return didNotThrow(() => c.remove(authAs(role), 'TSK-1'));
     },
   },
@@ -644,7 +647,7 @@ export const CAPABILITIES: Capability[] = [
       'enforced in delete-issue.use-case.ts (kind === BUG && !canDeleteBug → "Issue not found")',
     expect: ADMIN_AND_PRODUCT,
     run: (role) => {
-      const c = issuesControllerFor(teamBug());
+      const c = issuesControllerFor(teamBug(), role);
       return didNotThrow(() => c.remove(authAs(role), 'BUG-1'));
     },
   },
