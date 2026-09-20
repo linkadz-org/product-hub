@@ -133,12 +133,18 @@ export function roleErrorMessage(error: unknown): string {
  * `ROLE_KEY_INVALID`; this only has to produce something it accepts.
  */
 export function suggestRoleKey(name: string, taken: readonly string[]): string {
-  const base =
-    name
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, '-')
-      .replace(/^-+|-+$/g, '')
-      .slice(0, 28) || 'role';
+  const slug = name
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 28)
+    // The slice can land mid-separator and leave the hyphen dangling.
+    .replace(/-+$/, '');
+  // `RoleEntity`'s rule is `/^[a-z][a-z0-9-]{1,31}$/`: a key starts with a
+  // letter and is at least two characters. A name of digits ("2026") or with
+  // no ASCII letters at all (a Korean name) cannot be one, so it falls back
+  // rather than suggesting a key the server will reject.
+  const base = /^[a-z][a-z0-9-]+$/.test(slug) ? slug : 'role';
   if (!taken.includes(base)) return base;
   for (let n = 2; n < 100; n += 1) {
     const candidate = `${base}-${n}`;
