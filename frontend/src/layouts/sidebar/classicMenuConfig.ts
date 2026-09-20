@@ -1,5 +1,6 @@
 import type { I18nKey } from '@/i18n/en';
 import type { NavItem } from '@/layouts/sidebar/menuConfig';
+import { Permission } from '@/types/enums';
 
 /**
  * The **classic** side menu's model: one column, every section of the app stacked
@@ -89,13 +90,22 @@ export const NAV_GROUPS: NavGroup[] = [
  * typing its URL. Anything More gains later needs the same thought.
  */
 export const PROFILE_NAV_ITEMS: NavItem[] = [
-  { path: '/admin/people', labelKey: 'nav.people', icon: 'people', adminOnly: true },
+  {
+    path: '/admin/people',
+    labelKey: 'nav.people',
+    icon: 'people',
+    permissions: [Permission.USER_MANAGE],
+  },
   {
     path: '/admin/settings',
     labelKey: 'nav.settings',
     icon: 'settings',
-    adminOnly: true,
-    integrationsAlso: true,
+    permissions: [Permission.SETTINGS_MANAGE, Permission.APIKEY_MANAGE],
   },
-  { path: '/design-patterns', labelKey: 'nav.designPatterns', icon: 'sparkles', adminOnly: true },
+  {
+    path: '/design-patterns',
+    labelKey: 'nav.designPatterns',
+    icon: 'sparkles',
+    permissions: [Permission.SETTINGS_MANAGE],
+  },
 ];

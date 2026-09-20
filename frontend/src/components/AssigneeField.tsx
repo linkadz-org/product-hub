@@ -7,6 +7,7 @@ import { useUsers } from '@/features/users/api';
 import { InvitePersonDialog } from '@/features/users/InvitePersonDialog';
 import { cn } from '@/lib/utils';
 import { t } from '@/i18n';
+import { Permission } from '@/types/enums';
 
 interface BaseProps {
   disabled?: boolean;
@@ -75,7 +76,7 @@ export function AssigneeField({
   id,
   'aria-label': ariaLabel,
 }: AssigneeFieldProps) {
-  const { user, isAdmin } = useAuth();
+  const { user, has } = useAuth();
   // Readable by any member, so assignees resolve for everyone — and shared with
   // every other `useUsers({limit:100})` on the page rather than re-fetched.
   const { data } = useUsers({ limit: 100 });
@@ -158,7 +159,9 @@ export function AssigneeField({
         placeholder={placeholder}
         trigger={trigger}
         clearLabel={clearLabel}
-        onInvite={isAdmin ? (email) => setInviting(email) : undefined}
+        // Inviting a new person is `user.manage` (users.controller.ts:140), not
+        // a by-product of being able to assign work.
+        onInvite={has(Permission.USER_MANAGE) ? (email) => setInviting(email) : undefined}
         className={className}
         align={align}
         id={id}

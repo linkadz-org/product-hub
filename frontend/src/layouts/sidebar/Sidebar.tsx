@@ -3,7 +3,8 @@ import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { ChevronsLeft, ChevronsRight, MoreHorizontal, Plus, Star } from 'lucide-react';
 import { useAuth } from '@/lib/auth';
 import { cn } from '@/lib/utils';
-import { findAreaId, NAV_AREAS } from '@/layouts/sidebar/menuConfig';
+import { findAreaId, NAV_AREAS, navVisible } from '@/layouts/sidebar/menuConfig';
+import { Permission } from '@/types/enums';
 import { t } from '@/i18n';
 import { useInbox } from '@/features/inbox/api';
 import { useFavourites } from '@/features/favourites/api';
@@ -84,7 +85,7 @@ interface SidebarProps {
  * of pushing it — otherwise collapsing would strand every level-2 destination.
  */
 export function Sidebar({ mobileOpen, onCloseMobile }: SidebarProps) {
-  const { isAdmin, canManageDelivery, canAccessIntegrations } = useAuth();
+  const { has, canManageDelivery, canAccessIntegrations } = useAuth();
   const navigate = useNavigate();
   const { pathname, search } = useLocation();
   const { data: inbox } = useInbox();
@@ -104,15 +105,15 @@ export function Sidebar({ mobileOpen, onCloseMobile }: SidebarProps) {
   }, [collapsed]);
   const { width, dragging, handle } = useSidebarWidth({ storageKey: WIDTH_KEY, ...SIDEBAR_W });
 
-  const areas = NAV_AREAS.filter(
-    (a) => !a.adminOnly || isAdmin || (a.integrationsAlso && canAccessIntegrations),
-  ).map((a) =>
-    // More's default landing is People, which a non-admin can't see — send
-    // them straight to the one row they can (Settings) instead of a dead end.
-    a.id === 'more' && !isAdmin && canAccessIntegrations ? { ...a, path: '/admin/settings' } : a,
+  const areas = NAV_AREAS.filter((a) => navVisible(a, has)).map((a) =>
+    // More's default landing is People, which `user.manage` guards — send
+    // someone without it straight to Settings instead of a dead end.
+    a.id === 'more' && !has(Permission.USER_MANAGE)
+      ? { ...a, path: '/admin/settings' }
+      : a,
   );
   const [selectedId, setSelectedId] = useSelectedArea(findAreaId(pathname, search), areas[0].id);
-  // An area can go away under a remembered id — a non-admin whose browser still
+  // An area can go away under a remembered id — someone whose browser still
   // remembers `more`. Falling back keeps the panel from rendering empty.
   const area = areas.find((a) => a.id === selectedId) ?? areas[0];
 
@@ -223,7 +224,7 @@ export function Sidebar({ mobileOpen, onCloseMobile }: SidebarProps) {
           // the unscoped view at its head; it renders even with no teams yet,
           // because All issues is always there.
           if (section.dynamic === 'teams') {
-            const items = section.items.filter((i) => !i.adminOnly || isAdmin);
+            const items = section.items.filter((i) => navVisible(i, has));
             return (
               <div key={section.key} className="flex flex-col gap-0.5">
                 <NavHeading
@@ -323,9 +324,7 @@ export function Sidebar({ mobileOpen, onCloseMobile }: SidebarProps) {
             );
           }
 
-          const items = section.items.filter(
-            (i) => !i.adminOnly || isAdmin || (i.integrationsAlso && canAccessIntegrations),
-          );
+          const items = section.items.filter((i) => navVisible(i, has));
           if (items.length === 0) return null;
           // A headingless section is the panel's lead group: nothing to toggle,
           // so it's always open.

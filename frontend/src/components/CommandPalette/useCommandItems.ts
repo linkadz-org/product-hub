@@ -51,7 +51,7 @@ export function useCommandItems(q: string): {
   /** `/v1/search` is down outright. The palette still works, it just loses the results group. */
   searchFailed: boolean;
 } {
-  const { isAdmin, canEditDelivery } = useAuth();
+  const { has, canEditDelivery } = useAuth();
   const { data: groups, isFetching, isError } = useGlobalSearch(q);
   // Own + shared views, already scoped server-side. `data` is `undefined`
   // while pending or on error — `?? []` degrades to "no views" instead of
@@ -59,8 +59,8 @@ export function useCommandItems(q: string): {
   const { data: views } = useSavedViews();
 
   const local = useMemo(
-    () => [...savedViewSource(views ?? []), ...navSource(isAdmin), ...actionSource(!!canEditDelivery)],
-    [views, isAdmin, canEditDelivery],
+    () => [...savedViewSource(views ?? []), ...navSource(has), ...actionSource(!!canEditDelivery)],
+    [views, has, canEditDelivery],
   );
 
   const items = useMemo(

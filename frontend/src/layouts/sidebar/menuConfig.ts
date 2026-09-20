@@ -1,5 +1,6 @@
 import type { IconName } from '@/components/Icon';
 import type { I18nKey } from '@/i18n/en';
+import { Permission } from '@/types/enums';
 
 /**
  * The sidebar's information architecture, in two levels.
@@ -27,12 +28,16 @@ export interface NavItem {
   /** i18n key for the label. */
   labelKey: I18nKey;
   icon: IconName;
-  /** Show only to admins. */
-  adminOnly?: boolean;
-  /** Also show to Product/Developer, alongside admins — for the one `adminOnly`
-   *  row (Settings) whose page narrows itself further per-tab, so a role with
-   *  no tabs to see there still shouldn't be offered the row at all. */
-  integrationsAlso?: boolean;
+  /**
+   * Show the row only to someone holding **at least one** of these. Absent
+   * means everyone. Stated as permissions rather than an `adminOnly` flag
+   * because these rows lead to three different powers: People is
+   * `user.manage`, Settings is `settings.manage` *or* `apikey.manage` (its
+   * page narrows itself further per-tab, and a role with no tabs to see
+   * there shouldn't be offered the row at all), Design patterns is an
+   * internal reference page kept to workspace administrators.
+   */
+  permissions?: Permission[];
   /** Route matching should be exact (index route). */
   end?: boolean;
   /** Render the inbox unread badge. */
@@ -93,12 +98,13 @@ export interface NavArea {
    * dead end that only opens a panel.
    */
   path: string;
-  /** Hide the whole area (rail button included) from non-admins. */
-  adminOnly?: boolean;
-  /** Also open the area to Product/Developer — for More, whose People and
-   *  Design patterns rows stay admin-only via their own `adminOnly`, but whose
-   *  Settings row (`integrationsAlso`) they need a way to reach. */
-  integrationsAlso?: boolean;
+  /**
+   * Hide the whole area (rail button included) unless the caller holds at
+   * least one of these. It must be the union of what its rows want, or a row
+   * becomes unreachable — More lists People (`user.manage`), Settings
+   * (`settings.manage` / `apikey.manage`) and Design patterns.
+   */
+  permissions?: Permission[];
   sections: NavSection[];
 }
 
@@ -223,34 +229,51 @@ export const NAV_AREAS: NavArea[] = [
     labelKey: 'navarea.more',
     icon: 'more',
     path: '/admin/people',
-    adminOnly: true,
-    // Settings narrows itself per-tab (API keys/MCP open to Product/Developer
-    // too), so the area itself has to admit them — the row-level `adminOnly`
-    // on People and Design patterns still keeps those two admin-only.
-    integrationsAlso: true,
+    // The union of its rows' gates — see `NavArea.permissions`. Settings is
+    // open to anyone who can manage an API key, so the area has to admit them
+    // even though People and Design patterns stay administrator-only.
+    permissions: [Permission.USER_MANAGE, Permission.SETTINGS_MANAGE, Permission.APIKEY_MANAGE],
     sections: [
       {
         key: 'more.admin',
         items: [
-          { path: '/admin/people', labelKey: 'nav.people', icon: 'people', adminOnly: true },
+          {
+            path: '/admin/people',
+            labelKey: 'nav.people',
+            icon: 'people',
+            permissions: [Permission.USER_MANAGE],
+          },
           {
             path: '/admin/settings',
             labelKey: 'nav.settings',
             icon: 'settings',
-            adminOnly: true,
-            integrationsAlso: true,
+            permissions: [Permission.SETTINGS_MANAGE, Permission.APIKEY_MANAGE],
           },
           {
             path: '/design-patterns',
             labelKey: 'nav.designPatterns',
             icon: 'sparkles',
-            adminOnly: true,
+            // No endpoint of its own — an internal component reference. Kept
+            // to whoever administers the workspace.
+            permissions: [Permission.SETTINGS_MANAGE],
           },
         ],
       },
     ],
   },
 ];
+
+/**
+ * Is this row or area visible to a caller with these permissions? Any-of, and
+ * an entry with no `permissions` is open to everyone. One helper so the rail,
+ * both sidebars, the profile menu and ⌘K can never disagree about a row.
+ */
+export function navVisible(
+  entry: { permissions?: Permission[] },
+  has: (permission: Permission) => boolean,
+): boolean {
+  return !entry.permissions || entry.permissions.some(has);
+}
 
 /** Every item in the model, children first — see `findNavItem`. */
 function allItems(): NavItem[] {

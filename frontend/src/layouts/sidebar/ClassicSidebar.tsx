@@ -4,6 +4,7 @@ import { ChevronsLeft, ChevronsRight, MoreHorizontal, Plus, Star } from 'lucide-
 import { useAuth } from '@/lib/auth';
 import { cn } from '@/lib/utils';
 import { NAV_GROUPS } from '@/layouts/sidebar/classicMenuConfig';
+import { navVisible } from '@/layouts/sidebar/menuConfig';
 import { t } from '@/i18n';
 import { useInbox } from '@/features/inbox/api';
 import { useFavourites } from '@/features/favourites/api';
@@ -60,7 +61,7 @@ interface SidebarProps {
  * so a collapsed menu stays collapsed across a switch.
  */
 export function ClassicSidebar({ mobileOpen, onCloseMobile }: SidebarProps) {
-  const { isAdmin, canManageDelivery, canAccessIntegrations } = useAuth();
+  const { has, canManageDelivery, canAccessIntegrations } = useAuth();
   const navigate = useNavigate();
   const { data: inbox } = useInbox();
   const unseen = inbox?.unseenCount ?? 0;
@@ -190,7 +191,7 @@ export function ClassicSidebar({ mobileOpen, onCloseMobile }: SidebarProps) {
           </>
         )}
         {NAV_GROUPS.map((group, _i, groups) => {
-          const items = group.items.filter((i) => !i.adminOnly || isAdmin);
+          const items = group.items.filter((i) => navVisible(i, has));
           const groupItems = groups.flatMap((g) => g.items);
           if (items.length === 0) return null;
           // The top group is the primary nav — headingless, like a home column —

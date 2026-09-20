@@ -11,6 +11,7 @@ import { Icon } from '@/components/Icon';
 import { PrefRow } from '@/layouts/sidebar/prefs';
 import { NAV_FOOTER_CELL } from '@/layouts/sidebar/navPrimitives';
 import { PROFILE_NAV_ITEMS } from '@/layouts/sidebar/classicMenuConfig';
+import { navVisible } from '@/layouts/sidebar/menuConfig';
 import { cn } from '@/lib/utils';
 import { ROLE_LABEL } from '@/types/enums';
 import { getLocale, LOCALES, setLocale, t } from '@/i18n';
@@ -53,7 +54,7 @@ export function ProfileMenu({
   onCloseMobile: () => void;
   className?: string;
 }) {
-  const { user, logout, isAdmin, canAccessIntegrations } = useAuth();
+  const { user, logout, has } = useAuth();
   const { theme, setTheme } = useTheme();
   const { navStyle, setNavStyle } = useNavStyle();
   const navigate = useNavigate();
@@ -83,9 +84,7 @@ export function ProfileMenu({
       path: '/profile',
     },
     ...(navStyle === 'classic'
-      ? PROFILE_NAV_ITEMS.filter(
-          (item) => !item.adminOnly || isAdmin || (item.integrationsAlso && canAccessIntegrations),
-        ).map((item) => ({
+      ? PROFILE_NAV_ITEMS.filter((item) => navVisible(item, has)).map((item) => ({
           icon: <Icon name={item.icon} size={16} className="shrink-0 text-muted-foreground" />,
           label: t(item.labelKey),
           path: item.path,
