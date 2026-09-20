@@ -42,6 +42,23 @@ export const collectUndeclaredRoutes = (routes: RouteRef[]): RouteRef[] =>
   routes.filter((r) => !isRouteDeclared(r.access));
 
 /**
+ * A floor well below the real route count (currently ~199), used to catch a
+ * scan that silently found almost nothing — every per-controller `try`
+ * catching, or `METHOD_METADATA`/`enumerateRoutes` breaking under a Nest
+ * version bump. When `routes.length` is under this, `gaps.length === 0` is
+ * not "clean", it's "the scan barely ran": see {@link reportRouteAccessGaps}.
+ */
+export const EXPECTED_ROUTE_FLOOR = 50;
+
+/**
+ * True when `routeCount` is implausibly low for a real scan — the signal
+ * that `enumerateRoutes` itself broke rather than the app having few routes.
+ * Pure. See `assert-route-access.spec.ts`.
+ */
+export const isScanUntrustworthy = (routeCount: number): boolean =>
+  routeCount < EXPECTED_ROUTE_FLOOR;
+
+/**
  * Nest stores a `PATH_METADATA`/`MODULE_PATH` value as either a bare string
  * or an array of aliases (`@Controller(['a', 'b'])` registers the same
  * handler under both); the report only needs one representative segment per
@@ -159,6 +176,23 @@ export function enumerateRoutes(app: INestApplication): RouteRef[] {
 export function reportRouteAccessGaps(app: INestApplication): void {
   try {
     const routes = enumerateRoutes(app);
+
+    // A route count this far under the real ~199 means the scan itself is
+    // broken (every controller's `try` caught, or Nest's metadata keys moved
+    // under us) — not that the app suddenly has almost no routes. Reporting
+    // "0 of 3 declare no access control" at `log` would look identical to a
+    // healthy "0 of 199" and would sail straight through Part 2's planned
+    // upgrade to throw on gaps, so this is a distinct, louder failure mode.
+    if (isScanUntrustworthy(routes.length)) {
+      logger.error(
+        `route-access scan only found ${routes.length} route(s) — expected at least `
+          + `${EXPECTED_ROUTE_FLOOR}. The scan itself is untrustworthy, not the app: `
+          + 'treat this as a broken check, not a clean result, and fix enumerateRoutes '
+          + 'before trusting its report.',
+      );
+      return;
+    }
+
     const gaps = collectUndeclaredRoutes(routes);
 
     for (const gap of gaps) {

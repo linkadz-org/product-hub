@@ -134,7 +134,7 @@ export function ProfileMenu({
             >
               <span className="truncate text-[12px] font-medium text-foreground">{user.name}</span>
               <span className="truncate text-[10px] text-muted-foreground">
-                {ROLE_LABEL[user.role]}
+                {ROLE_LABEL[user.role] ?? user.role}
               </span>
             </span>
           </button>
@@ -158,7 +158,7 @@ export function ProfileMenu({
               />
               <div className="min-w-0">
                 <p className="truncate text-sm font-semibold text-foreground">{user.name}</p>
-                <p className="truncate text-xs text-muted-foreground">{ROLE_LABEL[user.role]}</p>
+                <p className="truncate text-xs text-muted-foreground">{ROLE_LABEL[user.role] ?? user.role}</p>
               </div>
             </div>
 

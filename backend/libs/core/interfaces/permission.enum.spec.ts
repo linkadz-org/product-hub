@@ -24,6 +24,12 @@ describe('Permission catalogue', () => {
   });
 
   // Drift guard: frontend enums are hand-mirrored, nothing generates them.
+  // NOTE: this reads across the app boundary into the frontend tree. That
+  // couples this backend-only suite to the frontend tree's presence — a
+  // backend-only Docker build or CI context without frontend/ checked out
+  // will fail this test with a bare ENOENT from readFileSync, not a helpful
+  // message. If you see ENOENT here, that's why — it isn't a permission
+  // drift.
   it('frontend mirror lists the same 40 values', () => {
     const src = readFileSync(
       join(__dirname, '../../../../frontend/src/types/enums.ts'),

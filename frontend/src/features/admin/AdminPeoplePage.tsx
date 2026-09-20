@@ -126,10 +126,20 @@ export function AdminPeoplePage() {
                         onValueChange={(v) =>
                           updateUser.mutate({ id: u.id, input: { role: v as Role } })
                         }
-                        options={Object.values(Role).map((r) => ({
-                          value: r,
-                          label: ROLE_LABEL[r],
-                        }))}
+                        options={
+                          // A tenant-defined custom role won't be one of the five `Role`
+                          // values, so it wouldn't match any option below and would
+                          // render blank — and re-saving would silently move the user
+                          // onto whichever option looks selected. Surface it as its own
+                          // option (label falls back to the raw key) so the select shows
+                          // the real value and a no-op save can't rewrite it.
+                          Object.values(Role).includes(u.role as Role)
+                            ? Object.values(Role).map((r) => ({ value: r, label: ROLE_LABEL[r] }))
+                            : [
+                                { value: u.role, label: ROLE_LABEL[u.role] ?? u.role },
+                                ...Object.values(Role).map((r) => ({ value: r, label: ROLE_LABEL[r] })),
+                              ]
+                        }
                       />
                     </div>
                   </TableCell>

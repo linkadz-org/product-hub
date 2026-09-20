@@ -148,8 +148,9 @@ interface ActorRole {
 const roleOf = (user: UserEntity | null): ActorRole => {
   // `user.role` is a tenant-scoped role key (string) now, not the fixed enum;
   // `ActorRole.role` stays `Role` here, same gap as `JwtPayload.role` — see
-  // LoginUseCase. A custom role key falls through the two comparisons below
-  // to the least-privileged actor, same as an unrecognized enum value would.
+  // LoginUseCase and backend/README.md ("Upgrading to per-tenant roles"). A
+  // custom role key falls through the two comparisons below to the
+  // least-privileged actor, same as an unrecognized enum value would.
   const role = (user?.role ?? Role.TESTER) as Role;
   return {
     role,

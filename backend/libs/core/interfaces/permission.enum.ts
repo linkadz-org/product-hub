@@ -10,6 +10,9 @@ export enum Permission {
   ISSUE_DELETE = 'issue.delete',
 
   COMMENT_WRITE = 'comment.write',
+  /** Reserved — not yet enforced; the check still reads the role string
+   *  (`role !== ADMIN && role !== PRODUCT` in the `*-comment.use-cases.ts`
+   *  files). See backend/README.md ("Upgrading to per-tenant roles"). */
   COMMENT_MODERATE = 'comment.moderate',
 
   REPORT_READ = 'report.read',
@@ -62,6 +65,9 @@ export enum Permission {
   UPLOAD_CREATE = 'upload.create',
 
   SAVEDVIEW_WRITE = 'savedview.write',
+  /** Reserved — not yet enforced; the check still reads the role string
+   *  (`actor.role === Role.ADMIN` in saved-view.use-cases.ts). See
+   *  backend/README.md ("Upgrading to per-tenant roles"). */
   SAVEDVIEW_SHARE = 'savedview.share',
   ISSUELINK_WRITE = 'issuelink.write',
   REACTION_WRITE = 'reaction.write',

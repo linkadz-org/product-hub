@@ -323,7 +323,7 @@ export enum TaskStatus {
   DONE = 'done',
 }
 
-export const ROLE_LABEL: Record<Role, string> = {
+export const ROLE_LABEL: Record<string, string> = {
   [Role.ADMIN]: t('enum.role.admin'),
   [Role.TESTER]: t('enum.role.tester'),
   [Role.GUEST]: t('enum.role.guest'),

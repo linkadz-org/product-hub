@@ -41,9 +41,9 @@ export class LoginUseCase
       email: user.email,
       name: user.name,
       // `JwtPayload.role` stays the fixed `Role` enum — widening it (and the
-      // `@Roles`/`RolesGuard` machinery downstream of it) is Task 8 scope, not
-      // this one. A custom role key doesn't fit that enum; the cast is a
-      // known gap until Task 8 lands a roles-aware permission check.
+      // `@Roles`/`RolesGuard` machinery downstream of it) is out of scope
+      // here. A custom role key doesn't fit that enum; the cast is a known
+      // gap tracked in backend/README.md ("Upgrading to per-tenant roles").
       role: user.role as Role,
     };
     const token = await this.jwt.signAsync(payload);

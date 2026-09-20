@@ -1,7 +1,9 @@
 import {
   collectUndeclaredRoutes,
+  EXPECTED_ROUTE_FLOOR,
   firstPathSegment,
   isRouteDeclared,
+  isScanUntrustworthy,
   joinPath,
   RouteRef,
 } from './assert-route-access';
@@ -63,6 +65,19 @@ describe('collectUndeclaredRoutes', () => {
     ]);
     expect(gaps.map((g) => g.path))
       .toEqual(['/v1/uploads', '/v1/reactions/toggle']);
+  });
+});
+
+describe('isScanUntrustworthy', () => {
+  it('is untrustworthy when the scan finds far fewer routes than expected', () => {
+    expect(isScanUntrustworthy(0)).toBe(true);
+    expect(isScanUntrustworthy(3)).toBe(true);
+    expect(isScanUntrustworthy(EXPECTED_ROUTE_FLOOR - 1)).toBe(true);
+  });
+
+  it('is trustworthy at or above the floor, well below the real ~199', () => {
+    expect(isScanUntrustworthy(EXPECTED_ROUTE_FLOOR)).toBe(false);
+    expect(isScanUntrustworthy(199)).toBe(false);
   });
 });
 

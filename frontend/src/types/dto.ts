@@ -29,7 +29,6 @@ import {
   RoadmapDifficulty,
   RoadmapItemStatus,
   RoadmapPhase,
-  Role,
   SectionType,
   StorageProvider,
   TaskLabelConfig,
@@ -73,7 +72,12 @@ export interface UserDto {
   tenantId: string;
   email: string;
   name: string;
-  role: Role;
+  /** Tenant-scoped role key, not the fixed `Role` enum — the backend serves
+   *  `role: string` (see UserResponseDto in
+   *  backend/src/application/users/dtos/user.response.dto.ts). A tenant-defined
+   *  custom role may appear here, so don't assume it is one of the five `Role`
+   *  values. */
+  role: string;
   /** Avatar image URL, or null/absent for the initials fallback. */
   avatarUrl?: string | null;
   /** Last authenticated request from this account, or null if never seen. Stamped
