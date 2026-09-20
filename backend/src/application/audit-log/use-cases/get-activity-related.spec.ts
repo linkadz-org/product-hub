@@ -1,5 +1,18 @@
+import { Permission } from '@core/interfaces';
 import { GetActivityUseCase } from './get-activity.use-case';
 import { AuditEntity } from '../domain/enums/audit.enums';
+
+/** A caller who may read every object a timeline can surface — what every
+ *  case predating read filtering assumed. */
+const ALL_READS: ReadonlySet<Permission> = new Set([
+  Permission.ISSUE_READ_TASK,
+  Permission.ISSUE_READ_BUG,
+  Permission.DOC_READ,
+  Permission.ROADMAP_READ,
+  Permission.REPORT_READ,
+]);
+
+const only = (...perms: Permission[]): ReadonlySet<Permission> => new Set(perms);
 
 function issue(overrides: Record<string, unknown> = {}) {
   return {
@@ -55,6 +68,7 @@ const req = {
   tenantId: 't1',
   requesterId: 'u1',
   isAdmin: false,
+  permissions: ALL_READS,
   entity: AuditEntity.ISSUE,
   entityId: 'issue-1',
   query: { page: 1, limit: 50 } as never,
@@ -153,5 +167,129 @@ describe('GetActivityUseCase — related history', () => {
     expect(result.getValue().relatedTruncated).toBe(true);
     // The most recently updated child (child-59) must have survived the cap.
     expect(refs).toContainEqual({ entity: AuditEntity.ISSUE, entityId: 'child-59' });
+  });
+
+  // ── Read filtering (Task 11, Item A) ────────────────────────────────────
+  //
+  // `GET /v1/activity` is @Requires(activity.read), one permission for a
+  // reply that assembles four object kinds. Each related object is now held
+  // to the permission the endpoint that owns it declares.
+
+  describe('lọc theo quyền đọc của người gọi', () => {
+    const refsOf = (calls: unknown[]) =>
+      (calls[0] as [string, { entity: AuditEntity; entityId: string }[]])[1];
+
+    it("thiếu issue.read.bug thì lịch sử của một bug trả 'Not found'", async () => {
+      const { uc, calls } = build({ rootIssue: issue({ kind: 'bug' }) });
+      const result = await uc.execute({
+        ...req,
+        permissions: only(Permission.ISSUE_READ_TASK),
+      });
+      expect(result.isFailure).toBe(true);
+      expect(result.error).toBe('Not found');
+      // Refused before any history query ran.
+      expect(calls).toHaveLength(0);
+    });
+
+    it('giữ issue.read.bug thì vẫn đọc được lịch sử của bug đó', async () => {
+      const { uc } = build({ rootIssue: issue({ kind: 'bug' }) });
+      const result = await uc.execute({ ...req, permissions: only(Permission.ISSUE_READ_BUG) });
+      expect(result.isSuccess).toBe(true);
+    });
+
+    it('subtask là bug bị bỏ khi người gọi chỉ đọc được task', async () => {
+      const taskChild = issue({ id: 'child-task', kind: 'task', updatedAt: new Date('2026-01-05') });
+      const bugChild = issue({ id: 'child-bug', kind: 'bug', updatedAt: new Date('2026-01-06') });
+      const { uc, calls } = build({
+        rootIssue: issue({ kind: 'task' }),
+        children: [taskChild, bugChild],
+      });
+      const result = await uc.execute({ ...req, permissions: only(Permission.ISSUE_READ_TASK) });
+      expect(result.isSuccess).toBe(true);
+      expect(refsOf(calls)).toContainEqual({ entity: AuditEntity.ISSUE, entityId: 'child-task' });
+      expect(refsOf(calls)).not.toContainEqual({ entity: AuditEntity.ISSUE, entityId: 'child-bug' });
+    });
+
+    // The brief's named case, on the activity side.
+    it('thiếu doc.read: không có dòng doc nào, và doc pages KHÔNG bị truy vấn', async () => {
+      const page = { id: { toString: () => 'page-1' }, tenantId: 't1', updatedAt: new Date() };
+      const { uc, calls } = build({ rootIssue: issue(), docPages: [page] });
+      const result = await uc.execute({ ...req, permissions: only(Permission.ISSUE_READ_TASK) });
+      expect(result.isSuccess).toBe(true);
+      expect(refsOf(calls)).not.toContainEqual({
+        entity: AuditEntity.DOC_PAGE,
+        entityId: 'page-1',
+      });
+      expect(result.getValue().labelByEntityId['page-1']).toBeUndefined();
+    });
+
+    it("thiếu doc.read: lịch sử của chính một doc page trả 'Not found'", async () => {
+      const { uc, calls } = build({ rootIssue: issue() });
+      const result = await uc.execute({
+        ...req,
+        entity: AuditEntity.DOC_PAGE,
+        entityId: 'page-1',
+        permissions: only(Permission.ISSUE_READ_TASK),
+      });
+      expect(result.isFailure).toBe(true);
+      expect(result.error).toBe('Not found');
+      expect(calls).toHaveLength(0);
+    });
+
+    it('thiếu roadmap.read: roadmap item liên kết bị bỏ khỏi timeline của issue', async () => {
+      const rootIssue = issue({ roadmapItemId: 'item-1' });
+      const roadmap = { tenantId: 't1', updatedAt: new Date() };
+      const { uc, calls } = build({ rootIssue, roadmap });
+      const result = await uc.execute({ ...req, permissions: only(Permission.ISSUE_READ_TASK) });
+      expect(result.isSuccess).toBe(true);
+      expect(refsOf(calls)).not.toContainEqual({
+        entity: AuditEntity.ROADMAP_ITEM,
+        entityId: 'item-1',
+      });
+    });
+
+    it("thiếu roadmap.read: lịch sử của chính một roadmap item trả 'Not found'", async () => {
+      const { uc } = build({ rootIssue: issue(), roadmap: { tenantId: 't1', updatedAt: new Date() } });
+      const result = await uc.execute({
+        ...req,
+        entity: AuditEntity.ROADMAP_ITEM,
+        entityId: 'item-1',
+        permissions: only(Permission.ISSUE_READ_TASK),
+      });
+      expect(result.isFailure).toBe(true);
+      expect(result.error).toBe('Not found');
+    });
+
+    it('thiếu report.read: test case liên kết bị bỏ khỏi timeline', async () => {
+      const rootIssue = issue({ reportId: 'report-1', caseId: 'case-1' });
+      const report = { tenantId: 't1', updatedAt: new Date() };
+      const { uc, calls } = build({ rootIssue, report });
+      const result = await uc.execute({ ...req, permissions: only(Permission.ISSUE_READ_TASK) });
+      expect(result.isSuccess).toBe(true);
+      expect(refsOf(calls)).not.toContainEqual({
+        entity: AuditEntity.TESTCASE,
+        entityId: 'case-1',
+      });
+    });
+
+    it('giữ đủ quyền thì cả bốn loại liên quan vẫn xuất hiện như trước', async () => {
+      const rootIssue = issue({ roadmapItemId: 'item-1', reportId: 'report-1', caseId: 'case-1' });
+      const child = issue({ id: 'child-1', kind: 'bug', updatedAt: new Date('2026-01-05') });
+      const page = { id: { toString: () => 'page-1' }, tenantId: 't1', updatedAt: new Date() };
+      const { uc, calls } = build({
+        rootIssue,
+        children: [child],
+        docPages: [page],
+        roadmap: { tenantId: 't1', updatedAt: new Date() },
+        report: { tenantId: 't1', updatedAt: new Date() },
+      });
+      const result = await uc.execute(req);
+      expect(result.isSuccess).toBe(true);
+      const refs = refsOf(calls);
+      expect(refs).toContainEqual({ entity: AuditEntity.ISSUE, entityId: 'child-1' });
+      expect(refs).toContainEqual({ entity: AuditEntity.DOC_PAGE, entityId: 'page-1' });
+      expect(refs).toContainEqual({ entity: AuditEntity.ROADMAP_ITEM, entityId: 'item-1' });
+      expect(refs).toContainEqual({ entity: AuditEntity.TESTCASE, entityId: 'case-1' });
+    });
   });
 });

@@ -1,5 +1,18 @@
+import { Permission } from '@core/interfaces';
 import { GetActivityUseCase } from './get-activity.use-case';
 import { AuditEntity } from '../domain/enums/audit.enums';
+
+/** A caller who may read every object a timeline can surface — what every
+ *  case predating read filtering assumed. */
+const ALL_READS: ReadonlySet<Permission> = new Set([
+  Permission.ISSUE_READ_TASK,
+  Permission.ISSUE_READ_BUG,
+  Permission.DOC_READ,
+  Permission.ROADMAP_READ,
+  Permission.REPORT_READ,
+]);
+
+const only = (...perms: Permission[]): ReadonlySet<Permission> => new Set(perms);
 
 const visibleIssue = {
   tenantId: 't1',
@@ -47,6 +60,7 @@ describe('GetActivityUseCase', () => {
     tenantId: 't1',
     requesterId: 'u1',
     isAdmin: false,
+    permissions: ALL_READS,
     entity: AuditEntity.ISSUE,
     entityId: 'i1',
     query: { page: 1, limit: 50 } as never,

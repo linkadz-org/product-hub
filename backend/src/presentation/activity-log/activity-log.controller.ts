@@ -41,6 +41,11 @@ export class ActivityLogController {
         auth.userId,
         Permission.ISSUE_PERSONAL_ANY,
       ),
+      // `activity.read` admits the route; this set decides which of the four
+      // object kinds a timeline can actually surface — issues by kind, doc
+      // pages by `doc.read`, roadmap items by `roadmap.read`, test cases by
+      // `report.read`.
+      permissions: await this.permissions.permissionsFor(auth.tenantId, auth.userId),
       entity: query.entity,
       entityId: query.entityId,
       query: Object.assign(new PaginationDto(), { page: query.page, limit: query.limit }),

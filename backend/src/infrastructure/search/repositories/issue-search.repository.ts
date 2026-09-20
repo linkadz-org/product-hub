@@ -4,13 +4,27 @@ import { Model, FilterQuery } from 'mongoose';
 import { ISearchableRepository } from '@application/search/repositories/searchable.repository';
 import { SearchGroup, SearchHit, SearchQuery } from '@application/search/domain/search-result.type';
 import { SearchType } from '@application/search/domain/enums/search-type.enum';
+import { IssueKind } from '@application/issues/domain/enums/issue.enums';
 import { IssueDoc } from '../../issues/entities/issue.schema';
 import { exactRefSearch } from '../../issues/repositories/issue.repository';
 import { clampSearchLimit, escapeRegex, EXACT_MATCH_SCORE } from '../search-query.util';
 
-// No `i` flag: `normalizeSearchText` already lowercases both sides.
-export function buildIssueSearchFilter(tenantId: string, q: string): FilterQuery<IssueDoc> {
-  return { tenantId, searchText: new RegExp(escapeRegex(q)) };
+/**
+ * No `i` flag: `normalizeSearchText` already lowercases both sides.
+ *
+ * `kinds` is the caller's readable issue kinds (`issue.read.task` /
+ * `issue.read.bug`). It narrows the *query*, not the returned page, so
+ * `countDocuments` over the same filter reports a total the caller could
+ * actually open. `undefined` means no restriction — the caller reads both.
+ */
+export function buildIssueSearchFilter(
+  tenantId: string,
+  q: string,
+  kinds?: IssueKind[],
+): FilterQuery<IssueDoc> {
+  const filter: FilterQuery<IssueDoc> = { tenantId, searchText: new RegExp(escapeRegex(q)) };
+  if (kinds) filter.kind = { $in: kinds };
+  return filter;
 }
 
 /**
@@ -39,8 +53,8 @@ export class IssueSearchRepository implements ISearchableRepository {
 
   constructor(@InjectModel('Issue') private readonly model: Model<IssueDoc>) {}
 
-  async search({ tenantId, q, limit }: SearchQuery): Promise<SearchGroup> {
-    const filter = buildIssueSearchFilter(tenantId, q);
+  async search({ tenantId, q, limit, issueKinds }: SearchQuery): Promise<SearchGroup> {
+    const filter = buildIssueSearchFilter(tenantId, q, issueKinds);
     const clampedLimit = clampSearchLimit(limit);
     const [rows, total] = await Promise.all([
       this.model.find(filter).sort({ updatedAt: -1 }).limit(clampedLimit).lean<IssueDoc[]>().exec(),
