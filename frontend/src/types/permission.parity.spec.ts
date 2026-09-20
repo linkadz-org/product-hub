@@ -6,28 +6,44 @@
 //
 // This reads the backend enum off disk rather than importing it: the frontend
 // keeps no build-time dependency on the backend tree, and a frontend-only
-// checkout skips instead of failing.
-import { readFileSync } from 'node:fs';
+// checkout (no `backend/` at all) skips instead of failing. This is a
+// monorepo, though, so in CI — and in any normal clone — `backend/` is
+// present, and if the enum can't be found there, that's not "nothing to
+// compare," it's drift (a rename of the file or the enum) that must fail
+// loudly rather than disappear as a silent skip.
+import { existsSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { Permission } from './enums';
 
-const BACKEND_ENUM = resolve(
-  dirname(fileURLToPath(import.meta.url)),
-  '../../../backend/libs/core/interfaces/permission.enum.ts',
-);
+const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
+const BACKEND_PACKAGE_JSON = resolve(REPO_ROOT, 'backend/package.json');
+const BACKEND_ENUM = resolve(REPO_ROOT, 'backend/libs/core/interfaces/permission.enum.ts');
+
+// A frontend-only checkout has no `backend/` directory at all — that's the
+// only case we skip for. If `backend/` exists but the enum file or its
+// marker can't be found inside it, that's drift, not absence.
+const isFrontendOnlyCheckout = !existsSync(BACKEND_PACKAGE_JSON);
 
 /** `FOO_BAR = 'foo.bar',` → `['FOO_BAR', 'foo.bar']`, for the first enum block. */
-function readBackendPermissions(): Map<string, string> | null {
+function readBackendPermissions(): Map<string, string> {
   let source: string;
   try {
     source = readFileSync(BACKEND_ENUM, 'utf8');
-  } catch {
-    return null;
+  } catch (err) {
+    throw new Error(
+      `Permission parity: could not read backend enum at ${BACKEND_ENUM} (${(err as Error).message}). ` +
+        'The backend checkout is present, so this is drift — the file was likely moved or renamed.',
+    );
   }
   const start = source.indexOf('export enum Permission {');
-  if (start === -1) return null;
+  if (start === -1) {
+    throw new Error(
+      `Permission parity: could not find "export enum Permission {" in ${BACKEND_ENUM}. ` +
+        'The backend checkout is present, so this is drift — the enum was likely renamed or restructured.',
+    );
+  }
   const body = source.slice(start, source.indexOf('\n}', start));
   const out = new Map<string, string>();
   for (const [, key, value] of body.matchAll(/^\s*([A-Z0-9_]+)\s*=\s*'([^']+)'/gm)) {
@@ -36,10 +52,8 @@ function readBackendPermissions(): Map<string, string> | null {
   return out;
 }
 
-const backend = readBackendPermissions();
-
-describe.skipIf(backend === null)('Permission — frontend mirrors the backend catalogue', () => {
-  const backendPermissions = backend!;
+describe.skipIf(isFrontendOnlyCheckout)('Permission — frontend mirrors the backend catalogue', () => {
+  const backendPermissions = readBackendPermissions();
 
   it('reads a non-trivial backend catalogue (guards against a silent parse failure)', () => {
     // Without this, a rename of the backend file or enum would make every

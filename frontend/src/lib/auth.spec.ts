@@ -126,9 +126,9 @@ describe('deriveGates — which permission each gate reads', () => {
 
   it('canWrite reads roadmap.write, not the other planning writes', () => {
     expect(only(Permission.ROADMAP_WRITE).canWrite).toBe(true);
-    // The three candidates that select the same seeded roles. Task 8 splits the
-    // Docs / OKR / Projects call sites onto these; until then they must not
-    // open the roadmap gate.
+    // The three candidates that select the same seeded roles. Task 8 split the
+    // Docs / OKR / Projects call sites onto these, each on its own permission —
+    // none of them opens the roadmap gate.
     for (const p of [Permission.DOC_WRITE, Permission.OKR_WRITE,
       Permission.PROJECT_WRITE]) {
       expect(only(p).canWrite).toBe(false);
