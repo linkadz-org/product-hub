@@ -81,17 +81,22 @@ const SEEDED: Record<Role, Permission[]> = {
   [Role.GUEST]: [...OPEN_READS, ...COMMON_SIX],
 };
 
-/** The gate logic exactly as it stood before this change, for comparison. */
+/**
+ * The gate logic exactly as it stood before Part 2, for comparison. `isAdmin`
+ * is still computed here because the other four were defined in terms of it —
+ * it is just no longer one of the gates, every one of its call sites having
+ * moved to the permission it actually gated.
+ */
 function legacyGates(role: Role) {
   const isAdmin = role === Role.ADMIN;
   const canWrite = isAdmin || role === Role.TESTER || role === Role.PRODUCT;
   const canEditDelivery = canWrite || role === Role.DEVELOPER;
   const canManageDelivery = isAdmin || role === Role.PRODUCT;
   const canAccessIntegrations = canManageDelivery || role === Role.DEVELOPER;
-  return { isAdmin, canWrite, canEditDelivery, canManageDelivery, canAccessIntegrations };
+  return { canWrite, canEditDelivery, canManageDelivery, canAccessIntegrations };
 }
 
-const GATES = ['isAdmin', 'canWrite', 'canEditDelivery', 'canManageDelivery',
+const GATES = ['canWrite', 'canEditDelivery', 'canManageDelivery',
   'canAccessIntegrations'] as const;
 
 function booleansOf(g: ReturnType<typeof deriveGates>) {
@@ -101,7 +106,7 @@ function booleansOf(g: ReturnType<typeof deriveGates>) {
 describe('deriveGates — which permission each gate reads', () => {
   // A custom role holding exactly one permission. If a gate read a different
   // permission that merely happens to select the same seeded roles, it fails.
-  const only = (p: Permission, role = 'custom') => deriveGates(role, [p]);
+  const only = (p: Permission) => deriveGates([p]);
 
   it('canEditDelivery reads issue.write and nothing else', () => {
     expect(only(Permission.ISSUE_WRITE).canEditDelivery).toBe(true);
@@ -138,16 +143,19 @@ describe('deriveGates — which permission each gate reads', () => {
     }
   });
 
-  it('isAdmin is not any single permission — settings.manage does not grant it', () => {
-    // Mapping isAdmin to a permission would light up the Roadmap/OKR delete
-    // buttons for every role holding it. Task 8 migrates its call sites one by
-    // one; until then it stays the role check.
-    expect(only(Permission.SETTINGS_MANAGE).isAdmin).toBe(false);
-    expect(deriveGates(Role.ADMIN, [Permission.ISSUE_READ_TASK]).isAdmin).toBe(true);
+  it('there is no isAdmin gate, and no role string reaches deriveGates', () => {
+    // It was the last gate that read the role key. Collapsing it onto any one
+    // permission would have handed every holder of that permission all the
+    // others — settings.manage would have lit up the Roadmap and OKR delete
+    // buttons, which PRODUCT_DENIED keeps separate precisely so it cannot.
+    // Each call site now asks for what it gates; this asserts none can come
+    // back by accident.
+    expect('isAdmin' in deriveGates(ALL_PERMISSIONS)).toBe(false);
+    expect(deriveGates.length).toBe(1);
   });
 
   it('has() answers the raw permission set', () => {
-    const { has } = deriveGates('custom', [Permission.DOC_WRITE, Permission.OKR_DELETE]);
+    const { has } = deriveGates([Permission.DOC_WRITE, Permission.OKR_DELETE]);
     expect(has(Permission.DOC_WRITE)).toBe(true);
     expect(has(Permission.OKR_DELETE)).toBe(true);
     expect(has(Permission.DOC_MANAGE)).toBe(false);
@@ -157,16 +165,15 @@ describe('deriveGates — which permission each gate reads', () => {
 describe('deriveGates — fail-closed', () => {
   const allFalse = Object.fromEntries(GATES.map((k) => [k, false]));
 
-  it('an empty permission set closes every gate, including for role "admin"', () => {
+  it('an empty permission set closes every gate', () => {
     // The backend hands back `[]` when a role fails to resolve. "Nothing loaded,
     // so allow" is the one answer that must never happen.
-    expect(booleansOf(deriveGates(Role.ADMIN, []))).toEqual(allFalse);
-    expect(booleansOf(deriveGates('custom', []))).toEqual(allFalse);
+    expect(booleansOf(deriveGates([]))).toEqual(allFalse);
   });
 
   it('no user at all closes every gate', () => {
-    expect(booleansOf(deriveGates(undefined, []))).toEqual(allFalse);
-    expect(deriveGates(undefined, []).has(Permission.ISSUE_READ_TASK)).toBe(false);
+    expect(booleansOf(deriveGates([]))).toEqual(allFalse);
+    expect(deriveGates([]).has(Permission.ISSUE_READ_TASK)).toBe(false);
   });
 });
 
@@ -177,7 +184,7 @@ describe('deriveGates — the five seeded roles are unchanged', () => {
 
   for (const role of Object.values(Role)) {
     it(`${role}: every gate matches the old role-string logic`, () => {
-      expect(booleansOf(deriveGates(role, SEEDED[role]))).toEqual(legacyGates(role));
+      expect(booleansOf(deriveGates(SEEDED[role]))).toEqual(legacyGates(role));
     });
   }
 });

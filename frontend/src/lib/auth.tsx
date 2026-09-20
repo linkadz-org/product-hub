@@ -8,7 +8,7 @@ import {
 } from 'react';
 import { api, setToken } from './api';
 import type { AuthResponse, MeDto, UserDto } from '@/types/dto';
-import { Permission, Role } from '@/types/enums';
+import { Permission } from '@/types/enums';
 import { t } from '@/i18n';
 
 export interface AuthState {
@@ -24,22 +24,9 @@ export interface AuthState {
    *  the handful of `has()` calls the app makes most; anything new should call
    *  `has()` with the permission it actually needs. */
   has: (permission: Permission) => boolean;
-  /** Workspace admin: people, settings, and deleting Roadmaps/OKRs.
-   *
-   *  **The one gate that is still the role string**, deliberately. Its call
-   *  sites gate genuinely different powers — `settings.manage`, `user.manage`,
-   *  `roadmap.delete`, `okr.delete`, `comment.moderate` — so collapsing it onto
-   *  any single permission would hand every holder of that one permission all
-   *  the others. Each call site migrates to the permission it actually gates;
-   *  until then this stays `role === 'admin'`, which is what it has always
-   *  meant, and a tenant's custom role can never satisfy it. */
-  isAdmin: boolean;
-  /** Create/edit Planning content. Reads `roadmap.write`.
-   *
-   *  Its call sites are not all roadmaps — Docs, OKRs and Projects ride along
-   *  on it too and want `doc.write` / `okr.write` / `project.write`. Under the
-   *  five seeded roles all four are the same set, so this is behaviour-neutral
-   *  today; splitting the call sites is pending. */
+  /** Create/edit a roadmap's items. Reads `roadmap.write`, of which it is now
+   *  an exact synonym — Docs, OKRs and Projects used to ride along on it and
+   *  now read `doc.write` / `okr.write` / `project.write` themselves. */
   canWrite: boolean;
   /** Edit Delivery work items — test cases, bugs, tasks. Reads `issue.write`,
    *  of which it is an exact synonym. */
@@ -73,21 +60,24 @@ export interface AuthState {
 const AuthContext = createContext<AuthState | undefined>(undefined);
 
 /**
- * The derived gates, as a pure function of the caller's role key and their
- * resolved permission set — the single place the whole app's permission logic
- * lives, and the only thing `auth.spec.ts` needs to exercise.
+ * The derived gates, as a pure function of the caller's resolved permission
+ * set — the single place the whole app's permission logic lives, and the only
+ * thing `auth.spec.ts` needs to exercise.
  *
- * Fail-closed by construction: every gate but `isAdmin` is a membership test on
- * `permissions`, so an empty set (nobody signed in, or a role the backend could
- * not resolve) answers `false` everywhere. `isAdmin` is fail-closed explicitly —
- * a role key of `admin` with no permissions resolved is a broken session, not an
- * administrator.
+ * No role string reaches this function any more. `isAdmin` was the last gate
+ * that read one; each of its call sites now asks for the permission it
+ * actually gates (`settings.manage`, `user.manage`, `roadmap.delete`,
+ * `okr.delete`, `comment.moderate`, `savedview.manage`, …), so a tenant's
+ * custom role can hold any of them without inheriting the rest.
+ *
+ * Fail-closed by construction: every gate is a membership test on
+ * `permissions`, so an empty set (nobody signed in, or a role the backend
+ * could not resolve) answers `false` everywhere.
  */
-export function deriveGates(role: string | undefined, permissions: readonly string[]) {
+export function deriveGates(permissions: readonly string[]) {
   const has = (permission: Permission) => permissions.includes(permission);
   return {
     has,
-    isAdmin: permissions.length > 0 && role === Role.ADMIN,
     canWrite: has(Permission.ROADMAP_WRITE),
     canEditDelivery: has(Permission.ISSUE_WRITE),
     canManageDelivery: has(Permission.TEAM_MANAGE),
@@ -193,8 +183,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setPermissions([]);
   }
 
-  const { has, isAdmin, canWrite, canEditDelivery, canManageDelivery,
-    canAccessIntegrations } = deriveGates(user?.role, permissions);
+  const { has, canWrite, canEditDelivery, canManageDelivery,
+    canAccessIntegrations } = deriveGates(permissions);
 
   return (
     <AuthContext.Provider
@@ -203,7 +193,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         loading,
         permissions,
         has,
-        isAdmin,
         canWrite,
         canEditDelivery,
         canManageDelivery,
