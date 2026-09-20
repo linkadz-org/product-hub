@@ -3,6 +3,7 @@ import { MongooseModule } from '@nestjs/mongoose';
 import { InfrastructureRolesModule } from '@infrastructure/roles/roles.module';
 import { UserSchema } from '@infrastructure/users/entities/user.schema';
 import { PermissionUserAdapter } from '@infrastructure/users/repositories/permission-user.adapter';
+import { PERMISSION_RESOLVER } from '@core/interfaces';
 import { PermissionResolver } from '@core/presentation/permission-resolver.service';
 import { PERMISSION_USER_PORT } from '@core/presentation/permission-user.port';
 
@@ -28,9 +29,9 @@ import { PERMISSION_USER_PORT } from '@core/presentation/permission-user.port';
  * this does not open a second connection or redeclare the schema — it is a
  * second *registration* of the same model on the same connection, which is
  * how multiple modules are meant to share one Mongoose model. The result:
- * the global export surface here is exactly two tokens —
- * `PermissionResolver` and `PERMISSION_USER_PORT` — not an entire module's
- * worth of bindings.
+ * the global export surface here is exactly three tokens —
+ * `PermissionResolver`, `PERMISSION_RESOLVER` and `PERMISSION_USER_PORT` —
+ * not an entire module's worth of bindings.
  *
  * Import direction is deliberately one-way: permissions → roles
  * (infrastructure) and permissions → users (schema only, not the users
@@ -46,8 +47,16 @@ import { PERMISSION_USER_PORT } from '@core/presentation/permission-user.port';
   ],
   providers: [
     PermissionResolver,
+    // The same singleton under both names: `PERMISSION_RESOLVER` is the core
+    // contract `PermissionGuard` injects (core must not import
+    // `@application/*`); the class token is what the use-cases and
+    // controllers that already hold a typed reference inject. `useExisting`
+    // — not `useClass` — so both resolve to one instance and therefore one
+    // cache; a second instance would serve a separately-expiring copy and
+    // make `invalidateUser` miss.
+    { provide: PERMISSION_RESOLVER, useExisting: PermissionResolver },
     { provide: PERMISSION_USER_PORT, useClass: PermissionUserAdapter },
   ],
-  exports: [PermissionResolver, PERMISSION_USER_PORT],
+  exports: [PermissionResolver, PERMISSION_RESOLVER, PERMISSION_USER_PORT],
 })
 export class PermissionModule {}

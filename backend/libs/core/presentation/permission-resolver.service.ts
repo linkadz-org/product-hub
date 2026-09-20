@@ -1,5 +1,5 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
-import { Permission } from '@core/interfaces';
+import { IPermissionResolver, Permission } from '@core/interfaces';
 import { IRoleRepository, ROLE_REPOSITORY } from '@application/roles/repositories/role.repository';
 import { IPermissionUserPort, PERMISSION_USER_PORT } from './permission-user.port';
 
@@ -43,7 +43,7 @@ function emptyPermissionSet(): Set<Permission> {
  * for it.
  */
 @Injectable()
-export class PermissionResolver {
+export class PermissionResolver implements IPermissionResolver {
   private readonly logger = new Logger(PermissionResolver.name);
   private readonly cache = new Map<string, CacheEntry>();
 
