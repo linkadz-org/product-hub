@@ -46,7 +46,11 @@ export class GetIssuesUseCase
       // empty `kind` filter, so querying here would return *everything* —
       // answer with an empty page instead, never a 403 (which would confirm
       // rows exist).
-      const limit = query.limit ?? 10;
+      // The repository's own default (`query.limit ?? 200`), not a different
+      // one: an envelope that says `limit: 10` where a real empty page says
+      // `limit: 200` distinguishes "you were narrowed away" from "genuinely
+      // empty", which is the one thing this empty answer exists to hide.
+      const limit = query.limit ?? 200;
       return Result.ok({ data: [], total: 0, page: query.page ?? 1, limit, totalPages: 1 });
     }
     query.kind = kinds;

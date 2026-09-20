@@ -40,6 +40,14 @@ describe('isRouteDeclared', () => {
     expect(isRouteDeclared({ isPublic: false })).toBe(false);
   });
 
+  it('accepts @RequiresAny — holding any one of the listed permissions admits', () => {
+    expect(isRouteDeclared({ requiresAny: ['issue.read.task', 'issue.read.bug'] })).toBe(true);
+  });
+
+  it('rejects an empty @RequiresAny array — a decorator with no arguments', () => {
+    expect(isRouteDeclared({ requiresAny: [] })).toBe(false);
+  });
+
   it('accepts a handler declaring @AuthenticatedOnly', () => {
     expect(isRouteDeclared({ authenticatedOnly: true })).toBe(true);
   });
