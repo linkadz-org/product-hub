@@ -55,6 +55,29 @@ collection document. Deploying the permission-checking code without seeding
 those tenants first locks every one of their users out of every
 permission-gated route (roughly 145 of 199).
 
+**This release requires re-running the migration even on tenants that already
+have roles.** "Already seeded" is no longer the same as "up to date": the
+permission catalogue grew from 40 to 44 entries after the first seed, so role
+documents written by the earlier migration are short four permissions. Left
+alone, every already-seeded admin silently loses comment moderation, key
+enumeration, personal-issue access and bug deletion the moment this code
+deploys — no error, just denial.
+
+`--apply` therefore now also **tops up** existing role documents. The top-up
+is deliberately narrow:
+
+- only documents with `isSystem: true`;
+- only permissions that `DEFAULT_ROLES` names for that **same role key**;
+- add-only — it never removes a permission, never rewrites a role's `name`,
+  `description` or `order`, and never touches a custom role.
+
+**Be aware of the one cost:** if an admin deliberately *stripped* a permission
+from a system role, the top-up will put it back. That is the accepted trade —
+the alternative silently breaks every admin in every already-seeded tenant. An
+admin who wants a tighter system role should create a custom role
+(`isSystem: false`), which the script never touches. The dry run prints every
+addition, per tenant and per role, before anything is written.
+
 1. **Run the dry run first and confirm the target database:**
    ```bash
    npm run migrate:default-roles
@@ -62,7 +85,9 @@ permission-gated route (roughly 145 of 199).
    Check the printed `Mongo:` line matches the database you intend to
    change before reading anything else. `Tenants scanned: 0` means the
    target is wrong, not that the work is done — a healthy workspace always
-   has at least one tenant.
+   has at least one tenant. Read the `SYSTEM-ROLE PERMISSION
+   TOP-UP` block too: it lists, per tenant and per role, exactly which
+   permissions `--apply` would add.
 2. **Run the backfill against production before deploying this code:**
    ```bash
    npm run migrate:default-roles:apply
@@ -71,7 +96,13 @@ permission-gated route (roughly 145 of 199).
    it is forward-compatible — running it ahead of the release removes the
    lockout window entirely.
 3. **After deploying, check the boot log:** `[RoleSeed]` must report zero
-   tenants without roles, and `[RouteAccess]` must report `0 of N`.
+   tenants without roles **and zero system roles out of date**, and
+   `[RouteAccess]` must report `0 of N`. Those are two distinct warnings with
+   two distinct remedies — "missing one or more system roles" means a tenant
+   has no role document at all (its users are locked out of every gated
+   route); "out of date" means the documents exist but are short some
+   permissions (nobody is locked out, but roles have silently lost
+   capabilities). Both are fixed by the same `--apply` run.
 4. **A tenant backfilled after the deploy** stays denied for up to
    `PERMISSION_CACHE_TTL_MS` (30s) more per running instance, because
    permission-cache invalidation (`PermissionResolver`) is process-local.

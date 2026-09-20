@@ -15,9 +15,35 @@
  *   npm run migrate:default-roles:apply -- --tenant=t1  # write, one tenant
  *
  * Idempotent and never destructive: for each tenant it finds-or-creates each
- * of the five roles **by key**, exactly like `EnsureDefaultRolesUseCase` — a
- * role that already exists (including one an admin has since edited) is never
- * touched. Re-running after a partial failure, or forever, is always safe.
+ * of the five roles **by key**, exactly like `EnsureDefaultRolesUseCase`.
+ * Re-running after a partial failure, or forever, is always safe.
+ *
+ * ── SYSTEM-ROLE PERMISSION TOP-UP (new: this release) ──
+ *
+ * Creating the missing documents is no longer enough. The permission
+ * catalogue grew after the first seed: role documents written by the earlier
+ * migration hold 40 permissions, while `DEFAULT_ROLES` now names 44. Left
+ * alone, every already-seeded admin silently loses comment moderation, key
+ * enumeration, personal-issue access and bug deletion the moment the new code
+ * deploys — no error, just denial.
+ *
+ * So `--apply` now also **tops up** existing role documents. The top-up is
+ * deliberately narrow, and is the one exception to Part 1 ruling R8
+ * ("the migration must never overwrite"):
+ *
+ *   - only documents with `isSystem: true`;
+ *   - only permissions listed in `DEFAULT_ROLES` for that **same role key**;
+ *   - add-only — it never removes a permission, never rewrites `name`,
+ *     `description` or `order`, and never touches a custom role.
+ *
+ * Be honest about the cost: **an admin who deliberately stripped a permission
+ * from a system role will see that permission come back.** That is the
+ * accepted trade — the alternative silently breaks every admin in every
+ * already-seeded tenant. An admin who wants a tighter system role should
+ * create a custom role (`isSystem: false`), which this script never touches.
+ *
+ * The dry run prints every addition, per tenant and per role, before anything
+ * is written. Read that list first.
  *
  * R8 dedup: `Permission.ACTIVITY_READ` appears in both `OPEN_READS` and
  * `COMMON_SIX` inside `default-roles.ts`, so the raw `permissions` array for
@@ -41,11 +67,19 @@
  * code never reads, so it is forward-compatible — running it ahead of the
  * release removes the lockout window entirely.
  *
+ * **This release requires re-running the migration even on tenants that
+ * already have roles.** "Already seeded" is no longer the same as "up to
+ * date": those tenants hold 40-permission documents against a 44-permission
+ * catalogue. Skipping the re-run does not lock them out wholesale — it
+ * quietly strips four capabilities from every admin instead, which is harder
+ * to notice and just as wrong.
+ *
  * Deploying first means every user in an unseeded tenant is denied every
  * permission-gated route (roughly 145 of 199) until the migration runs.
  *
  * After deploying, check the boot log: `[RoleSeed]` must report zero tenants
- * without roles, and `[RouteAccess]` must report `0 of N`.
+ * without roles **and zero system roles out of date**, and `[RouteAccess]`
+ * must report `0 of N`.
  *
  * A tenant backfilled *after* the deploy stays denied for up to
  * `PERMISSION_CACHE_TTL_MS` (30s) more per running instance, because
@@ -73,6 +107,14 @@ export interface RunOptions {
   tenant?: string;
 }
 
+/** One system role that is missing permissions its `DEFAULT_ROLES` entry names. */
+export interface RoleTopUp {
+  tenantId: string;
+  key: string;
+  /** Permissions that would be (or were) added. Never a removal. */
+  adding: string[];
+}
+
 export interface RunResult {
   /**
    * Tenant-level hazard count: tenants missing one or more of the system
@@ -85,11 +127,30 @@ export interface RunResult {
   wouldCreate: number;
   /** Exact number of role documents actually inserted (only nonzero with --apply). */
   created: number;
+  /**
+   * Tenant-level hazard count for the *other* failure mode: tenants whose
+   * role documents exist but are out of date (a system role holding fewer
+   * permissions than `DEFAULT_ROLES` now names). Disjoint from `wouldCreate`
+   * only by accident — a tenant can be both.
+   */
+  wouldTopUp: number;
+  /** Exact number of role documents actually updated (only nonzero with --apply). */
+  updated: number;
+  /** Every addition, per tenant and per role — printed verbatim on a dry run. */
+  topUps: RoleTopUp[];
   tenantsScanned: number;
 }
 
 interface RoleFilter {
   tenantId?: string;
+}
+
+/** The fields of a stored role document the top-up reads. */
+interface StoredRole {
+  _id?: string;
+  key: string;
+  permissions?: string[];
+  isSystem?: boolean;
 }
 
 /** Minimal shape of the collections this script touches — real or faked in tests. */
@@ -98,8 +159,15 @@ export interface RolesBackfillDb {
     find(filter?: RoleFilter): { toArray(): Promise<{ _id: string }[]> };
   };
   collection(name: 'roles'): {
-    find(filter: RoleFilter): { toArray(): Promise<{ key: string }[]> };
+    find(filter: RoleFilter): { toArray(): Promise<StoredRole[]> };
     insertMany(docs: Record<string, unknown>[]): Promise<unknown>;
+    updateOne(
+      filter: { _id?: string },
+      update: {
+        $addToSet?: { permissions: { $each: string[] } };
+        $set?: Record<string, unknown>;
+      },
+    ): Promise<unknown>;
   };
 }
 
@@ -124,6 +192,29 @@ function toDoc(tenantId: string, def: (typeof DEFAULT_ROLES)[number]) {
 }
 
 /**
+ * Which permissions each stored system role is missing relative to its
+ * `DEFAULT_ROLES` entry.
+ *
+ * The three guards that keep this inside R8's spirit live here and nowhere
+ * else: `isSystem === true` (a custom role is never touched, even one that
+ * borrowed a system key), the candidate set comes only from `DEFAULT_ROLES`
+ * for the *same* key, and the result is expressed as an addition — there is
+ * no code path in this script that removes a permission.
+ */
+function planTopUps(tenantId: string, stored: StoredRole[]): RoleTopUp[] {
+  const plans: RoleTopUp[] = [];
+  for (const role of stored) {
+    if (role.isSystem !== true) continue;
+    const def = DEFAULT_ROLES.find((d) => d.key === role.key);
+    if (!def) continue;
+    const have = new Set(role.permissions ?? []);
+    const adding = [...new Set<string>(def.permissions)].filter((p) => !have.has(p));
+    if (adding.length > 0) plans.push({ tenantId, key: role.key, adding });
+  }
+  return plans;
+}
+
+/**
  * The backfill itself, independent of how the `Db` was obtained — a real
  * MongoClient in production, a fake in-memory one in tests.
  */
@@ -135,6 +226,9 @@ export async function run(db: RolesBackfillDb, opts: RunOptions): Promise<RunRes
   const rolesCol = db.collection('roles');
   let wouldCreate = 0;
   let created = 0;
+  let wouldTopUp = 0;
+  let updated = 0;
+  const topUps: RoleTopUp[] = [];
 
   for (const tenant of tenants) {
     const tenantId = tenant._id;
@@ -144,14 +238,76 @@ export async function run(db: RolesBackfillDb, opts: RunOptions): Promise<RunRes
     // A tenant missing any system role (not just all of them) is the same
     // hazard `reportTenantsWithoutRoles` flags at boot.
     if (missing.length > 0) wouldCreate++;
-    if (!opts.apply || missing.length === 0) continue;
 
-    const docs = missing.map((def) => toDoc(tenantId, def));
-    await rolesCol.insertMany(docs);
-    created += docs.length;
+    if (opts.apply && missing.length > 0) {
+      const docs = missing.map((def) => toDoc(tenantId, def));
+      await rolesCol.insertMany(docs);
+      created += docs.length;
+    }
+
+    // Top-up. Only documents that already existed before this run are
+    // considered — anything just inserted above is complete by construction.
+    const tenantTopUps = planTopUps(tenantId, existing);
+    if (tenantTopUps.length > 0) {
+      wouldTopUp++;
+      topUps.push(...tenantTopUps);
+    }
+    if (!opts.apply) continue;
+
+    for (const topUp of tenantTopUps) {
+      const role = existing.find((r) => r.key === topUp.key)!;
+      await rolesCol.updateOne(
+        { _id: role._id },
+        {
+          $addToSet: { permissions: { $each: topUp.adding } },
+          $set: { updatedAt: new Date() },
+        },
+      );
+      updated++;
+    }
   }
 
-  return { wouldCreate, created, tenantsScanned: tenants.length };
+  return { wouldCreate, created, wouldTopUp, updated, topUps, tenantsScanned: tenants.length };
+}
+
+/**
+ * The top-up list, printed in full. An operator authorising a live run has to
+ * be able to see exactly which permissions would move, per tenant and per
+ * role — a summary count is not enough to approve a write against production.
+ */
+function printTopUps(topUps: { tenantId: string; key: string; adding: string[] }[], applied: boolean): void {
+  if (topUps.length === 0) {
+    console.log('\nNo existing system role is missing a DEFAULT_ROLES permission.');
+    return;
+  }
+
+  console.log(`\n──── SYSTEM-ROLE PERMISSION TOP-UP (${applied ? 'applied' : 'would apply'}) ────`);
+  const byTenant = new Map<string, { key: string; adding: string[] }[]>();
+  for (const t of topUps) {
+    const list = byTenant.get(t.tenantId) ?? [];
+    list.push({ key: t.key, adding: t.adding });
+    byTenant.set(t.tenantId, list);
+  }
+  for (const [tenantId, roles] of byTenant) {
+    console.log(`\nTenant ${tenantId}`);
+    for (const r of roles) {
+      console.log(`  ${r.key}: +${r.adding.length} permission(s)`);
+      for (const p of [...r.adding].sort()) console.log(`    + ${p}`);
+    }
+  }
+  console.log(
+    '\n⚠️  ADD-ONLY, AND IT OVERRIDES A DELIBERATE TIGHTENING.\n' +
+      '   This only ever ADDS permissions, only to roles with isSystem: true, and\n' +
+      '   only permissions that DEFAULT_ROLES names for that same role key. It\n' +
+      '   never removes one and never rewrites a role\'s name or description.\n' +
+      '   But be clear about the cost: if an admin deliberately STRIPPED one of\n' +
+      '   the permissions listed above from a system role, it WILL come back.\n' +
+      '   That is the accepted trade — the alternative silently breaks every\n' +
+      '   admin in every already-seeded tenant. An admin who wants a tighter\n' +
+      '   system role should use a custom role (isSystem: false), which this\n' +
+      '   script never touches.',
+  );
+  console.log('──────────────────────────────────────────────');
 }
 
 async function main(): Promise<void> {
@@ -194,8 +350,15 @@ async function main(): Promise<void> {
   }
   if (APPLY) {
     console.log(`✅ Created ${result.created} role document(s).`);
+    console.log(`✅ Topped up ${result.updated} existing system role document(s).`);
+    printTopUps(result.topUps, true);
   } else {
     console.log(`${result.wouldCreate} tenant(s) are missing one or more system roles.`);
+    console.log(
+      `${result.wouldTopUp} tenant(s) have system roles that exist but are OUT OF DATE ` +
+        '(fewer permissions than DEFAULT_ROLES now names).',
+    );
+    printTopUps(result.topUps, false);
     console.log('\nDry run — nothing written. To seed for real:');
     console.log('  npm run migrate:default-roles:apply');
     console.log('\n──── DEPLOY ORDER ────');
@@ -206,12 +369,18 @@ async function main(): Promise<void> {
     console.log('   BEFORE deploying this code. This backfill only writes a `roles`');
     console.log('   collection the old code never reads, so it is forward-compatible —');
     console.log('   running it ahead of the release removes the lockout window entirely.');
-    console.log('2. Deploying first means every user in an unseeded tenant is denied');
+    console.log('2. THIS RELEASE REQUIRES RE-RUNNING THE MIGRATION EVEN ON TENANTS THAT');
+    console.log('   ALREADY HAVE ROLES. "Already seeded" is no longer "up to date": the');
+    console.log('   permission catalogue grew from 40 to 44 after the first seed, so an');
+    console.log('   already-seeded admin silently loses four capabilities on deploy —');
+    console.log('   no error, just denial. The top-up above is what closes that gap.');
+    console.log('3. Deploying first means every user in an unseeded tenant is denied');
     console.log('   every permission-gated route (roughly 145 of 199) until the');
     console.log('   migration runs.');
-    console.log('3. After deploying, check the boot log: `[RoleSeed]` must report zero');
-    console.log('   tenants without roles, and `[RouteAccess]` must report `0 of N`.');
-    console.log('4. A tenant backfilled AFTER the deploy stays denied for up to');
+    console.log('4. After deploying, check the boot log: `[RoleSeed]` must report zero');
+    console.log('   tenants without roles AND zero system roles out of date, and');
+    console.log('   `[RouteAccess]` must report `0 of N`.');
+    console.log('5. A tenant backfilled AFTER the deploy stays denied for up to');
     console.log('   PERMISSION_CACHE_TTL_MS (30s) more per running instance, because');
     console.log('   permission-cache invalidation is process-local.');
     console.log('──────────────────────');

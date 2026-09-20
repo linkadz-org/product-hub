@@ -1,8 +1,8 @@
 import { Global, Logger, Module } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { MongooseModule } from '@nestjs/mongoose';
-import type { Connection } from 'mongoose';
-import { SYSTEM_ROLE_KEYS } from '@application/roles/domain/default-roles';
+import type { Connection, Model } from 'mongoose';
+import { DEFAULT_ROLES, SYSTEM_ROLE_KEYS } from '@application/roles/domain/default-roles';
 
 /**
  * Root database connection. Global so any feature's `MongooseModule.forFeature`
@@ -208,11 +208,92 @@ export async function reportTenantsWithoutRoles(connection: Connection): Promise
 
   if (missing === 0) {
     roleSeedLogger.log('role seeding: every tenant has a roles document');
+  } else {
+    roleSeedLogger.warn(
+      `${missing} tenant(s) are missing one or more system roles.\n` +
+        '           Run `npm run migrate:default-roles:apply` immediately — users in these ' +
+        'tenants are currently denied every permission-gated route.',
+    );
+  }
+
+  await reportSystemRolesOutOfDate(Role);
+}
+
+/**
+ * The *second*, quieter role hazard: the role document exists, but it was
+ * written against an older permission catalogue and is now a strict subset of
+ * what `DEFAULT_ROLES` names for its key.
+ *
+ * Deliberately a **separate warning with different wording** — "out of date",
+ * never "missing". The two conditions look alike in a log and have different
+ * remedies and different blast radii: a missing document denies a whole
+ * tenant every gated route, while an out-of-date one silently removes a few
+ * capabilities from the roles that have them (an admin seeded at 40
+ * permissions against today's 44 loses comment moderation, key enumeration,
+ * personal-issue access and bug deletion, with no error anywhere). An
+ * operator must be able to tell them apart at a glance.
+ *
+ * Matching happens server-side: `$switch` maps each role's key to the
+ * de-duped `DEFAULT_ROLES` permission list for that key, and `$setIsSubset`
+ * asks whether the stored document already covers it. Only `isSystem: true`
+ * documents are considered, exactly like the script's top-up — a custom role
+ * is nobody's business but its admin's.
+ */
+async function reportSystemRolesOutOfDate(Role: Model<unknown>): Promise<void> {
+  let tenants = 0;
+  let roles = 0;
+  try {
+    const result = await Role.aggregate([
+      { $match: { isSystem: true, key: { $in: SYSTEM_ROLE_KEYS } } },
+      {
+        $addFields: {
+          expectedPermissions: {
+            $switch: {
+              branches: DEFAULT_ROLES.map((def) => ({
+                case: { $eq: ['$key', def.key] },
+                then: [...new Set<string>(def.permissions)],
+              })),
+              default: [],
+            },
+          },
+        },
+      },
+      {
+        $match: {
+          $expr: {
+            $not: [{ $setIsSubset: ['$expectedPermissions', { $ifNull: ['$permissions', []] }] }],
+          },
+        },
+      },
+      { $group: { _id: null, tenantIds: { $addToSet: '$tenantId' }, roles: { $sum: 1 } } },
+      { $project: { _id: 0, tenants: { $size: '$tenantIds' }, roles: 1 } },
+    ])
+      .option({ maxTimeMS: 5000 })
+      .exec();
+    tenants = result[0]?.tenants ?? 0;
+    roles = result[0]?.roles ?? 0;
+  } catch (err) {
+    roleSeedLogger.error(
+      'system-roles-out-of-date check failed to run (DB unavailable or too slow) — skipping, ' +
+        'not blocking boot. Re-check manually once the DB is healthy.',
+      err instanceof Error ? err.stack : String(err),
+    );
+    return;
+  }
+
+  if (roles === 0) {
+    roleSeedLogger.log('role seeding: every system role carries its full default permission set');
     return;
   }
   roleSeedLogger.warn(
-    `${missing} tenant(s) are missing one or more system roles.\n` +
-      '           Run `npm run migrate:default-roles:apply` immediately — users in these ' +
-      'tenants are currently denied every permission-gated route.',
+    `${roles} system role(s) across ${tenants} tenant(s) are out of date — they exist, but ` +
+      'hold fewer permissions than DEFAULT_ROLES now names.\n' +
+      '           This is not the same hazard as a missing role: nobody is locked out of the ' +
+      'workspace, but the affected roles have silently lost capabilities (an admin seeded ' +
+      'before the catalogue grew loses comment moderation, key enumeration, personal-issue ' +
+      'access and bug deletion).\n' +
+      '           Run `npm run migrate:default-roles:apply` to top them up. The top-up is ' +
+      'add-only and touches system roles only — but note it will restore a permission an ' +
+      'admin deliberately stripped from a system role.',
   );
 }

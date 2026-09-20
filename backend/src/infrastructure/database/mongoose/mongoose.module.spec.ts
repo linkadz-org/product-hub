@@ -10,11 +10,22 @@ function fakeConnection(exec: jest.Mock): Connection {
   } as unknown as Connection;
 }
 
-function fakeRoleSeedConnection(exec: jest.Mock): Connection {
+/**
+ * `reportTenantsWithoutRoles` runs two independent aggregates: one over
+ * `Tenant` for tenants missing a system-role *document*, one over `Role` for a
+ * stored system role whose permissions are a strict subset of its
+ * `DEFAULT_ROLES` set ("out of date"). They are separate remedies, so they are
+ * separate execs here.
+ */
+function fakeRoleSeedConnection(exec: jest.Mock, staleExec?: jest.Mock): Connection {
   return {
     models: {
       Tenant: { aggregate: () => ({ option: () => ({ exec }) }) },
-      Role: {},
+      Role: {
+        aggregate: () => ({
+          option: () => ({ exec: staleExec ?? jest.fn().mockResolvedValue([]) }),
+        }),
+      },
     },
   } as unknown as Connection;
 }
@@ -94,6 +105,59 @@ describe('reportTenantsWithoutRoles', () => {
     expect(errorSpy).toHaveBeenCalledWith(
       expect.stringContaining('failed to run'),
       expect.stringContaining('connection lost'),
+    );
+    errorSpy.mockRestore();
+  });
+
+  it('warns "out of date" — distinct from "missing" — when a stored system role lacks default permissions', async () => {
+    const warnSpy = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+
+    await reportTenantsWithoutRoles(
+      fakeRoleSeedConnection(
+        jest.fn().mockResolvedValue([]),
+        jest.fn().mockResolvedValue([{ tenants: 3, roles: 3 }]),
+      ),
+    );
+
+    const messages = warnSpy.mock.calls.map((c) => String(c[0]));
+    const stale = messages.find((m) => m.includes('out of date'));
+    expect(stale).toBeDefined();
+    expect(stale).toContain('3 tenant');
+    expect(stale).toContain('migrate:default-roles:apply');
+    // The two hazards must never read as the same thing.
+    expect(stale).not.toContain('missing one or more system roles');
+    warnSpy.mockRestore();
+  });
+
+  it('reports missing and out-of-date as two separate warnings', async () => {
+    const warnSpy = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+
+    await reportTenantsWithoutRoles(
+      fakeRoleSeedConnection(
+        jest.fn().mockResolvedValue([{ count: 1 }]),
+        jest.fn().mockResolvedValue([{ tenants: 2, roles: 2 }]),
+      ),
+    );
+
+    expect(warnSpy).toHaveBeenCalledTimes(2);
+    expect(warnSpy.mock.calls.some((c) => String(c[0]).includes('missing'))).toBe(true);
+    expect(warnSpy.mock.calls.some((c) => String(c[0]).includes('out of date'))).toBe(true);
+    warnSpy.mockRestore();
+  });
+
+  it('does NOT throw when the out-of-date aggregate rejects — logs and returns', async () => {
+    const errorSpy = jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+    await expect(
+      reportTenantsWithoutRoles(
+        fakeRoleSeedConnection(
+          jest.fn().mockResolvedValue([]),
+          jest.fn().mockRejectedValue(new Error('stale check lost')),
+        ),
+      ),
+    ).resolves.toBeUndefined();
+    expect(errorSpy).toHaveBeenCalledWith(
+      expect.stringContaining('failed to run'),
+      expect.stringContaining('stale check lost'),
     );
     errorSpy.mockRestore();
   });
