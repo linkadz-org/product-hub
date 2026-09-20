@@ -181,6 +181,88 @@ describe('MCP REST mirror — a read needs the domain permission, not just mcp.r
     expect(stub.execute).toHaveBeenCalled();
   });
 
+  /**
+   * Task 11b fix — the *error message* is a read of its own.
+   *
+   * `didYouMean('team', …)` answers an unresolvable name with the complete
+   * list of non-archived team names. A caller holding `cycle.read` but not
+   * `team.read` could therefore pass a bogus team to the burndown and get
+   * back the workspace's team directory: data the HTTP API refuses them,
+   * leaked through the helpfulness of the failure rather than the data path.
+   * The gate has to hold the *enumeration*, not just the rows.
+   */
+  describe('the “did you mean” list is itself a read', () => {
+    const cycleOnly = () => resolverForPermissions([...KEY_MINTER_ONLY, Permission.CYCLE_READ]);
+    const bugsOnly = () =>
+      resolverForPermissions([...KEY_MINTER_ONLY, Permission.ISSUE_READ_BUG]);
+
+    it('burndown with a bogus team name hands back no team directory', async () => {
+      const stub = { execute: jest.fn() };
+      const c = controllerWith(cycleOnly(), { cycleBurndown: stub });
+
+      const err = await c.cycleBurndownRoute(req, 'C1', 'no-such-team').catch((e: Error) => e);
+
+      expect(stub.execute).not.toHaveBeenCalled();
+      expect((err as Error).message).toContain('team.read');
+      // `didYouMean` phrases every enumeration this way.
+      expect((err as Error).message).not.toContain('Available:');
+    });
+
+    it('bug-stats filtered by a bogus team hands back no team directory', async () => {
+      const stub = { execute: jest.fn() };
+      const c = controllerWith(bugsOnly(), { bugStats: stub });
+
+      const err = await c
+        .bugStatsRoute(req, { team: 'no-such-team' } as never)
+        .catch((e: Error) => e);
+
+      expect(stub.execute).not.toHaveBeenCalled();
+      expect((err as Error).message).toContain('team.read');
+      expect((err as Error).message).not.toContain('Available:');
+    });
+
+    it.each(['team', 'label'])(
+      'bug-stats grouped by %s needs team.read — the names come off the teams',
+      async (dimension) => {
+        const stub = { execute: jest.fn() };
+        const c = controllerWith(bugsOnly(), { bugStats: stub });
+
+        const err = await c
+          .bugStatsRoute(req, { groupBy: [dimension] } as never)
+          .catch((e: Error) => e);
+
+        expect(stub.execute).not.toHaveBeenCalled();
+        expect((err as Error).message).toContain('team.read');
+      },
+    );
+
+    it('bug-stats without a team dimension or filter does not demand team.read', async () => {
+      const stub = { execute: jest.fn().mockResolvedValue(Result.ok({})) };
+      const c = controllerWith(bugsOnly(), { bugStats: stub });
+
+      await c.bugStatsRoute(req, { groupBy: ['status', 'severity'] } as never);
+      expect(stub.execute).toHaveBeenCalled();
+    });
+
+    it.each(['admin', 'product', 'developer'])(
+      'seeded %s still reads a team-shaped bug-stats and a burndown',
+      async (roleKey) => {
+        for (const call of [
+          (c: McpController) => c.bugStatsRoute(req, { team: 'Eng', groupBy: ['team', 'label'] } as never),
+          (c: McpController) => c.cycleBurndownRoute(req, 'C1', 'Eng'),
+        ]) {
+          const stub = { execute: jest.fn().mockResolvedValue(Result.ok({})) };
+          const c = controllerWith(resolverForRole(roleKey), {
+            bugStats: stub,
+            cycleBurndown: stub,
+          });
+          await call(c);
+          expect(stub.execute).toHaveBeenCalled();
+        }
+      },
+    );
+  });
+
   it('either issue read admits an issue read — the two kinds are separate permissions', async () => {
     const stub = { execute: jest.fn().mockResolvedValue(Result.ok({})) };
     const c = controllerWith(
@@ -255,6 +337,34 @@ describe('MCP tools — a read needs the domain permission, not just mcp.read', 
       expect(reply.content[0].text).toContain(permission);
     },
   );
+
+  it('get_cycle_burndown refuses to enumerate teams for a cycle.read-only caller', async () => {
+    const stub = { execute: jest.fn() };
+    const reply = await callTool(
+      resolverForPermissions([...KEY_MINTER_ONLY, Permission.CYCLE_READ]),
+      'get_cycle_burndown',
+      { team: 'no-such-team', cycle: 'C1' },
+      { cycleBurndown: stub },
+    );
+
+    expect(stub.execute).not.toHaveBeenCalled();
+    expect(reply.content[0].text).toContain('team.read');
+    expect(reply.content[0].text).not.toContain('Available:');
+  });
+
+  it('get_bug_stats refuses to enumerate teams for an issue.read.bug-only caller', async () => {
+    const stub = { execute: jest.fn() };
+    const reply = await callTool(
+      resolverForPermissions([...KEY_MINTER_ONLY, Permission.ISSUE_READ_BUG]),
+      'get_bug_stats',
+      { team: 'no-such-team' },
+      { bugStats: stub },
+    );
+
+    expect(stub.execute).not.toHaveBeenCalled();
+    expect(reply.content[0].text).toContain('team.read');
+    expect(reply.content[0].text).not.toContain('Available:');
+  });
 
   it.each(['admin', 'product', 'developer'])(
     'seeded %s keeps every MCP read tool it has today',

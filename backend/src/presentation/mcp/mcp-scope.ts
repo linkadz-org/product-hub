@@ -154,15 +154,31 @@ export async function assertMayRead(
 
 /**
  * What `get_bug_stats` / `GET /mcp/bug-stats` must clear. The subject is bugs
- * (`issue.read.bug`), but grouping by `project` makes the reply carry project
- * *names* — which over HTTP is `projects.controller.ts` `@Requires(project.read)`.
- * So that permission is required exactly when the caller asks for that
- * dimension, rather than demanding it of every stats call.
+ * (`issue.read.bug`), but the reply carries other domains' *names* depending
+ * on what was asked for, and each of those has its own HTTP permission:
+ *
+ *  - `groupBy: ['project']` → project titles (`projects.controller.ts`
+ *    `@Requires(project.read)`).
+ *  - `groupBy: ['team']` → team names, and `groupBy: ['label']` → label
+ *    names, both read straight off the team list (`team.read`).
+ *  - `team` set → the team is *resolved by name*, so the answer echoes
+ *    `teamName` and an unresolvable name is answered with `didYouMean`,
+ *    which lists every non-archived team. The error message is as much a
+ *    read of the team directory as the data path is (`team.read`).
+ *
+ * Each is required exactly when the caller asks for it, rather than demanding
+ * all of them of every stats call.
  */
-export function bugStatsReads(groupBy: readonly string[] | undefined): ReadRequirement[] {
-  return groupBy?.includes('project')
-    ? [Permission.ISSUE_READ_BUG, Permission.PROJECT_READ]
-    : [Permission.ISSUE_READ_BUG];
+export function bugStatsReads(
+  groupBy: readonly string[] | undefined,
+  team?: string,
+): ReadRequirement[] {
+  const requires: ReadRequirement[] = [Permission.ISSUE_READ_BUG];
+  if (groupBy?.includes('project')) requires.push(Permission.PROJECT_READ);
+  if (team || groupBy?.includes('team') || groupBy?.includes('label')) {
+    requires.push(Permission.TEAM_READ);
+  }
+  return requires;
 }
 
 /** As {@link assertMayWrite}, for a destructive tool: the delete scope is a

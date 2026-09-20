@@ -310,7 +310,10 @@ export class McpController {
     @Query('team') team: string,
   ): Promise<CycleBurndownResponseDto> {
     const actor = actorOf(req);
-    await guardRead(actor, this.permissions, Permission.CYCLE_READ);
+    // `team.read` too: the sprint is found by resolving a TEAM NAME, so an
+    // unresolvable one is answered with the list of every team. Without this
+    // the failure message alone hands over the directory.
+    await guardRead(actor, this.permissions, Permission.CYCLE_READ, Permission.TEAM_READ);
     const result = await this.cycleBurndown.execute({ actor, dto: { team, cycle } });
     if (result.isFailure) throw new ValidationException(result.error as string);
     return result.getValue();
@@ -339,7 +342,7 @@ export class McpController {
     // via `@Transform` before `@IsArray()` runs, so `query.groupBy` is already an
     // array (or undefined) here — no further normalization needed.
     const actor = actorOf(req);
-    await guardRead(actor, this.permissions, ...bugStatsReads(query.groupBy));
+    await guardRead(actor, this.permissions, ...bugStatsReads(query.groupBy, query.team));
     const result = await this.bugStats.execute({ actor, dto: query });
     if (result.isFailure) throw new ValidationException(result.error as string);
     return result.getValue();

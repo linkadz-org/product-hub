@@ -1056,7 +1056,7 @@ export class McpServerFactory {
       },
       (dto) =>
         run<CycleBurndownResponseDto>(
-          (actor) => gatedRead(actor, this.permissions, [Permission.CYCLE_READ], () => this.cycleBurndown.execute({ actor, dto })),
+          (actor) => gatedRead(actor, this.permissions, [Permission.CYCLE_READ, Permission.TEAM_READ], () => this.cycleBurndown.execute({ actor, dto })),
           (b) => this.describeBurndown(b),
         ),
     );
@@ -1124,7 +1124,7 @@ export class McpServerFactory {
       },
       (dto) =>
         run<McpBugStatsResponseDto>(
-          (actor) => gatedRead(actor, this.permissions, bugStatsReads(dto.groupBy), () => this.bugStats.execute({ actor, dto })),
+          (actor) => gatedRead(actor, this.permissions, bugStatsReads(dto.groupBy, dto.team), () => this.bugStats.execute({ actor, dto })),
           (s) => this.describeBugStats(s),
         ),
     );
