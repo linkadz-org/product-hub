@@ -105,10 +105,4 @@ describe('PermissionGuard denial logging + response detail', () => {
       expect.objectContaining({ permission: undefined, userId: undefined }),
     );
   });
-
-  it('logs on a legacy @Roles denial', async () => {
-    const g = new PermissionGuard(reflectorFor({ roles: ['admin'] }), resolver);
-    await expect(g.canActivate(ctx(user))).resolves.toBe(false);
-    expect(warnSpy).toHaveBeenCalled();
-  });
 });

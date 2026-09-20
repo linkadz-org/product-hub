@@ -40,10 +40,11 @@ export class LoginUseCase
       tenantId: user.tenantId,
       email: user.email,
       name: user.name,
-      // `JwtPayload.role` stays the fixed `Role` enum — widening it (and the
-      // `@Roles`/`RolesGuard` machinery downstream of it) is out of scope
-      // here. A custom role key doesn't fit that enum; the cast is a known
-      // gap tracked in backend/README.md ("Upgrading to per-tenant roles").
+      // `JwtPayload.role` stays the fixed `Role` enum — widening it is out
+      // of scope here. Nothing authorizes on it any more (PermissionGuard
+      // resolves permissions from the tenant's `roles` collection), but a
+      // custom role key still doesn't fit that enum; the cast is a known gap
+      // tracked in backend/README.md ("Upgrading to per-tenant roles").
       role: user.role as Role,
     };
     const token = await this.jwt.signAsync(payload);

@@ -5,7 +5,6 @@ import { AUTHENTICATED_ONLY_KEY } from '@core/decorators/authenticated-only.deco
 import { IS_PUBLIC_KEY } from '@core/decorators/public.decorator';
 import { REQUIRES_ANY_KEY } from '@core/decorators/requires-any.decorator';
 import { REQUIRES_KEY } from '@core/decorators/requires.decorator';
-import { ROLES_KEY } from '@core/decorators/roles.decorator';
 
 const logger = new Logger('RouteAccess');
 
@@ -27,7 +26,6 @@ export interface RouteAccess {
   requires?: string[];
   /** `@RequiresAny(...)` — holding any one of these admits the caller. */
   requiresAny?: string[];
-  roles?: string[];
   isPublic?: boolean;
   authenticatedOnly?: boolean;
 }
@@ -39,10 +37,10 @@ export interface RouteRef {
 }
 
 /**
- * Whether a route has declared *any* access control — `@Requires`, legacy
- * `@Roles`, or `@Public`. An empty array from either decorator (called with
- * no arguments) counts the same as absent: it grants nothing, so it must not
- * read as "declared".
+ * Whether a route has declared *any* access control — `@Requires`,
+ * `@RequiresAny`, `@AuthenticatedOnly` or `@Public`. An empty array from
+ * either permission decorator (called with no arguments) counts the same as
+ * absent: it grants nothing, so it must not read as "declared".
  *
  * Pure — takes plain data, no `app`, no framework. See
  * `assert-route-access.spec.ts` for the cases this satisfies.
@@ -51,7 +49,6 @@ export function isRouteDeclared(access: RouteAccess): boolean {
   return access.isPublic === true
     || (access.requires?.length ?? 0) > 0
     || (access.requiresAny?.length ?? 0) > 0
-    || (access.roles?.length ?? 0) > 0
     || access.authenticatedOnly === true;
 }
 
@@ -101,7 +98,7 @@ export const joinPath = (...segments: string[]): string =>
 
 /**
  * Thin adapter over Nest's router: projects every registered controller
- * method into a {@link RouteRef}, reading `@Requires`/`@Roles`/`@Public`
+ * method into a {@link RouteRef}, reading the access decorators
  * with a `Reflector` against `[handler, controllerClass]` — the same two
  * targets `PermissionGuard` reads. The declared/undeclared decision itself
  * lives entirely in `isRouteDeclared`; this function only ever branches on
@@ -160,7 +157,6 @@ export function enumerateRoutes(app: INestApplication): RouteRef[] {
                 handler,
                 controllerClass,
               ]),
-              roles: reflector.getAllAndOverride<string[]>(ROLES_KEY, [handler, controllerClass]),
               isPublic: reflector.getAllAndOverride<boolean>(IS_PUBLIC_KEY, [handler, controllerClass]),
               authenticatedOnly: reflector.getAllAndOverride<boolean>(
                 AUTHENTICATED_ONLY_KEY,

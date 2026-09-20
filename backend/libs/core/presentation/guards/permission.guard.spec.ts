@@ -53,17 +53,10 @@ describe('PermissionGuard', () => {
     await expect(g.canActivate(ctx(user))).resolves.toBe(false);
   });
 
-  it('falls back to legacy @Roles when @Requires is absent', async () => {
+  it('ignores a leftover roles key entirely — the legacy branch is gone', async () => {
     const g = new PermissionGuard(reflectorFor({ roles: ['admin'] }), resolver);
-    await expect(g.canActivate(ctx(user))).resolves.toBe(false);
-    await expect(g.canActivate(ctx({ ...user, role: 'admin' }))).resolves.toBe(true);
+    await expect(g.canActivate(ctx({ ...user, role: 'admin' }))).resolves.toBe(false);
     expect(resolver.can).not.toHaveBeenCalled();
-  });
-
-  it('prefers @Requires over @Roles when both are present', async () => {
-    const g = new PermissionGuard(
-      reflectorFor({ requires: [Permission.ISSUE_WRITE], roles: ['admin'] }), resolver);
-    await expect(g.canActivate(ctx(user))).resolves.toBe(true);
   });
 
   it('DENIES when no access is declared at all (deny by default)', async () => {

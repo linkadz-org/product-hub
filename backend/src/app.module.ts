@@ -44,8 +44,8 @@ import { PermissionModule } from '@application/permissions/permission.module';
     { provide: APP_FILTER, useClass: AllExceptionsFilter },
 
     // Global guards (JWT first to populate request.user, then authorization —
-    // PermissionGuard checks @Public, then @Requires, then falls back to the
-    // legacy @Roles check so every controller keeps working unchanged)
+    // PermissionGuard checks @Public, then @Requires/@RequiresAny, then
+    // @AuthenticatedOnly, and denies anything that declares none of them)
     { provide: APP_GUARD, useClass: JwtAuthGuard },
     { provide: APP_GUARD, useClass: PermissionGuard },
   ],

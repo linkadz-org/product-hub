@@ -24,7 +24,7 @@
  *
  * The *actual* verdict is computed at test run time by `decideVerdict`,
  * which mirrors `PermissionGuard.canActivate`'s decision order (`@Public` →
- * `@Requires` → `@AuthenticatedOnly` → legacy `@Roles` → default-allow) for
+ * `@Requires` → `@AuthenticatedOnly` → default-DENY) for
  * an authenticated caller of a given role. It is driven by the live route
  * metadata read via `enumerateRoutes` off a fully compiled `AppModule` and
  * by `DEFAULT_ROLES`'s permission sets — so if a controller's `@Requires`
@@ -285,7 +285,7 @@ export const EXPECTED_VERDICTS: Row[] = [
  * would have produced for this role, computed once in `beforeAll` from the
  * very `DEFAULT_ROLES` table the seeder writes into `roles` at boot.
  */
-function decideVerdict(access: RouteAccess, roleKey: RoleKey, perms: Set<Permission>): Verdict {
+function decideVerdict(access: RouteAccess, perms: Set<Permission>): Verdict {
   if (access.isPublic) return 'allow';
   // Mirrors the guard: `@Requires` (AND) and the opt-in `@RequiresAny` (OR)
   // both apply when both are present.
@@ -297,10 +297,11 @@ function decideVerdict(access: RouteAccess, roleKey: RoleKey, perms: Set<Permiss
     return 'allow';
   }
   if (access.authenticatedOnly) return 'allow';
-  if (access.roles && access.roles.length > 0) {
-    return access.roles.some((r) => r.toLowerCase() === roleKey) ? 'allow' : 'deny';
-  }
-  return 'allow';
+  // Mirrors the guard's flipped fallback: a route declaring nothing is
+  // undeclared, not public, and nobody may call it. Unreachable while the
+  // boot check holds every route to a declaration — if this ever starts
+  // deciding a cell, a route lost its decorator.
+  return 'deny';
 }
 
 describe('Permission seed parity (Gate 1 — metadata-driven, no DB, no HTTP)', () => {
@@ -353,7 +354,7 @@ describe('Permission seed parity (Gate 1 — metadata-driven, no DB, no HTTP)', 
       if (!access) throw new Error(`No live route for ${key} — was it removed?`);
 
       const perms = permsByRole.get(role)!;
-      const actual = decideVerdict(access, role, perms);
+      const actual = decideVerdict(access, perms);
       expect(actual).toBe(row.expect[role]);
     });
   });

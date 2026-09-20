@@ -4,7 +4,8 @@ import { JwtService } from '@nestjs/jwt';
 import { Test } from '@nestjs/testing';
 import { NestExpressApplication } from '@nestjs/platform-express';
 import { JwtAuthGuard } from '@core/presentation/guards/jwt-auth.guard';
-import { RolesGuard } from '@core/presentation/guards/roles.guard';
+import { PermissionGuard } from '@core/presentation/guards/permission.guard';
+import { PERMISSION_RESOLVER } from '@core/interfaces';
 import { UploadMediaUseCase } from '@application/storage/use-cases/upload-media.use-case';
 import {
   MCP_UPLOAD_TICKET_SECRET,
@@ -48,7 +49,19 @@ describe('POST mcp/uploads/ticket/:ticket', () => {
         // The real global guards: without them "@Public() lets this through"
         // would be an assertion about nothing.
         { provide: APP_GUARD, useClass: JwtAuthGuard },
-        { provide: APP_GUARD, useClass: RolesGuard },
+        { provide: APP_GUARD, useClass: PermissionGuard },
+        // PermissionGuard denies by default, so "@Public() lets this through"
+        // is now a real assertion: without the decorator these routes 403
+        // before the resolver is ever consulted (hence the throwing stub —
+        // a @Public route must never reach it).
+        {
+          provide: PERMISSION_RESOLVER,
+          useValue: {
+            can: () => {
+              throw new Error('a @Public route must not consult the permission resolver');
+            },
+          },
+        },
       ],
     }).compile();
 

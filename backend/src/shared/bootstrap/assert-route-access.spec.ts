@@ -17,24 +17,16 @@ describe('isRouteDeclared', () => {
     expect(isRouteDeclared({ requires: ['issue.read.task'] })).toBe(true);
   });
 
-  it('accepts legacy @Roles', () => {
-    expect(isRouteDeclared({ roles: ['admin'] })).toBe(true);
-  });
-
   it('accepts @Public', () => {
     expect(isRouteDeclared({ isPublic: true })).toBe(true);
   });
 
-  it('rejects when all three are absent', () => {
+  it('rejects when every declaration is absent', () => {
     expect(isRouteDeclared({})).toBe(false);
   });
 
   it('rejects an empty @Requires array — a decorator with no arguments', () => {
     expect(isRouteDeclared({ requires: [] })).toBe(false);
-  });
-
-  it('rejects an empty @Roles array', () => {
-    expect(isRouteDeclared({ roles: [] })).toBe(false);
   });
 
   it('treats isPublic:false as not declared', () => {
@@ -69,7 +61,7 @@ describe('collectUndeclaredRoutes', () => {
   it('reports every gap, not just the first', () => {
     const gaps = collectUndeclaredRoutes([
       route('/v1/uploads'),
-      route('/v1/issues', { roles: ['admin'] }),
+      route('/v1/issues', { requires: ['issue.read.task'] }),
       route('/v1/reactions/toggle'),
     ]);
     expect(gaps.map((g) => g.path))

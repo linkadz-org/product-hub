@@ -4,13 +4,11 @@ import {
   IPermissionResolver,
   PERMISSION_RESOLVER,
   Permission,
-  Role,
 } from '@core/interfaces';
 import { AUTHENTICATED_ONLY_KEY } from '@core/decorators/authenticated-only.decorator';
 import { IS_PUBLIC_KEY } from '@core/decorators/public.decorator';
 import { REQUIRES_ANY_KEY } from '@core/decorators/requires-any.decorator';
 import { REQUIRES_KEY } from '@core/decorators/requires.decorator';
-import { ROLES_KEY } from '@core/decorators/roles.decorator';
 
 /**
  * The shape a denial leaves on the request object, for {@link AllExceptionsFilter}
@@ -20,7 +18,7 @@ import { ROLES_KEY } from '@core/decorators/roles.decorator';
  */
 export interface PermissionDenial {
   permission?: Permission;
-  code: 'PERMISSION_DENIED' | 'NOT_AUTHENTICATED' | 'ROLE_DENIED';
+  code: 'PERMISSION_DENIED' | 'NOT_AUTHENTICATED';
 }
 
 /**
@@ -36,20 +34,16 @@ export interface PermissionDenial {
  *    then narrow their result to the subset the caller may read (see
  *    `RequiresAny`). Both apply when both are present.
  * 3. else `@AuthenticatedOnly()` → allow if and only if there is an
- *    authenticated user — checked before legacy `@Roles` because a bare
- *    "logged in" declaration is meant to be simpler than a role check, not
- *    to override it.
- * 4. else `@Roles(...)` → legacy role-name check, identical to the old
- *    `RolesGuard`.
- * 5. else → **deny**. A route that declares nothing is not a public route;
+ *    authenticated user.
+ * 4. else → **deny**. A route that declares nothing is not a public route;
  *    it is an undeclared one, and the only safe reading of an undeclared
  *    route is that nobody may call it. The boot check
  *    (`assert-route-access.ts`) is the pair to this step: it refuses to start
  *    the app outside production when any route would land here, so a missing
  *    declaration is caught at boot rather than as a 403 in production.
  *
- * Metadata is always read from both the handler and the class, matching the
- * old `RolesGuard` — several controllers decorate at class level only.
+ * Metadata is always read from both the handler and the class — several
+ * controllers decorate at class level only.
  *
  * `backend/test/permissions-parity.spec.ts`'s `decideVerdict` hand-mirrors
  * this decision order against every route; keep the two in step.
@@ -89,7 +83,7 @@ export class PermissionGuard implements CanActivate {
     const request = context
       .switchToHttp()
       .getRequest<{
-        user?: { userId?: string; tenantId?: string; role?: Role };
+        user?: { userId?: string; tenantId?: string };
         method?: string;
         originalUrl?: string;
         url?: string;
@@ -161,17 +155,6 @@ export class PermissionGuard implements CanActivate {
     if (authenticatedOnly) {
       if (!user) {
         return deny({ code: 'NOT_AUTHENTICATED' });
-      }
-      return true;
-    }
-
-    const roles = this.reflector.getAllAndOverride<Role[]>(ROLES_KEY, [
-      context.getHandler(),
-      context.getClass(),
-    ]);
-    if (roles && roles.length > 0) {
-      if (!user || !roles.includes(user.role)) {
-        return deny({ code: 'ROLE_DENIED' });
       }
       return true;
     }
