@@ -219,13 +219,33 @@ export class GetMcpContextUseCase
     private readonly getTeams: GetTeamsUseCase,
     private readonly getRoadmaps: GetRoadmapsUseCase,
     @Inject(IUserRepository) private readonly users: IUserRepository,
+    /**
+     * Required, never `@Optional()` — an optional dependency on an
+     * authorization check is fail-open.
+     */
+    private readonly permissions: PermissionResolver,
   ) {}
 
   async execute({ actor }: { actor: McpActor }): Promise<Result<McpContextResponseDto>> {
+    // `people` is the workspace's user directory. Over HTTP that is
+    // `users.controller.ts` GET /users, `@Requires(user.read)` — a permission
+    // the seeded `guest` does not hold. Returning it on any valid API key
+    // handed the directory to a key whose owner is refused it in the app, so
+    // the owner's permission is resolved here, shared by both MCP surfaces.
+    const mayReadPeople = await this.permissions.can(
+      actor.tenantId,
+      actor.userId,
+      Permission.USER_READ,
+    );
+
     const [teams, roadmaps, people, owner] = await Promise.all([
       this.getTeams.execute({ tenantId: actor.tenantId }),
       this.getRoadmaps.execute({ tenantId: actor.tenantId }),
-      this.users.findByTenant(actor.tenantId, ALL_USERS),
+      // Not fetched at all without the permission — the page is never read,
+      // let alone filtered afterwards.
+      mayReadPeople
+        ? this.users.findByTenant(actor.tenantId, ALL_USERS)
+        : Promise.resolve({ data: [] as never[] }),
       this.users.findById(actor.userId),
     ]);
 
@@ -254,6 +274,10 @@ export class GetMcpContextUseCase
         name: u.name,
         email: u.email,
       })),
+      // An empty `people` means two very different things; saying which is
+      // the difference between an assistant asking an admin for access and
+      // one concluding the workspace has no members.
+      peopleRestricted: !mayReadPeople,
     });
   }
 }

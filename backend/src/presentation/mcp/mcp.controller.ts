@@ -90,7 +90,7 @@ import {
 } from '@application/mcp/use-cases';
 import { ApiAuth, ApiKeyGuard } from '@presentation/api-keys/api-key.guard';
 import { requestBaseUrl } from './mcp-request-url';
-import { assertMayDelete, assertMayWrite } from './mcp-scope';
+import { assertMayDelete, assertMayRead, assertMayWrite } from './mcp-scope';
 
 type McpRequest = {
   apiAuth: ApiAuth;
@@ -113,6 +113,21 @@ async function guardWrite(
   permissions: PermissionResolver,
 ): Promise<void> {
   const gate = await assertMayWrite(actor, permission, permissions);
+  if (gate.isFailure) throw new ValidationException(gate.error as string);
+}
+
+/**
+ * The read counterpart — the key OWNER must hold `mcp.read`. No scope gate:
+ * every scope tier may read.
+ *
+ * This surface needs it as much as the JSON-RPC one. Task 5b found the REST
+ * mirror only by enumerating the routes rather than trusting a list of tools,
+ * and the same applies here: each of the ten `@Get` handlers below mirrors a
+ * read tool, so gating only the tools would leave the whole hole open one
+ * `curl` away.
+ */
+async function guardRead(actor: McpActor, permissions: PermissionResolver): Promise<void> {
+  const gate = await assertMayRead(actor, permissions);
   if (gate.isFailure) throw new ValidationException(gate.error as string);
 }
 
@@ -177,7 +192,9 @@ export class McpController {
   @Get('context')
   @ApiOperation({ summary: 'Teams, statuses, roadmaps and people this key can file into' })
   async context(@Req() req: McpRequest): Promise<McpContextResponseDto> {
-    const result = await this.getContext.execute({ actor: actorOf(req) });
+    const actor = actorOf(req);
+    await guardRead(actor, this.permissions);
+    const result = await this.getContext.execute({ actor });
     if (result.isFailure) throw new ValidationException(result.error as string);
     return result.getValue();
   }
@@ -247,7 +264,9 @@ export class McpController {
     @Req() req: McpRequest,
     @Query() query: McpListBacklogItemsDto,
   ): Promise<McpBacklogItemBriefDto[]> {
-    const result = await this.listBacklogItems.execute({ actor: actorOf(req), dto: query });
+    const actor = actorOf(req);
+    await guardRead(actor, this.permissions);
+    const result = await this.listBacklogItems.execute({ actor, dto: query });
     if (result.isFailure) throw new ValidationException(result.error as string);
     return result.getValue();
   }
@@ -258,7 +277,9 @@ export class McpController {
     @Req() req: McpRequest,
     @Query() query: McpListCyclesDto,
   ): Promise<McpCycleSummaryDto[]> {
-    const result = await this.listCycles.execute({ actor: actorOf(req), dto: query });
+    const actor = actorOf(req);
+    await guardRead(actor, this.permissions);
+    const result = await this.listCycles.execute({ actor, dto: query });
     if (result.isFailure) throw new ValidationException(result.error as string);
     return result.getValue();
   }
@@ -270,7 +291,9 @@ export class McpController {
     @Param('cycle') cycle: string,
     @Query('team') team: string,
   ): Promise<CycleBurndownResponseDto> {
-    const result = await this.cycleBurndown.execute({ actor: actorOf(req), dto: { team, cycle } });
+    const actor = actorOf(req);
+    await guardRead(actor, this.permissions);
+    const result = await this.cycleBurndown.execute({ actor, dto: { team, cycle } });
     if (result.isFailure) throw new ValidationException(result.error as string);
     return result.getValue();
   }
@@ -281,7 +304,9 @@ export class McpController {
     @Req() req: McpRequest,
     @Query() query: McpTeamVelocityDto,
   ): Promise<McpVelocityResponseDto> {
-    const result = await this.velocity.execute({ actor: actorOf(req), dto: query });
+    const actor = actorOf(req);
+    await guardRead(actor, this.permissions);
+    const result = await this.velocity.execute({ actor, dto: query });
     if (result.isFailure) throw new ValidationException(result.error as string);
     return result.getValue();
   }
@@ -295,7 +320,9 @@ export class McpController {
     // `McpBugStatsDto.groupBy` normalizes a lone `?groupBy=status` into an array
     // via `@Transform` before `@IsArray()` runs, so `query.groupBy` is already an
     // array (or undefined) here — no further normalization needed.
-    const result = await this.bugStats.execute({ actor: actorOf(req), dto: query });
+    const actor = actorOf(req);
+    await guardRead(actor, this.permissions);
+    const result = await this.bugStats.execute({ actor, dto: query });
     if (result.isFailure) throw new ValidationException(result.error as string);
     return result.getValue();
   }
@@ -330,7 +357,9 @@ export class McpController {
     @Req() req: McpRequest,
     @Query() query: McpSearchIssuesDto,
   ): Promise<McpIssueResponseDto[]> {
-    const result = await this.searchIssues.execute({ actor: actorOf(req), dto: query });
+    const actor = actorOf(req);
+    await guardRead(actor, this.permissions);
+    const result = await this.searchIssues.execute({ actor, dto: query });
     if (result.isFailure) throw new ValidationException(result.error as string);
     return result.getValue();
   }
@@ -341,7 +370,9 @@ export class McpController {
     @Req() req: McpRequest,
     @Param('issue') issue: string,
   ): Promise<McpIssueDetailResponseDto> {
-    const result = await this.getIssue.execute({ actor: actorOf(req), dto: { issue } });
+    const actor = actorOf(req);
+    await guardRead(actor, this.permissions);
+    const result = await this.getIssue.execute({ actor, dto: { issue } });
     if (result.isFailure) throw new ValidationException(result.error as string);
     return result.getValue();
   }
@@ -393,7 +424,9 @@ export class McpController {
     @Req() req: McpRequest,
     @Param('issue') issue: string,
   ): Promise<McpCommentDto[]> {
-    const result = await this.listComments.execute({ actor: actorOf(req), dto: { issue } });
+    const actor = actorOf(req);
+    await guardRead(actor, this.permissions);
+    const result = await this.listComments.execute({ actor, dto: { issue } });
     if (result.isFailure) throw new ValidationException(result.error as string);
     return result.getValue();
   }
@@ -447,7 +480,9 @@ export class McpController {
     @Req() req: McpRequest,
     @Param('issue') issue: string,
   ): Promise<McpIssueLinkDto[]> {
-    const result = await this.listLinks.execute({ actor: actorOf(req), dto: { issue } });
+    const actor = actorOf(req);
+    await guardRead(actor, this.permissions);
+    const result = await this.listLinks.execute({ actor, dto: { issue } });
     if (result.isFailure) throw new ValidationException(result.error as string);
     return result.getValue();
   }

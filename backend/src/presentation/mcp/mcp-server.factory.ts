@@ -91,7 +91,7 @@ import {
   McpUploadFileUseCase,
   McpCreateUploadUrlUseCase,
 } from '@application/mcp/use-cases';
-import { assertMayDelete, assertMayWrite } from './mcp-scope';
+import { assertMayDelete, assertMayRead, assertMayWrite } from './mcp-scope';
 
 /** Version advertised to the client during the MCP handshake. */
 const SERVER_VERSION = '1.0.0';
@@ -143,6 +143,26 @@ function gated<T>(
   call: () => Promise<Result<T>>,
 ): Promise<Result<T>> {
   return assertMayWrite(actor, permission, permissions).then((gate) =>
+    gate.isFailure ? Result.fail<T>(gate.error as string) : call(),
+  );
+}
+
+/**
+ * Runs a read call only if the key OWNER holds `mcp.read`.
+ *
+ * No scope gate: every scope tier may read. `mcp.read` is the one the seeded
+ * `tester` and `guest` are denied (`OPEN_READS_DENIED`), and until now **no**
+ * MCP read checked it — the tools were reachable on any valid key regardless
+ * of what its owner may do. Every read tool registered below goes through
+ * this; `list_workspace` additionally drops `people` without `user.read`,
+ * inside `GetMcpContextUseCase` so the REST mirror gets it too.
+ */
+function gatedRead<T>(
+  actor: McpActor,
+  permissions: PermissionResolver,
+  call: () => Promise<Result<T>>,
+): Promise<Result<T>> {
+  return assertMayRead(actor, permissions).then((gate) =>
     gate.isFailure ? Result.fail<T>(gate.error as string) : call(),
   );
 }
@@ -284,7 +304,7 @@ export class McpServerFactory {
       },
       () =>
         run<McpContextResponseDto>(
-          (actor) => this.getContext.execute({ actor }),
+          (actor) => gatedRead(actor, this.permissions, () => this.getContext.execute({ actor })),
           (ctx) => this.describeWorkspace(ctx),
         ),
     );
@@ -411,7 +431,7 @@ export class McpServerFactory {
       },
       (dto) =>
         run<McpIssueResponseDto[]>(
-          (actor) => this.searchIssues.execute({ actor, dto }),
+          (actor) => gatedRead(actor, this.permissions, () => this.searchIssues.execute({ actor, dto })),
           (issues) =>
             issues.length
               ? `${issues.length} issue(s):\n\n${issues.map((i) => this.describeIssue(i)).join('\n\n')}`
@@ -502,7 +522,7 @@ export class McpServerFactory {
       },
       (dto) =>
         run<McpIssueDetailResponseDto>(
-          (actor) => this.getIssue.execute({ actor, dto }),
+          (actor) => gatedRead(actor, this.permissions, () => this.getIssue.execute({ actor, dto })),
           (issue) => this.describeIssueDetail(issue),
         ),
     );
@@ -629,7 +649,7 @@ export class McpServerFactory {
       },
       (dto) =>
         run<McpCommentDto[]>(
-          (actor) => this.listComments.execute({ actor, dto }),
+          (actor) => gatedRead(actor, this.permissions, () => this.listComments.execute({ actor, dto })),
           (comments) =>
             comments.length
               ? `${comments.length} comment(s):\n\n${this.describeComments(comments)}`
@@ -785,7 +805,7 @@ export class McpServerFactory {
       },
       (dto) =>
         run<McpBacklogItemBriefDto[]>(
-          (actor) => this.listBacklogItems.execute({ actor, dto }),
+          (actor) => gatedRead(actor, this.permissions, () => this.listBacklogItems.execute({ actor, dto })),
           (items) =>
             items.length
               ? `${items.length} backlog item(s):\n\n${items.map((i) => this.describeBacklogItem(i)).join('\n\n')}`
@@ -930,7 +950,7 @@ export class McpServerFactory {
       },
       (dto) =>
         run<McpIssueLinkDto[]>(
-          (actor) => this.listLinks.execute({ actor, dto }),
+          (actor) => gatedRead(actor, this.permissions, () => this.listLinks.execute({ actor, dto })),
           (links) =>
             links.length
               ? `${links.length} relation(s):\n\n${links.map((l) => this.describeLink(l)).join('\n')}`
@@ -980,7 +1000,7 @@ export class McpServerFactory {
       },
       (dto) =>
         run<McpCycleSummaryDto[]>(
-          (actor) => this.listCycles.execute({ actor, dto }),
+          (actor) => gatedRead(actor, this.permissions, () => this.listCycles.execute({ actor, dto })),
           (cycles) =>
             cycles.length
               ? `${cycles.length} sprint(s):\n\n${cycles.map((c) => this.describeCycle(c)).join('\n\n')}`
@@ -1009,7 +1029,7 @@ export class McpServerFactory {
       },
       (dto) =>
         run<CycleBurndownResponseDto>(
-          (actor) => this.cycleBurndown.execute({ actor, dto }),
+          (actor) => gatedRead(actor, this.permissions, () => this.cycleBurndown.execute({ actor, dto })),
           (b) => this.describeBurndown(b),
         ),
     );
@@ -1041,7 +1061,7 @@ export class McpServerFactory {
       },
       (dto) =>
         run<McpVelocityResponseDto>(
-          (actor) => this.velocity.execute({ actor, dto }),
+          (actor) => gatedRead(actor, this.permissions, () => this.velocity.execute({ actor, dto })),
           (v) => this.describeVelocity(v),
         ),
     );
@@ -1077,7 +1097,7 @@ export class McpServerFactory {
       },
       (dto) =>
         run<McpBugStatsResponseDto>(
-          (actor) => this.bugStats.execute({ actor, dto }),
+          (actor) => gatedRead(actor, this.permissions, () => this.bugStats.execute({ actor, dto })),
           (s) => this.describeBugStats(s),
         ),
     );
@@ -1324,7 +1344,10 @@ export class McpServerFactory {
       roadmaps,
       '',
       'People:',
-      people || '- (none)',
+      ctx.peopleRestricted
+        ? '- (not shown — this key\'s owner does not have "user.read", which the workspace '
+          + 'directory requires. Ask a workspace admin to grant it.)'
+        : people || '- (none)',
     ].join('\n');
   }
 }

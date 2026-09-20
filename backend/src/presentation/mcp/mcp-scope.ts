@@ -71,6 +71,30 @@ export async function assertMayWrite(
   return scope.isFailure ? scope : assertHasPermission(actor, permission, permissions);
 }
 
+/**
+ * The read counterpart. **No scope check** — every scope tier, `read-only`
+ * included, is allowed to read; what a read has to clear is the owner's
+ * `mcp.read`, which `OPEN_READS_DENIED` deliberately withholds from the
+ * seeded `tester` and `guest`.
+ *
+ * Task 5b closed the write escalation and left the read side alone, which
+ * left two holes: no MCP read checked `mcp.read` at all, and
+ * `list_workspace` / `GET /mcp/context` returned `people` — over HTTP that is
+ * `users.controller.ts` `@Requires(user.read)`. The second is enforced inside
+ * `GetMcpContextUseCase`, because both surfaces share it.
+ *
+ * Neither is reachable by a seeded role today (`tester` and `guest` hold no
+ * `apikey.manage`, so they cannot mint a key). It becomes reachable two ways:
+ * a key minted before a demotion, and a custom role given `apikey.manage`
+ * without `mcp.read`.
+ */
+export async function assertMayRead(
+  actor: McpActor,
+  permissions: PermissionResolver,
+): Promise<Result<void>> {
+  return assertHasPermission(actor, Permission.MCP_READ, permissions);
+}
+
 /** As {@link assertMayWrite}, for a destructive tool: the delete scope is a
  *  strictly higher bar than write, and the owner still needs the permission. */
 export async function assertMayDelete(

@@ -143,3 +143,69 @@ describe('MCP write tools — key owner permission', () => {
     });
   });
 });
+
+/**
+ * The read side (Task 11, Item C). Task 5b closed the write escalation and
+ * deliberately left reads alone, so **no MCP read checked `mcp.read` at all**
+ * — the permission `OPEN_READS_DENIED` explicitly withholds from `tester` and
+ * `guest`. Every read tool registered by the factory is enumerated here by
+ * hand rather than trusted from a list; that enumeration is the only thing
+ * that catches a tool nobody remembered to gate.
+ */
+describe('MCP read tools — key owner mcp.read', () => {
+  /** Every read tool the factory registers, with a use-case stub name and
+   *  arguments good enough to reach the gate. Keep in step with `create()`. */
+  const READ_TOOLS: [tool: string, useCase: string, args: unknown][] = [
+    ['list_workspace', 'getContext', {}],
+    ['search_issues', 'searchIssues', { q: 'login' }],
+    ['get_issue', 'getIssue', { issue: 'ENG-1' }],
+    ['list_comments', 'listComments', { issue: 'ENG-1' }],
+    ['list_backlog_items', 'listBacklogItems', {}],
+    ['list_links', 'listLinks', { issue: 'ENG-1' }],
+    ['list_cycles', 'listCycles', { team: 'Eng' }],
+    ['get_cycle_burndown', 'cycleBurndown', { team: 'Eng', cycle: 'C1' }],
+    ['get_team_velocity', 'velocity', { team: 'Eng' }],
+    ['get_bug_stats', 'bugStats', {}],
+  ];
+
+  it.each(READ_TOOLS)(
+    '%s is refused for an owner without mcp.read, before the use-case runs',
+    async (tool, useCase, args) => {
+      const stub = { execute: jest.fn() };
+      // `guest` holds no `mcp.read` (OPEN_READS_DENIED) — the shape a custom
+      // role with `apikey.manage` and no `mcp.read` would have.
+      const reply = await callTool('guest', tool, args, { [useCase]: stub });
+
+      expect(stub.execute).not.toHaveBeenCalled();
+      expect(reply.isError).toBe(true);
+      expect(reply.content[0].text).toContain('mcp.read');
+    },
+  );
+
+  it.each(READ_TOOLS)('%s still runs for a seeded developer (holds mcp.read)', async (tool, useCase, args) => {
+    const stub = { execute: jest.fn().mockResolvedValue(Result.fail('stop here')) };
+    const reply = await callTool('developer', tool, args, { [useCase]: stub });
+
+    // Past the gate: the use-case was reached. Its own failure is not this
+    // test's business, only that `mcp.read` did not stand in the way.
+    expect(stub.execute).toHaveBeenCalled();
+    expect(reply.content[0].text).not.toContain('mcp.read');
+  });
+
+  it('a read-only key is NOT refused — scope is a write gate, not a read one', async () => {
+    const getContext = { execute: jest.fn().mockResolvedValue(Result.fail('stop here')) };
+    await callTool('admin', 'list_workspace', {}, { getContext }, ApiKeyScope.READ_ONLY);
+    expect(getContext.execute).toHaveBeenCalled();
+  });
+
+  it.each(['admin', 'product', 'developer'])(
+    'seeded %s keeps every MCP read it has today',
+    async (roleKey) => {
+      for (const [tool, useCase, args] of READ_TOOLS) {
+        const stub = { execute: jest.fn().mockResolvedValue(Result.fail('stop here')) };
+        await callTool(roleKey, tool, args, { [useCase]: stub });
+        expect(stub.execute).toHaveBeenCalled();
+      }
+    },
+  );
+});
