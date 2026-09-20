@@ -28,6 +28,8 @@ export enum Permission {
   ISSUE_READ_BUG = 'issue.read.bug',
   ISSUE_WRITE = 'issue.write',
   ISSUE_DELETE = 'issue.delete',
+  ISSUE_PERSONAL_ANY = 'issue.personal.any',
+  ISSUE_DELETE_BUG = 'issue.delete.bug',
 
   COMMENT_WRITE = 'comment.write',
   COMMENT_MODERATE = 'comment.moderate',
@@ -73,9 +75,11 @@ export enum Permission {
 
   SAVEDVIEW_WRITE = 'savedview.write',
   SAVEDVIEW_SHARE = 'savedview.share',
+  SAVEDVIEW_MANAGE = 'savedview.manage',
   ISSUELINK_WRITE = 'issuelink.write',
   REACTION_WRITE = 'reaction.write',
   ACTIVITY_READ = 'activity.read',
+  ACCESS_AUDIT_ALL = 'access.audit.all',
 }
 
 export enum ProjectEnvironment {

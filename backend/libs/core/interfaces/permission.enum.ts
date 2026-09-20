@@ -8,6 +8,12 @@ export enum Permission {
   ISSUE_READ_BUG = 'issue.read.bug',
   ISSUE_WRITE = 'issue.write',
   ISSUE_DELETE = 'issue.delete',
+  /** Own-item exception to the personal-board visibility rule — see the
+   *  consuming site in module-tasks (Part 2, not this task). */
+  ISSUE_PERSONAL_ANY = 'issue.personal.any',
+  /** Delete specifically for the bug kind of issue — see the consuming site
+   *  in module-bugs (Part 2, not this task). */
+  ISSUE_DELETE_BUG = 'issue.delete.bug',
 
   COMMENT_WRITE = 'comment.write',
   /** Reserved — not yet enforced; the check still reads the role string
@@ -85,9 +91,15 @@ export enum Permission {
    *  (`actor.role === Role.ADMIN` in saved-view.use-cases.ts). See
    *  backend/README.md ("Upgrading to per-tenant roles"). */
   SAVEDVIEW_SHARE = 'savedview.share',
+  /** Manage (edit/delete) another user's saved view — see the consuming
+   *  site in module-saved-views (Part 2, not this task). */
+  SAVEDVIEW_MANAGE = 'savedview.manage',
   ISSUELINK_WRITE = 'issuelink.write',
   REACTION_WRITE = 'reaction.write',
   ACTIVITY_READ = 'activity.read',
+  /** Full workspace-wide audit log access — see the consuming site in
+   *  module-audit-log / module-activity-log (Part 2, not this task). */
+  ACCESS_AUDIT_ALL = 'access.audit.all',
 }
 
 export const ALL_PERMISSIONS: Permission[] = Object.values(Permission);

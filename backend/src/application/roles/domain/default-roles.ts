@@ -8,7 +8,7 @@ export interface DefaultRole {
   order: number;
 }
 
-const COMMON_SIX = [
+export const COMMON_SIX = [
   Permission.UPLOAD_CREATE,
   Permission.SAVEDVIEW_WRITE,
   Permission.SAVEDVIEW_SHARE,
@@ -41,6 +41,8 @@ export const DEFAULT_ROLES: DefaultRole[] = [
     permissions: ALL_PERMISSIONS.filter((p) => ![
       Permission.SETTINGS_MANAGE, Permission.INTEGRATION_MANAGE,
       Permission.USER_MANAGE, Permission.ROADMAP_DELETE, Permission.OKR_DELETE,
+      Permission.ISSUE_PERSONAL_ANY, Permission.SAVEDVIEW_MANAGE,
+      Permission.ACCESS_AUDIT_ALL,
     ].includes(p)),
   },
   {

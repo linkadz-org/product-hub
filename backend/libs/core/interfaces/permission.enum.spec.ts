@@ -3,8 +3,8 @@ import { join } from 'path';
 import { ALL_PERMISSIONS, Permission, isPermission } from './permission.enum';
 
 describe('Permission catalogue', () => {
-  it('has exactly 40 permissions', () => {
-    expect(ALL_PERMISSIONS).toHaveLength(40);
+  it('has exactly 44 permissions', () => {
+    expect(ALL_PERMISSIONS).toHaveLength(44);
   });
 
   it('has no duplicates', () => {
@@ -30,7 +30,7 @@ describe('Permission catalogue', () => {
   // will fail this test with a bare ENOENT from readFileSync, not a helpful
   // message. If you see ENOENT here, that's why — it isn't a permission
   // drift.
-  it('frontend mirror lists the same 40 values', () => {
+  it('frontend mirror lists the same 44 values', () => {
     const src = readFileSync(
       join(__dirname, '../../../../frontend/src/types/enums.ts'),
       'utf8',

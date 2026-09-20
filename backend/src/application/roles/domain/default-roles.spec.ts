@@ -1,5 +1,5 @@
 import { ALL_PERMISSIONS, Permission } from '@core/interfaces';
-import { DEFAULT_ROLES, SYSTEM_ROLE_KEYS } from './default-roles';
+import { COMMON_SIX, DEFAULT_ROLES, SYSTEM_ROLE_KEYS } from './default-roles';
 
 const perms = (key: string) =>
   DEFAULT_ROLES.find((r) => r.key === key)!.permissions;
@@ -16,7 +16,7 @@ describe('DEFAULT_ROLES', () => {
     expect(perms('admin').sort()).toEqual([...ALL_PERMISSIONS].sort());
   });
 
-  it('withholds from product exactly the five admin-only powers', () => {
+  it('withholds from product exactly the admin-only powers, keeping ISSUE_DELETE_BUG', () => {
     const missing = ALL_PERMISSIONS.filter((p) => !perms('product').includes(p));
     expect(missing.sort()).toEqual([
       Permission.INTEGRATION_MANAGE,
@@ -24,7 +24,11 @@ describe('DEFAULT_ROLES', () => {
       Permission.ROADMAP_DELETE,
       Permission.SETTINGS_MANAGE,
       Permission.USER_MANAGE,
+      Permission.ISSUE_PERSONAL_ANY,
+      Permission.SAVEDVIEW_MANAGE,
+      Permission.ACCESS_AUDIT_ALL,
     ].sort());
+    expect(perms('product')).toContain(Permission.ISSUE_DELETE_BUG);
   });
 
   it('withholds team and cycle management from tester and developer', () => {
@@ -78,5 +82,30 @@ describe('DEFAULT_ROLES', () => {
   it('withholds MCP access from tester and guest', () => {
     expect(perms('tester')).not.toContain(Permission.MCP_READ);
     expect(perms('guest')).not.toContain(Permission.MCP_READ);
+  });
+
+  it('gives admin the four new capability permissions automatically', () => {
+    for (const p of [
+      Permission.ISSUE_PERSONAL_ANY, Permission.ISSUE_DELETE_BUG,
+      Permission.SAVEDVIEW_MANAGE, Permission.ACCESS_AUDIT_ALL,
+    ]) {
+      expect(perms('admin')).toContain(p);
+    }
+  });
+
+  it('does not leak the new capability permissions into guest', () => {
+    const guest = DEFAULT_ROLES.find((r) => r.key === 'guest')!.permissions;
+    for (const p of [
+      Permission.ISSUE_PERSONAL_ANY, Permission.ISSUE_DELETE_BUG,
+      Permission.SAVEDVIEW_MANAGE, Permission.ACCESS_AUDIT_ALL,
+    ]) {
+      expect(guest).not.toContain(p);
+    }
+  });
+
+  it('OPEN_READS still contains only read permissions', () => {
+    const guest = DEFAULT_ROLES.find((r) => r.key === 'guest')!.permissions;
+    const nonRead = guest.filter((p) => !p.includes('.read') && !COMMON_SIX.includes(p));
+    expect(nonRead).toEqual([]);
   });
 });
