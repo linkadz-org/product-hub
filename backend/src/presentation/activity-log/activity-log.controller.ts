@@ -1,7 +1,8 @@
 import { Controller, Get, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { AuthUser, Requires } from '@core/decorators';
-import { JwtPayload, Permission, Role } from '@core/interfaces';
+import { JwtPayload, Permission } from '@core/interfaces';
+import { PermissionResolver } from '@core/presentation/permission-resolver.service';
 import { EntityNotFoundException } from '@core/exceptions';
 import { IServiceListResponse, ServiceResponse } from '@core/helpers';
 import { PaginationDto } from '@module-shared/modules/pagination/pagination.dto';
@@ -14,7 +15,12 @@ import { ActivityMapper } from '@application/audit-log/mappers';
 @ApiBearerAuth('JWT-auth')
 @Controller('activity')
 export class ActivityLogController {
-  constructor(private readonly getActivity: GetActivityUseCase) {}
+  constructor(
+    private readonly getActivity: GetActivityUseCase,
+    // Required, never `@Optional()`: an optional dependency on an
+    // authorization check is fail-open.
+    private readonly permissions: PermissionResolver,
+  ) {}
 
   @Get()
   @Requires(Permission.ACTIVITY_READ)
@@ -26,7 +32,15 @@ export class ActivityLogController {
     const result = await this.getActivity.execute({
       tenantId: auth.tenantId,
       requesterId: auth.userId,
-      isAdmin: auth.role === Role.ADMIN,
+      // The only thing this flag reaches is `issue.isVisibleTo` inside the
+      // use-case — i.e. "may I read the history of a personal issue somebody
+      // else owns?" — so it is `issue.personal.any`, resolved from the
+      // database rather than read off a 7-day-old JWT.
+      isAdmin: await this.permissions.can(
+        auth.tenantId,
+        auth.userId,
+        Permission.ISSUE_PERSONAL_ANY,
+      ),
       entity: query.entity,
       entityId: query.entityId,
       query: Object.assign(new PaginationDto(), { page: query.page, limit: query.limit }),

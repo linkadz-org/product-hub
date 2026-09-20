@@ -669,7 +669,7 @@ export const CAPABILITIES: Capability[] = [
         { findByItemId: async () => null } as never,
         { findById: async () => null } as never,
       );
-      const c = new ActivityLogController(getActivity);
+      const c = new ActivityLogController(getActivity, resolverFor(role));
       return didNotThrow(() =>
         c.list(authAs(role), {
           entity: AuditEntity.ISSUE,
