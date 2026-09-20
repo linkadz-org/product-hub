@@ -487,16 +487,18 @@ export const CAPABILITIES: Capability[] = [
     expect: ADMIN_ONLY,
     run: async (role) => {
       let scoped: string | undefined = 'unset';
-      const uc = new GetMcpEventsUseCase({
-        findByTenant: async (_t: string, _q: unknown, userId?: string) => {
-          scoped = userId;
-          return { data: [], total: 0, page: 1, limit: 50, totalPages: 0 };
-        },
-      } as never);
+      const uc = new GetMcpEventsUseCase(
+        {
+          findByTenant: async (_t: string, _q: unknown, userId?: string) => {
+            scoped = userId;
+            return { data: [], total: 0, page: 1, limit: 50, totalPages: 0 };
+          },
+        } as never,
+        resolverFor(role),
+      );
       await uc.execute({
         tenantId: TENANT,
         userId: ME,
-        role: role as Role,
         query: { page: 1, limit: 50 } as never,
       });
       // Unscoped read = the whole workspace; scoped to ME = own history only.
@@ -538,6 +540,7 @@ export const CAPABILITIES: Capability[] = [
         { execute: async () => ok([]) } as never,
         { execute: async () => ok([]) } as never,
         { findById: async () => userWithRole(role) } as never,
+        resolverFor(role),
       );
       const r = await uc.execute({
         actor: {
@@ -568,6 +571,7 @@ export const CAPABILITIES: Capability[] = [
         repo as never,
         { findById: async () => userWithRole(role) } as never,
         { append: async () => undefined } as never,
+        resolverFor(role),
       );
       const r = await uc.execute({
         actor: {

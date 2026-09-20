@@ -14,6 +14,40 @@ export interface GeneratedApiKey {
   plaintext: string;
 }
 
+/**
+ * The ceiling a freshly minted key may carry, given what its minter may
+ * actually do right now.
+ *
+ * `APIKEY_MANAGE` is seeded to admin, product **and** developer, and a key
+ * authenticates on its hash alone — MCP never sees the minter's JWT again,
+ * so the minted scope is the only gate on what it can do. Without this cap a
+ * developer could mint themselves a `read-write-delete` key and delete bugs
+ * the HTTP API denies them (`issue.delete.bug` is admin/product only). A key
+ * can therefore never out-reach the person who created it: `read-write-delete`
+ * needs `issue.delete`, `read-write` needs `issue.write`, and anything less
+ * mints `read-only`.
+ *
+ * The cap is applied at mint time only. Existing keys are untouched, and no
+ * read path re-evaluates it — revoking a permission does not shrink a key
+ * that is already out there; that still needs a revoke.
+ */
+export function capScopeToMinter(
+  requested: ApiKeyScope,
+  minter: ReadonlySet<Permission>,
+): ApiKeyScope {
+  const ceiling = minter.has(Permission.ISSUE_DELETE)
+    ? ApiKeyScope.READ_WRITE_DELETE
+    : minter.has(Permission.ISSUE_WRITE)
+      ? ApiKeyScope.READ_WRITE
+      : ApiKeyScope.READ_ONLY;
+  const rank: Record<ApiKeyScope, number> = {
+    [ApiKeyScope.READ_ONLY]: 0,
+    [ApiKeyScope.READ_WRITE]: 1,
+    [ApiKeyScope.READ_WRITE_DELETE]: 2,
+  };
+  return rank[requested] <= rank[ceiling] ? requested : ceiling;
+}
+
 @Injectable()
 export class GenerateApiKeyUseCase
   implements
@@ -22,7 +56,11 @@ export class GenerateApiKeyUseCase
       Result<GeneratedApiKey>
     >
 {
-  constructor(@Inject(IApiKeyRepository) private readonly keys: IApiKeyRepository) {}
+  constructor(
+    @Inject(IApiKeyRepository) private readonly keys: IApiKeyRepository,
+    // Required, never `@Optional()` — see `GetApiKeysUseCase`.
+    private readonly permissions: PermissionResolver,
+  ) {}
   async execute({
     tenantId,
     userId,
@@ -33,13 +71,14 @@ export class GenerateApiKeyUseCase
     dto: CreateApiKeyDto;
   }): Promise<Result<GeneratedApiKey>> {
     const { key, hash, prefix } = generateApiKey();
+    const minter = await this.permissions.permissionsFor(tenantId, userId);
     const created = ApiKeyEntity.create({
       tenantId,
       name: dto.name,
       keyHash: hash,
       prefix,
       createdBy: userId,
-      scope: dto.scope ?? ApiKeyScope.READ_ONLY,
+      scope: capScopeToMinter(dto.scope ?? ApiKeyScope.READ_ONLY, minter),
     });
     if (created.isFailure) return Result.fail(created.error as string);
     const entity = created.getValue();

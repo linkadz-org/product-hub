@@ -1,3 +1,5 @@
+import { PermissionResolver } from '@core/presentation/permission-resolver.service';
+import { DEFAULT_ROLES } from '@application/roles/domain/default-roles';
 import { Result } from '@shared/logic/result';
 import { Role } from '@core/interfaces';
 import { IssueKind } from '@application/issues/domain/enums/issue.enums';
@@ -27,6 +29,19 @@ const actor: McpActor = {
   clientName: 'claude-code/1.0',
 };
 
+
+/** A **real** `PermissionResolver` over the seeded role catalogue — the MCP
+ *  wrappers now resolve the key owner's reach from it instead of comparing
+ *  role strings. A boolean stub would prove only that they call something. */
+function resolverFor(roleKey: string): PermissionResolver {
+  return new PermissionResolver(
+    { findRoleKey: async () => roleKey } as never,
+    {
+      findByKey: async (_tenantId: string, key: string) =>
+        DEFAULT_ROLES.find((r) => r.key === key) ?? null,
+    } as never,
+  );
+}
 describe('McpLinkIssuesUseCase', () => {
   const FROM_REF = 'TSK-7';
   const TO_REF = 'TSK-9';
@@ -58,6 +73,7 @@ describe('McpLinkIssuesUseCase', () => {
       getIssue as never,
       users as never,
       events as never,
+      resolverFor('admin'),
     );
     return { useCase, createLink, getIssue, events };
   };

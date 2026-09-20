@@ -1,5 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { IUsecaseExecute, Role } from '@core/interfaces';
+import { IUsecaseExecute, Permission } from '@core/interfaces';
+import { PermissionResolver } from '@core/presentation/permission-resolver.service';
 import { AuditActor } from '@application/audit-log/domain/enums/audit.enums';
 import { Result } from '@shared/logic/result';
 import { PaginationDto } from '@module-shared/modules/pagination/pagination.dto';
@@ -134,28 +135,39 @@ export interface McpActor {
 }
 
 /**
- * The permission a write-wrapper acts with, resolved from the key owner. A key
+ * The reach a write-wrapper acts with, resolved from the key OWNER. A key
  * "acts as" the person who created it, so its reach over an issue is theirs:
- * `isAdmin` gates personal-task edits, `canDeleteBug` gates bug deletes — the
- * exact formula `issues.controller.ts` applies to a JWT caller.
+ * `isAdmin` gates personal-issue access, `canDeleteBug` gates bug deletes —
+ * the exact formula `issues.controller.ts` applies to a JWT caller, and the
+ * field names match the parameters those shared use-cases take.
+ *
+ * Both are now resolved from the **database** through `PermissionResolver`
+ * rather than compared against the literal role keys `admin`/`product`. That
+ * is the whole point: a tenant's custom role holding `issue.personal.any`
+ * used to fall through both comparisons to least privilege, and an owner
+ * whose role was revoked kept its old reach for as long as the key lived.
  */
 interface ActorRole {
-  role: Role;
   isAdmin: boolean;
   canDeleteBug: boolean;
 }
 
-const roleOf = (user: UserEntity | null): ActorRole => {
-  // `user.role` is a tenant-scoped role key (string) now, not the fixed enum;
-  // `ActorRole.role` stays `Role` here, same gap as `JwtPayload.role` — see
-  // LoginUseCase and backend/README.md ("Upgrading to per-tenant roles"). A
-  // custom role key falls through the two comparisons below to the
-  // least-privileged actor, same as an unrecognized enum value would.
-  const role = (user?.role ?? Role.TESTER) as Role;
+/**
+ * Resolves the key owner's current reach.
+ *
+ * Note the deliberate behaviour change from the old `?? Role.TESTER`: a key
+ * whose owner has been deleted now acts with the **empty** permission set,
+ * not tester's. `PermissionResolver` fails closed on a missing user or an
+ * unknown role key, which is the right answer for an orphaned credential.
+ */
+const actorRoleOf = async (
+  permissions: PermissionResolver,
+  actor: McpActor,
+): Promise<ActorRole> => {
+  const perms = await permissions.permissionsFor(actor.tenantId, actor.userId);
   return {
-    role,
-    isAdmin: role === Role.ADMIN,
-    canDeleteBug: role === Role.ADMIN || role === Role.PRODUCT,
+    isAdmin: perms.has(Permission.ISSUE_PERSONAL_ANY),
+    canDeleteBug: perms.has(Permission.ISSUE_DELETE_BUG),
   };
 };
 
@@ -410,6 +422,9 @@ export class McpGetIssueUseCase
     private readonly getComments: GetIssueCommentsUseCase,
     private readonly getTeams: GetTeamsUseCase,
     @Inject(IUserRepository) private readonly users: IUserRepository,
+    // Required, never `@Optional()`: an optional dependency on an
+    // authorization check is fail-open.
+    private readonly permissions: PermissionResolver,
   ) {}
 
   async execute({
@@ -419,7 +434,7 @@ export class McpGetIssueUseCase
     actor: McpActor;
     dto: McpGetIssueDto;
   }): Promise<Result<McpIssueDetailResponseDto>> {
-    const { isAdmin } = roleOf(await this.users.findById(actor.userId));
+    const { isAdmin } = await actorRoleOf(this.permissions, actor);
 
     // GetIssueUseCase resolves the ref itself (findByRef), so no pre-resolve here.
     const found = await this.getIssue.execute({
@@ -511,6 +526,9 @@ export class McpUpdateIssueUseCase
     @Inject(IIssueRepository) private readonly issues: IIssueRepository,
     @Inject(IUserRepository) private readonly users: IUserRepository,
     @Inject(IMcpEventRepository) private readonly events: IMcpEventRepository,
+    // Required, never `@Optional()`: an optional dependency on an
+    // authorization check is fail-open.
+    private readonly permissions: PermissionResolver,
   ) {}
 
   async execute({
@@ -521,7 +539,7 @@ export class McpUpdateIssueUseCase
     dto: McpUpdateIssueDto;
   }): Promise<Result<McpIssueResponseDto>> {
     const actorUser = await this.users.findById(actor.userId);
-    const { isAdmin } = roleOf(actorUser);
+    const { isAdmin } = await actorRoleOf(this.permissions, actor);
 
     // Ref → uuid before the write use-case, which is findById (uuid) only.
     const issue = await resolveIssueRef(this.issues, actor.tenantId, dto.issue);
@@ -671,6 +689,9 @@ export class McpSetStatusUseCase
     @Inject(IIssueRepository) private readonly issues: IIssueRepository,
     @Inject(IUserRepository) private readonly users: IUserRepository,
     @Inject(IMcpEventRepository) private readonly events: IMcpEventRepository,
+    // Required, never `@Optional()`: an optional dependency on an
+    // authorization check is fail-open.
+    private readonly permissions: PermissionResolver,
   ) {}
 
   async execute({
@@ -681,7 +702,7 @@ export class McpSetStatusUseCase
     dto: McpSetStatusDto;
   }): Promise<Result<McpIssueResponseDto>> {
     const actorUser = await this.users.findById(actor.userId);
-    const { isAdmin } = roleOf(actorUser);
+    const { isAdmin } = await actorRoleOf(this.permissions, actor);
 
     const issue = await resolveIssueRef(this.issues, actor.tenantId, dto.issue);
     if (!issue) return Result.fail(`Issue "${dto.issue}" not found`);
@@ -751,6 +772,9 @@ export class McpDeleteIssueUseCase
     @Inject(IIssueRepository) private readonly issues: IIssueRepository,
     @Inject(IUserRepository) private readonly users: IUserRepository,
     @Inject(IMcpEventRepository) private readonly events: IMcpEventRepository,
+    // Required, never `@Optional()`: an optional dependency on an
+    // authorization check is fail-open.
+    private readonly permissions: PermissionResolver,
   ) {}
 
   async execute({
@@ -761,7 +785,7 @@ export class McpDeleteIssueUseCase
     dto: McpDeleteIssueDto;
   }): Promise<Result<McpDeletedIssueResponseDto>> {
     const actorUser = await this.users.findById(actor.userId);
-    const { isAdmin, canDeleteBug } = roleOf(actorUser);
+    const { isAdmin, canDeleteBug } = await actorRoleOf(this.permissions, actor);
 
     // Ref → uuid, and a snapshot of the entity read *before* the hard delete — the
     // delete use-case cascades nothing, so this is the only forensic trace left.
@@ -841,6 +865,9 @@ export class McpListCommentsUseCase
     private readonly getIssue: GetIssueUseCase,
     private readonly getComments: GetIssueCommentsUseCase,
     @Inject(IUserRepository) private readonly users: IUserRepository,
+    // Required, never `@Optional()`: an optional dependency on an
+    // authorization check is fail-open.
+    private readonly permissions: PermissionResolver,
   ) {}
 
   async execute({
@@ -850,7 +877,7 @@ export class McpListCommentsUseCase
     actor: McpActor;
     dto: McpListCommentsDto;
   }): Promise<Result<McpCommentDto[]>> {
-    const { isAdmin } = roleOf(await this.users.findById(actor.userId));
+    const { isAdmin } = await actorRoleOf(this.permissions, actor);
 
     // Resolve the ref *and* confirm the key may see this issue in one step —
     // GetIssueUseCase enforces tenant + personal-task privacy. A ref the actor
@@ -959,8 +986,6 @@ export class McpUpdateCommentUseCase
     actor: McpActor;
     dto: McpUpdateCommentDto;
   }): Promise<Result<McpCommentResultDto>> {
-    const { role } = roleOf(await this.users.findById(actor.userId));
-
     const issue = await resolveIssueRef(this.issues, actor.tenantId, dto.issue);
     if (!issue) return Result.fail(`Issue "${dto.issue}" not found`);
 
@@ -979,7 +1004,6 @@ export class McpUpdateCommentUseCase
       issueId: issue.id.toString(),
       commentId: dto.comment,
       userId: actor.userId,
-      role,
       // Only convert when a body was actually sent — an omitted body means "leave
       // it unchanged", so it must stay undefined rather than becoming ''.
       // `images` follows the same rule: sent = replace the set, omitted = leave it.
@@ -1027,8 +1051,6 @@ export class McpDeleteCommentUseCase
     actor: McpActor;
     dto: McpDeleteCommentDto;
   }): Promise<Result<McpDeletedCommentResponseDto>> {
-    const { role } = roleOf(await this.users.findById(actor.userId));
-
     const issue = await resolveIssueRef(this.issues, actor.tenantId, dto.issue);
     if (!issue) return Result.fail(`Issue "${dto.issue}" not found`);
 
@@ -1037,7 +1059,6 @@ export class McpDeleteCommentUseCase
       issueId: issue.id.toString(),
       commentId: dto.comment,
       userId: actor.userId,
-      role,
     });
     // Surfaces COMMENT_DELETE_FORBIDDEN ("You can only delete your own comments").
     if (result.isFailure) return Result.fail(result.error as string);
@@ -1512,6 +1533,9 @@ export class McpLinkIssuesUseCase
     private readonly getIssue: GetIssueUseCase,
     @Inject(IUserRepository) private readonly users: IUserRepository,
     @Inject(IMcpEventRepository) private readonly events: IMcpEventRepository,
+    // Required, never `@Optional()`: an optional dependency on an
+    // authorization check is fail-open.
+    private readonly permissions: PermissionResolver,
   ) {}
 
   async execute({
@@ -1545,7 +1569,7 @@ export class McpLinkIssuesUseCase
     // privacy — so a key can only link issues it may actually see, and can't reach
     // (or later read back via list_links) another user's private task by ref.
     const actorUser = await this.users.findById(actor.userId);
-    const { isAdmin } = roleOf(actorUser);
+    const { isAdmin } = await actorRoleOf(this.permissions, actor);
     const fromR = await this.getIssue.execute({
       id: dto.from,
       tenantId: actor.tenantId,
@@ -1608,6 +1632,9 @@ export class McpListLinksUseCase
     private readonly getIssue: GetIssueUseCase,
     private readonly getLinks: GetIssueLinksUseCase,
     @Inject(IUserRepository) private readonly users: IUserRepository,
+    // Required, never `@Optional()`: an optional dependency on an
+    // authorization check is fail-open.
+    private readonly permissions: PermissionResolver,
   ) {}
 
   async execute({
@@ -1617,7 +1644,7 @@ export class McpListLinksUseCase
     actor: McpActor;
     dto: McpListLinksDto;
   }): Promise<Result<McpIssueLinkDto[]>> {
-    const { isAdmin } = roleOf(await this.users.findById(actor.userId));
+    const { isAdmin } = await actorRoleOf(this.permissions, actor);
 
     // Resolve the ref *and* confirm the key may see this issue in one step —
     // GetIssueUseCase enforces tenant + personal-task privacy, so a ref the actor
@@ -1696,27 +1723,32 @@ export class McpUnlinkIssuesUseCase
 export class GetMcpEventsUseCase
   implements
     IUsecaseExecute<
-      { tenantId: string; userId: string; role: Role; query: PaginationDto },
+      { tenantId: string; userId: string; query: PaginationDto },
       Result<McpEventPaginationResponse>
     >
 {
-  constructor(@Inject(IMcpEventRepository) private readonly events: IMcpEventRepository) {}
+  constructor(
+    @Inject(IMcpEventRepository) private readonly events: IMcpEventRepository,
+    // Required, never `@Optional()`: an optional dependency on an
+    // authorization check is fail-open.
+    private readonly permissions: PermissionResolver,
+  ) {}
 
   async execute({
     tenantId,
     userId,
-    role,
     query,
   }: {
     tenantId: string;
     userId: string;
-    role: Role;
     query: PaginationDto;
   }): Promise<Result<McpEventPaginationResponse>> {
-    // Admin sees the whole workspace's history; everyone else sees only events
-    // attributed to their own account, matching the API keys scoping above.
-    const scopeUserId = role === Role.ADMIN ? undefined : userId;
-    return Result.ok(await this.events.findByTenant(tenantId, query, scopeUserId));
+    // `access.audit.all` sees the whole workspace's history; everyone else
+    // sees only events attributed to their own account, matching the API-key
+    // scoping in `api-key.use-cases.ts`. Deliberately not `MCP_READ`, which
+    // product and developer also hold.
+    const auditAll = await this.permissions.can(tenantId, userId, Permission.ACCESS_AUDIT_ALL);
+    return Result.ok(await this.events.findByTenant(tenantId, query, auditAll ? undefined : userId));
   }
 }
 

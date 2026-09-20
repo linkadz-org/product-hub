@@ -1,5 +1,4 @@
 import { Result } from '@shared/logic/result';
-import { Role } from '@core/interfaces';
 import { IssueKind } from '@application/issues/domain/enums/issue.enums';
 import { ApiKeyScope } from '@application/api-keys/domain/api-key.enums';
 import {
@@ -12,8 +11,9 @@ import {
  * Pure unit tests for the MCP comment wrappers. Every collaborator is a hand-rolled
  * mock — no Nest container — so the two behaviours the spec pins down are exercised
  * on their own: add_comment resolving mention *names* to userIds before the DTO
- * reaches the create use-case, and delete_comment handing the create-use-case the
- * role resolved from the key owner.
+ * reaches the create use-case, and delete_comment resolving the issue ref to a
+ * uuid without forwarding any role string (moderation is resolved from the
+ * database inside the delete use-case).
  */
 
 const REF = 'BUG-12';
@@ -42,7 +42,7 @@ const people = [
 ];
 
 describe('McpAddCommentUseCase', () => {
-  const build = (ownerRole = Role.TESTER) => {
+  const build = (ownerRole = 'tester') => {
     const createdComment = {
       id: { toString: () => 'comment-1' },
       authorName: 'Ada',
@@ -137,10 +137,10 @@ describe('McpAddCommentUseCase', () => {
 });
 
 describe('McpDeleteCommentUseCase', () => {
-  const build = (ownerRole: Role) => {
+  const build = () => {
     const deleteComment = { execute: jest.fn().mockResolvedValue(Result.ok<void>()) };
     const issues = { findByRef: jest.fn().mockResolvedValue(fakeIssue) };
-    const users = { findById: jest.fn().mockResolvedValue({ role: ownerRole, name: 'Ada' }) };
+    const users = { findById: jest.fn().mockResolvedValue({ role: 'product', name: 'Ada' }) };
     const events = { append: jest.fn().mockResolvedValue(undefined) };
     const useCase = new McpDeleteCommentUseCase(
       deleteComment as never,
@@ -151,8 +151,8 @@ describe('McpDeleteCommentUseCase', () => {
     return { useCase, deleteComment };
   };
 
-  it('passes the role resolved from the key owner to the delete use-case', async () => {
-    const { useCase, deleteComment } = build(Role.PRODUCT);
+  it('resolves the ref to a uuid and forwards only the caller, never a role', async () => {
+    const { useCase, deleteComment } = build();
 
     const result = await useCase.execute({ actor, dto: { issue: REF, comment: 'comment-9' } });
 
@@ -163,29 +163,12 @@ describe('McpDeleteCommentUseCase', () => {
         issueId: UUID,
         commentId: 'comment-9',
         userId: 'u1',
-        role: Role.PRODUCT,
       }),
     );
+    // Moderation is the delete use-case's own call now: it resolves
+    // `comment.moderate` from the database. Forwarding a role string from
+    // here would be a second, staler source of truth.
+    expect(deleteComment.execute.mock.calls[0][0]).not.toHaveProperty('role');
     expect(result.getValue()).toEqual({ id: 'comment-9', issueShortId: REF });
-  });
-
-  it('defaults an owner with no role to TESTER when calling delete', async () => {
-    // A key owner deleted from the workspace resolves to null → TESTER.
-    const deleteComment = { execute: jest.fn().mockResolvedValue(Result.ok<void>()) };
-    const issues = { findByRef: jest.fn().mockResolvedValue(fakeIssue) };
-    const users = { findById: jest.fn().mockResolvedValue(null) };
-    const events = { append: jest.fn().mockResolvedValue(undefined) };
-    const useCase = new McpDeleteCommentUseCase(
-      deleteComment as never,
-      issues as never,
-      users as never,
-      events as never,
-    );
-
-    await useCase.execute({ actor, dto: { issue: REF, comment: 'comment-9' } });
-
-    expect(deleteComment.execute).toHaveBeenCalledWith(
-      expect.objectContaining({ role: Role.TESTER }),
-    );
   });
 });

@@ -23,7 +23,8 @@ export class McpEventsController {
   @Get('events')
   @Requires(Permission.MCP_READ)
   @ApiOperation({
-    summary: 'Items created via MCP (history; admin sees all, others see only their own)',
+    summary:
+      'Items created via MCP (history; access.audit.all sees all, others see only their own)',
   })
   async list(
     @AuthUser() auth: JwtPayload,
@@ -32,7 +33,6 @@ export class McpEventsController {
     const result = await this.getEvents.execute({
       tenantId: auth.tenantId,
       userId: auth.userId,
-      role: auth.role,
       query,
     });
     const { data, total, page, limit } = result.getValue();

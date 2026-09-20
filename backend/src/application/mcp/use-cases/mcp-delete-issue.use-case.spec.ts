@@ -3,6 +3,8 @@ import { Role } from '@core/interfaces';
 import { IssueKind } from '@application/issues/domain/enums/issue.enums';
 import { McpDeleteIssueUseCase, type McpActor } from './mcp.use-cases';
 import { ApiKeyScope } from '@application/api-keys/domain/api-key.enums';
+import { PermissionResolver } from '@core/presentation/permission-resolver.service';
+import { DEFAULT_ROLES } from '@application/roles/domain/default-roles';
 
 /**
  * Pure unit test for the MCP delete wrapper. Every collaborator is a hand-rolled
@@ -11,6 +13,19 @@ import { ApiKeyScope } from '@application/api-keys/domain/api-key.enums';
  * subtask guard that refuses to orphan children.
  */
 
+
+/** A **real** `PermissionResolver` over the seeded role catalogue — the MCP
+ *  wrappers now resolve the key owner's reach from it instead of comparing
+ *  role strings. A boolean stub would prove only that they call something. */
+function resolverFor(roleKey: string): PermissionResolver {
+  return new PermissionResolver(
+    { findRoleKey: async () => roleKey } as never,
+    {
+      findByKey: async (_tenantId: string, key: string) =>
+        DEFAULT_ROLES.find((r) => r.key === key) ?? null,
+    } as never,
+  );
+}
 const REF = 'TSK-7';
 const UUID = 'uuid-of-tsk-7';
 
@@ -52,6 +67,7 @@ const buildDeps = (
     issues as never,
     users as never,
     events as never,
+    resolverFor('admin'),
   );
   return { useCase, deleteIssue, getIssues, issues, events };
 };
