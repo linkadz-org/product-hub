@@ -118,3 +118,30 @@ export const mcpReadTools = (): string[] =>
   mcpTools()
     .filter((t) => t.readOnly)
     .map((t) => t.name);
+
+/** `McpController`'s collaborators, in constructor order. */
+export const MCP_CONTROLLER_DEPS = [
+  'getContext', 'createIssue', 'getIssue', 'updateIssue', 'setStatus', 'deleteIssue',
+  'listComments', 'addComment', 'updateComment', 'deleteComment', 'createBacklogItem',
+  'createDoc', 'updateDoc', 'searchIssues', 'listBacklogItems', 'linkIssues', 'listLinks',
+  'unlinkIssues', 'listCycles', 'cycleBurndown', 'velocity', 'bugStats', 'uploadFile',
+  'createUploadUrl',
+] as const;
+
+export type McpDepName = (typeof MCP_CONTROLLER_DEPS)[number];
+
+/**
+ * An `McpController` with real gates and stubbed use-cases. The resolver is
+ * the caller's — a real `PermissionResolver`, never a boolean stub, so a
+ * spec exercises the same resolution production does.
+ */
+export function mcpControllerWith(
+  permissions: unknown,
+  stubs: Partial<Record<McpDepName, unknown>>,
+): McpController {
+  const args = MCP_CONTROLLER_DEPS.map((d) => stubs[d] ?? { execute: jest.fn() });
+  return new (McpController as unknown as new (...a: unknown[]) => McpController)(
+    ...args,
+    permissions,
+  );
+}

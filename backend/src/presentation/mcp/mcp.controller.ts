@@ -516,13 +516,20 @@ export class McpController {
   }
 
   @Delete('links/:link')
-  @ApiOperation({ summary: 'Remove a relation by link id — write access only (API key)' })
+  // Destructive: a relation is removed outright, and neither the activity
+  // log nor the MCP event names the two issues it joined — so it needs the
+  // same delete-scope key as `DELETE /mcp/issues/:issue`, not merely a write
+  // one. The *permission* stays `issuelink.write`, matching
+  // `DELETE /v1/issue-links/:id`; only the key's self-chosen scope tier is
+  // raised, and a `read-write` key was minted by someone who asked for no
+  // deletes.
+  @ApiOperation({ summary: 'Remove a relation by link id — needs delete access (API key)' })
   async unlink(
     @Req() req: McpRequest,
     @Param('link') link: string,
   ): Promise<McpUnlinkResultDto> {
     const actor = actorOf(req);
-    await guardWrite(actor, Permission.ISSUELINK_WRITE, this.permissions);
+    await guardDelete(actor, Permission.ISSUELINK_WRITE, this.permissions);
     const result = await this.unlinkIssues.execute({ actor, dto: { link } });
     if (result.isFailure) throw new ValidationException(result.error as string);
     return result.getValue();

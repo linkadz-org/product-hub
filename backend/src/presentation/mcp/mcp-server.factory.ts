@@ -990,15 +990,18 @@ export class McpServerFactory {
       {
         title: 'Remove a relation between issues',
         description:
-          'Remove one relation by its link id (from list_links). This detaches the two issues; it ' +
-          'does not delete either issue, so a write key is enough — no delete access needed.',
+          'Remove one relation by its link id (from list_links). This detaches the two issues; ' +
+          'neither issue is deleted. It still needs a delete-access key: the relation is removed ' +
+          'outright, with no history entry naming the two issues it joined, so it cannot be put ' +
+          'back by anyone who did not already know it existed.',
         inputSchema: {
           link: z.string().describe('Link id (from list_links)'),
         },
+        annotations: { destructiveHint: true },
       },
       (dto) =>
         run<McpUnlinkResultDto>(
-          (actor) => gated(actor, Permission.ISSUELINK_WRITE, this.permissions, () => this.unlinkIssues.execute({ actor, dto })),
+          (actor) => gatedDelete(actor, Permission.ISSUELINK_WRITE, this.permissions, () => this.unlinkIssues.execute({ actor, dto })),
           () => 'Removed link',
         ),
     );
