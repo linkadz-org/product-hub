@@ -23,12 +23,11 @@ export class ApiKeysController {
 
   @Get()
   @Requires(Permission.APIKEY_MANAGE)
-  @ApiOperation({ summary: "List API keys (masked; admin sees all, others see only their own)" })
+  @ApiOperation({ summary: 'List API keys (masked; access.audit.all sees all, others see only their own)' })
   async list(@AuthUser() auth: JwtPayload): Promise<ApiKeyResponseDto[]> {
     const result = await this.getKeys.execute({
       tenantId: auth.tenantId,
       userId: auth.userId,
-      role: auth.role,
     });
     return ApiKeyMapper.toResponseDtoArray(result.getValue());
   }
@@ -52,7 +51,7 @@ export class ApiKeysController {
 
   @Delete(':id')
   @Requires(Permission.APIKEY_MANAGE)
-  @ApiOperation({ summary: 'Revoke an API key (admin can revoke any; others only their own)' })
+  @ApiOperation({ summary: 'Revoke an API key (access.audit.all can revoke any; others only their own)' })
   async remove(
     @AuthUser() auth: JwtPayload,
     @Param('id') id: string,
@@ -61,7 +60,6 @@ export class ApiKeysController {
       id,
       tenantId: auth.tenantId,
       userId: auth.userId,
-      role: auth.role,
     });
     if (result.isFailure) throw new EntityNotFoundException(result.error as string);
     return { ok: true };

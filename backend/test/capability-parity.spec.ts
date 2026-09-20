@@ -439,10 +439,11 @@ export const CAPABILITIES: Capability[] = [
         prefix: 'pk_b',
         createdBy: OTHER,
       }).getValue();
-      const uc = new GetApiKeysUseCase({ findByTenant: async () => [mine, theirs] } as never);
-      const listed = (
-        await uc.execute({ tenantId: TENANT, userId: ME, role: role as Role })
-      ).getValue();
+      const uc = new GetApiKeysUseCase(
+        { findByTenant: async () => [mine, theirs] } as never,
+        resolverFor(role),
+      );
+      const listed = (await uc.execute({ tenantId: TENANT, userId: ME })).getValue();
       // The outcome that matters: is anyone else's credential in the list?
       return listed.some((k) => k.createdBy === OTHER) ? 'allow' : 'deny';
     },
@@ -462,15 +463,17 @@ export const CAPABILITIES: Capability[] = [
         prefix: 'pk_b',
         createdBy: OTHER,
       }).getValue();
-      const uc = new RevokeApiKeyUseCase({
-        findById: async () => theirs,
-        delete: async () => undefined,
-      } as never);
+      const uc = new RevokeApiKeyUseCase(
+        {
+          findById: async () => theirs,
+          delete: async () => undefined,
+        } as never,
+        resolverFor(role),
+      );
       const r = await uc.execute({
         id: 'k1',
         tenantId: TENANT,
         userId: ME,
-        role: role as Role,
       });
       return r.isSuccess ? 'allow' : 'deny';
     },

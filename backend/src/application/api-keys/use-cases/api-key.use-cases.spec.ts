@@ -1,8 +1,25 @@
 import { UniqueEntityID } from '@core/domain';
-import { Role } from '@core/interfaces';
+import { PermissionResolver } from '@core/presentation/permission-resolver.service';
+import { DEFAULT_ROLES } from '@application/roles/domain/default-roles';
 import { GetApiKeysUseCase, RevokeApiKeyUseCase } from './api-key.use-cases';
 import { ApiKeyEntity } from '../domain/api-key.entity';
 import { IApiKeyRepository } from '../repositories/api-key.repository';
+
+/**
+ * A **real** `PermissionResolver` over the seeded role catalogue — the same
+ * pattern `test/capability-parity.spec.ts` uses. A boolean stub would assert
+ * only that the use case calls something; resolving through `DEFAULT_ROLES`
+ * asserts the outcome a real tenant gets.
+ */
+function resolverFor(roleKey: string): PermissionResolver {
+  return new PermissionResolver(
+    { findRoleKey: async () => roleKey } as never,
+    {
+      findByKey: async (_tenantId: string, key: string) =>
+        DEFAULT_ROLES.find((r) => r.key === key) ?? null,
+    } as never,
+  );
+}
 
 function makeKey(id: string, createdBy: string) {
   const result = ApiKeyEntity.create(
@@ -25,56 +42,47 @@ function makeRepo(keys: ApiKeyEntity[]): IApiKeyRepository {
 describe('GetApiKeysUseCase', () => {
   const keys = [makeKey('k1', 'admin-1'), makeKey('k2', 'dev-1'), makeKey('k3', 'dev-1')];
 
-  it('returns every tenant key for an admin', async () => {
-    const useCase = new GetApiKeysUseCase(makeRepo(keys));
-    const result = await useCase.execute({ tenantId: 't1', userId: 'admin-1', role: Role.ADMIN });
+  it('returns every tenant key to a holder of access.audit.all', async () => {
+    const useCase = new GetApiKeysUseCase(makeRepo(keys), resolverFor('admin'));
+    const result = await useCase.execute({ tenantId: 't1', userId: 'admin-1' });
     expect(result.getValue()).toHaveLength(3);
   });
 
-  it('returns only the caller\'s own keys for a non-admin', async () => {
-    const useCase = new GetApiKeysUseCase(makeRepo(keys));
-    const result = await useCase.execute({ tenantId: 't1', userId: 'dev-1', role: Role.DEVELOPER });
+  it("returns only the caller's own keys without access.audit.all", async () => {
+    const useCase = new GetApiKeysUseCase(makeRepo(keys), resolverFor('developer'));
+    const result = await useCase.execute({ tenantId: 't1', userId: 'dev-1' });
+    expect(result.getValue().map((k) => k.createdBy)).toEqual(['dev-1', 'dev-1']);
+  });
+
+  it('scopes product to its own keys — product holds apikey.manage but not access.audit.all', async () => {
+    const useCase = new GetApiKeysUseCase(makeRepo(keys), resolverFor('product'));
+    const result = await useCase.execute({ tenantId: 't1', userId: 'dev-1' });
     expect(result.getValue().map((k) => k.createdBy)).toEqual(['dev-1', 'dev-1']);
   });
 });
 
 describe('RevokeApiKeyUseCase', () => {
-  it('lets a non-admin revoke their own key', async () => {
+  it('lets a caller without access.audit.all revoke their own key', async () => {
     const key = makeKey('k1', 'dev-1');
-    const repo = makeRepo([key]);
-    const useCase = new RevokeApiKeyUseCase(repo);
-    const result = await useCase.execute({
-      id: 'k1',
-      tenantId: 't1',
-      userId: 'dev-1',
-      role: Role.DEVELOPER,
-    });
+    const useCase = new RevokeApiKeyUseCase(makeRepo([key]), resolverFor('developer'));
+    const result = await useCase.execute({ id: 'k1', tenantId: 't1', userId: 'dev-1' });
     expect(result.isSuccess).toBe(true);
   });
 
-  it("refuses a non-admin revoking someone else's key", async () => {
+  it("refuses someone else's key without access.audit.all", async () => {
     const key = makeKey('k1', 'other-user');
-    const repo = makeRepo([key]);
-    const useCase = new RevokeApiKeyUseCase(repo);
-    const result = await useCase.execute({
-      id: 'k1',
-      tenantId: 't1',
-      userId: 'dev-1',
-      role: Role.DEVELOPER,
-    });
+    const useCase = new RevokeApiKeyUseCase(makeRepo([key]), resolverFor('developer'));
+    const result = await useCase.execute({ id: 'k1', tenantId: 't1', userId: 'dev-1' });
     expect(result.isFailure).toBe(true);
+    // Deliberately "not found", not "forbidden": a caller must not be able to
+    // probe which key ids exist outside their own.
+    expect(result.error).toBe('API key not found');
   });
 
-  it("lets an admin revoke someone else's key", async () => {
+  it("lets a holder of access.audit.all revoke someone else's key", async () => {
     const key = makeKey('k1', 'other-user');
-    const repo = makeRepo([key]);
-    const useCase = new RevokeApiKeyUseCase(repo);
-    const result = await useCase.execute({
-      id: 'k1',
-      tenantId: 't1',
-      userId: 'admin-1',
-      role: Role.ADMIN,
-    });
+    const useCase = new RevokeApiKeyUseCase(makeRepo([key]), resolverFor('admin'));
+    const result = await useCase.execute({ id: 'k1', tenantId: 't1', userId: 'admin-1' });
     expect(result.isSuccess).toBe(true);
   });
 });

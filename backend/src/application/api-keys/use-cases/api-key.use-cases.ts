@@ -1,6 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { IUsecaseExecute, Role } from '@core/interfaces';
+import { IUsecaseExecute, Permission } from '@core/interfaces';
 import { Result } from '@shared/logic/result';
+import { PermissionResolver } from '@core/presentation/permission-resolver.service';
 import { generateApiKey, hashApiKey } from '@module-shared/utils/api-key.util';
 import { CreateApiKeyDto } from '../dtos/api-key.dtos';
 import { ApiKeyEntity } from '../domain/api-key.entity';
@@ -49,48 +50,61 @@ export class GenerateApiKeyUseCase
 
 @Injectable()
 export class GetApiKeysUseCase
-  implements
-    IUsecaseExecute<{ tenantId: string; userId: string; role: Role }, Result<ApiKeyEntity[]>>
+  implements IUsecaseExecute<{ tenantId: string; userId: string }, Result<ApiKeyEntity[]>>
 {
-  constructor(@Inject(IApiKeyRepository) private readonly keys: IApiKeyRepository) {}
+  constructor(
+    @Inject(IApiKeyRepository) private readonly keys: IApiKeyRepository,
+    // Required, never `@Optional()`: an optional dependency on an
+    // authorization check is fail-open — a module that forgot to wire it
+    // would silently let everyone enumerate the tenant's credentials.
+    private readonly permissions: PermissionResolver,
+  ) {}
   async execute({
     tenantId,
     userId,
-    role,
   }: {
     tenantId: string;
     userId: string;
-    role: Role;
   }): Promise<Result<ApiKeyEntity[]>> {
     const keys = await this.keys.findByTenant(tenantId);
-    // Admin sees the whole tenant; everyone else sees only what they created —
-    // a key list is a list of credentials, so no role should enumerate another's.
-    return Result.ok(role === Role.ADMIN ? keys : keys.filter((k) => k.createdBy === userId));
+    // `access.audit.all` sees the whole tenant; everyone else sees only what
+    // they created — a key list is a list of credentials, so no role should
+    // enumerate another's. Note this is deliberately *not* `APIKEY_MANAGE`:
+    // product and developer hold that too, and mapping here would newly
+    // expose every workspace credential to them.
+    const auditAll = await this.permissions.can(tenantId, userId, Permission.ACCESS_AUDIT_ALL);
+    return Result.ok(auditAll ? keys : keys.filter((k) => k.createdBy === userId));
   }
 }
 
 @Injectable()
 export class RevokeApiKeyUseCase
-  implements
-    IUsecaseExecute<{ id: string; tenantId: string; userId: string; role: Role }, Result<void>>
+  implements IUsecaseExecute<{ id: string; tenantId: string; userId: string }, Result<void>>
 {
-  constructor(@Inject(IApiKeyRepository) private readonly keys: IApiKeyRepository) {}
+  constructor(
+    @Inject(IApiKeyRepository) private readonly keys: IApiKeyRepository,
+    // Required, never `@Optional()` — see `GetApiKeysUseCase`.
+    private readonly permissions: PermissionResolver,
+  ) {}
   async execute({
     id,
     tenantId,
     userId,
-    role,
   }: {
     id: string;
     tenantId: string;
     userId: string;
-    role: Role;
   }): Promise<Result<void>> {
     const key = await this.keys.findById(id);
     if (!key || key.tenantId !== tenantId) return Result.fail('API key not found');
-    // Same "not found" (not "forbidden") for someone else's key, so a non-admin
+    // Same "not found" (not "forbidden") for someone else's key, so a caller
     // can't probe which ids exist outside their own.
-    if (role !== Role.ADMIN && key.createdBy !== userId) return Result.fail('API key not found');
+    if (
+      key.createdBy !== userId &&
+      !(await this.permissions.can(tenantId, userId, Permission.ACCESS_AUDIT_ALL))
+    ) {
+      return Result.fail('API key not found');
+    }
     await this.keys.delete(id);
     return Result.ok();
   }
