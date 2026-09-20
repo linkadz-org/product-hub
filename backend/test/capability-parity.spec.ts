@@ -73,6 +73,11 @@ import { IssuesController } from '../src/presentation/issues/issues.controller';
 import { GetIssueCommentsUseCase } from '@application/activity/use-cases';
 import { GetIssueLinksUseCase } from '@application/issue-links/use-cases';
 import { ToggleReactionUseCase } from '@application/reactions/use-cases';
+import { AddFavouriteUseCase } from '@application/favourites/use-cases';
+import { FavouriteKind } from '@application/favourites/domain/favourite-kind.enum';
+import { FavouritesController } from '../src/presentation/favourites/favourites.controller';
+import { GetCodeLinksUseCase } from '@application/integrations/use-cases';
+import { CodeLinksController } from '../src/presentation/integrations/code-links.controller';
 import { IssueActivityController } from '../src/presentation/activity/issue-activity.controller';
 import { IssueLinksController } from '../src/presentation/issue-links/issue-links.controller';
 import { ReactionsController } from '../src/presentation/reactions/reactions.controller';
@@ -259,6 +264,36 @@ async function didNotThrow(fn: () => Promise<unknown>): Promise<Verdict> {
   } catch {
     return 'deny';
   }
+}
+
+/**
+ * A `FavouritesController` whose four stores each hold exactly one thing: the
+ * team bug, one doc, and one item on one roadmap. Pinning any of them now
+ * needs the entity's own read permission, resolved through the seeded roles.
+ */
+function favouritesControllerFor(role: RoleKey): FavouritesController {
+  const user = {
+    tenantId: TENANT,
+    favourites: [] as unknown[],
+    addFavourite(ref: unknown) {
+      this.favourites.push(ref);
+    },
+  };
+  const add = new AddFavouriteUseCase(
+    { findById: async () => user, update: async () => undefined } as never,
+    issueRepo(teamBug()) as never,
+    {
+      findById: async () => ({
+        id: { toString: () => 'rm-1' },
+        tenantId: TENANT,
+        items: [{ id: 'item-1', title: 'An item' }],
+      }),
+    } as never,
+    {
+      findByIdOrRef: async () => ({ id: { toString: () => 'doc-1' }, title: 'A doc' }),
+    } as never,
+  );
+  return new FavouritesController(null as never, add, null as never, resolverFor(role));
 }
 
 /** Builds an `IssuesController` over the real use-cases and a one-issue repo.
@@ -774,15 +809,89 @@ export const CAPABILITIES: Capability[] = [
       );
     },
   },
+  // ── Category D: reads below an @AuthenticatedOnly gate (Task 12 fixes) ────
+  // Three more places that hand back something about an entity the caller may
+  // not be allowed to read, all below a route gate that cannot express it.
+  // `POST /favourites` snapshots the pinned entity's **title** into its answer
+  // and checked no permission at all; `GET /code-links` returns branch names
+  // and commit subjects that quote an issue's ref and title. As with category
+  // C, all five seeded roles hold every read involved, so every cell is
+  // `allow` — these rows go red the moment a seed change takes one away.
+  {
+    id: 'D1',
+    name: 'pin a bug (POST /favourites)',
+    frozenFrom: 'e162e97 favourites.controller.ts:31 — POST /favourites, ungated',
+    expect: ALL_ROLES,
+    run: (role) => {
+      const c = favouritesControllerFor(role);
+      return didNotThrow(() =>
+        c.add(authAs(role), { kind: FavouriteKind.Issue, refId: 'BUG-1' } as never),
+      );
+    },
+  },
+  {
+    id: 'D2',
+    name: 'pin a doc (POST /favourites)',
+    frozenFrom: 'e162e97 favourites.controller.ts:31 — POST /favourites, ungated',
+    expect: ALL_ROLES,
+    run: (role) => {
+      const c = favouritesControllerFor(role);
+      return didNotThrow(() =>
+        c.add(authAs(role), { kind: FavouriteKind.Doc, refId: 'DOC-1' } as never),
+      );
+    },
+  },
+  {
+    id: 'D3',
+    name: 'pin a roadmap item (POST /favourites)',
+    frozenFrom: 'e162e97 favourites.controller.ts:31 — POST /favourites, ungated',
+    expect: ALL_ROLES,
+    run: (role) => {
+      const c = favouritesControllerFor(role);
+      return didNotThrow(() =>
+        c.add(authAs(role), {
+          kind: FavouriteKind.RoadmapItem,
+          refId: 'item-1',
+          roadmapId: 'rm-1',
+        } as never),
+      );
+    },
+  },
+  {
+    id: 'D4',
+    name: "read a bug's commits and pull requests (GET /code-links)",
+    frozenFrom: 'e162e97 code-links.controller.ts:30 — GET /code-links, ungated',
+    expect: ALL_ROLES,
+    // A refusal here is an *empty list*, not a throw (the panel must never
+    // 403), so the verdict reads the shape of the answer rather than whether
+    // it threw.
+    run: async (role) => {
+      const bug = teamBug();
+      const c = new CodeLinksController(
+        new GetCodeLinksUseCase(
+          { findForSubject: async () => [{ id: 'cl-1', sha: 'abcdef1234567' }] } as never,
+          issueRepo(bug) as never,
+        ),
+        null as never,
+        null as never,
+        null as never,
+        resolverFor(role),
+      );
+      const rows = await c.list(authAs(role), { subjectId: bug.id.toString() } as never);
+      return rows.length > 0 ? 'allow' : 'deny';
+    },
+  },
 ];
 
 describe('Capability parity (Gate 3 — sub-route role branches, no DB, no HTTP)', () => {
-  // 19 at Part 1 + the 4 kind-split branches Task 12 added below the route
-  // gate (category C). The count is harness bookkeeping, not a frozen
-  // verdict: no row's `expect` or `frozenFrom` has been touched.
-  it('covers all 23 backend sub-route capabilities, each with five role expectations', () => {
-    expect(CAPABILITIES).toHaveLength(23);
-    expect(new Set(CAPABILITIES.map((c) => c.id)).size).toBe(23);
+  // 19 at Part 1, + the 4 kind-split branches Task 12 added below the route
+  // gate (category C), + the 4 reads Task 12's fix round gated below an
+  // `@AuthenticatedOnly` route (category D). The count is harness
+  // bookkeeping, not a frozen verdict: no row's `expect` or `frozenFrom` has
+  // been touched — rows are only ever appended.
+  it('covers all 27 backend sub-route capabilities, each with five role expectations', () => {
+    expect(CAPABILITIES).toHaveLength(27);
+    expect(new Set(CAPABILITIES.map((c) => c.id)).size).toBe(27);
     for (const c of CAPABILITIES) {
       expect(Object.keys(c.expect).sort()).toEqual([...ROLE_KEYS].sort());
     }
