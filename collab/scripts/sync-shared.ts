@@ -38,6 +38,14 @@ const SHARED: Shared[] = [
   // differently than one edited via the API.
   { from: '../../backend/src/shared/utils/search-text.util.ts', to: '../src/searchText.ts' },
   { from: '../../backend/src/shared/utils/plain-text.util.ts', to: '../src/plainText.ts' },
+  // Authorization: this server decides who may read and write a doc body, so it
+  // must spell `doc.read`/`doc.write` with the exact strings the API's catalogue
+  // defines. It used to keep its own hardcoded set of role names instead, and
+  // that set silently stopped matching the API the moment routes moved from
+  // `@Roles(...)` to `@Requires(Permission...)` — a role stripped of `doc.write`
+  // kept writing through the CRDT. A verbatim copy under `--check` is what makes
+  // that drift impossible rather than merely unlikely.
+  { from: '../../backend/libs/core/interfaces/permission.enum.ts', to: '../src/permission.ts' },
 ];
 
 const banner = (from: string): string =>

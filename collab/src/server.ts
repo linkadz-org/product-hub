@@ -2,16 +2,17 @@ import { Server, type onAuthenticatePayload } from '@hocuspocus/server';
 import type { Db } from 'mongodb';
 import {
   assertRoomBelongsToToken,
-  canWrite,
   parseRoom,
   verifyToken,
   type CollabContext,
 } from './auth.js';
+import { authorizeConnection } from './authorize.js';
 import { env } from './env.js';
 import { http } from './http.js';
 import { log, reason } from './log.js';
 import { mirror } from './mirror.js';
-import { closeMongo } from './mongo.js';
+import { closeMongo, mongoPermissionSource } from './mongo.js';
+import { createPermissionReader } from './permissions.js';
 import { persistence } from './persistence.js';
 import { presence } from './presence.js';
 
@@ -31,6 +32,9 @@ export interface ServerOptions {
  */
 export function createCollabServer(db: Db, options: ServerOptions = {}): Server<CollabContext> {
   const { port = env.port, closeMongoOnDestroy = true } = options;
+  // One reader per server, so its 30s cache is shared by every connection
+  // instead of being rebuilt per socket.
+  const readPermissions = createPermissionReader(mongoPermissionSource(db));
 
   return new Server<CollabContext>({
     name: 'product-hub-collab',
@@ -51,20 +55,25 @@ export function createCollabServer(db: Db, options: ServerOptions = {}): Server<
         // even with a correct page id.
         assertRoomBelongsToToken(room, payload);
 
-        const writable = canWrite(payload.role);
-        // Mirrors the API's @Roles on PATCH /docs/:id/pages/:pageId. A read-only
-        // connection still receives updates and still broadcasts its own cursor,
-        // so watching someone write a spec works without granting write access.
-        connectionConfig.readOnly = !writable;
+        // Resolved from the tenant's `roles` collection, never from
+        // `payload.role`: `doc.read` decides whether this socket opens at all
+        // and `doc.write` whether it may change the body, the same two
+        // permissions the REST routes carry. Throwing closes the socket.
+        const perms = await readPermissions(payload.tenantId, payload.userId);
+        const context = authorizeConnection(payload, perms);
+
+        // A read-only connection still receives updates and still broadcasts its
+        // own cursor, so watching someone write a spec works without write access.
+        connectionConfig.readOnly = !context.canWrite;
 
         log.info('connected', {
           user: payload.email || payload.userId,
           role: payload.role,
           page: room.pageId,
-          mode: writable ? 'write' : 'read-only',
+          mode: context.canWrite ? 'write' : 'read-only',
         });
 
-        return { ...payload, canWrite: writable } satisfies CollabContext;
+        return context;
       } catch (error) {
         // Throwing closes the socket. Log it — from the client this looks like
         // an editor that silently never connects.
@@ -73,7 +82,7 @@ export function createCollabServer(db: Db, options: ServerOptions = {}): Server<
       }
     },
 
-    extensions: [persistence(db), mirror(db), presence(), http(db)],
+    extensions: [persistence(db), mirror(db), presence(), http(db, readPermissions)],
 
     async onDestroy() {
       // Hocuspocus owns the signal handlers and exits after this hook, so the
