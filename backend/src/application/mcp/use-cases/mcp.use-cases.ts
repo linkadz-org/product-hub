@@ -880,7 +880,16 @@ export class McpDeleteIssueUseCase
     // Ref → uuid, and a snapshot of the entity read *before* the hard delete — the
     // delete use-case cascades nothing, so this is the only forensic trace left.
     const issue = await resolveIssueRef(this.issues, actor.tenantId, dto.issue);
-    if (!issue) return Result.fail(`Issue "${dto.issue}" not found`);
+    // Ruling P42: this is the fifth write site on the split-read domain, and
+    // the "a write gate implies the read gate" rule had not been applied to
+    // it. The snapshot below returns the deleted issue's title, so a role
+    // holding `issue.delete.bug` without `issue.read.bug` — expressible from
+    // the Roles screen — could read a bug by deleting it. Answers exactly what
+    // a ref matching nothing answers, or the refusal is an existence oracle.
+    const readableKinds = await actorReadableKinds(this.permissions, actor);
+    if (!issue || !readableKinds.includes(issue.kind)) {
+      return Result.fail(`Issue "${dto.issue}" not found`);
+    }
     const issueId = issue.id.toString();
 
     // A delete cannot orphan subtasks (Q#4). The count is authoritative and owner-
@@ -895,12 +904,12 @@ export class McpDeleteIssueUseCase
           tenantId: actor.tenantId,
           userId: '',
           query: { parentId: [issueId], page: 1, limit: INLINE_CAP } as QueryIssueDto,
-          // Both kinds, deliberately (Task 11b narrows the *read* tools, not
-          // this). This list only names the subtasks that block the delete,
-          // and the count that blocks it (`countChildren`) is kind-blind
-          // already — narrowing here would hide a child from the message
-          // while it still refuses the delete, which reads as a bug.
-          readableKinds: ALL_ISSUE_KINDS,
+          // Narrowed to what the caller may read. The count that blocks the
+          // delete (`countChildren`) stays kind-blind and authoritative, so an
+          // unreadable child still refuses it and still shows up in the
+          // "and N more" tail — the message keeps explaining itself without
+          // putting a bug's title in front of a role that may not read bugs.
+          readableKinds,
         })
       ).getValue().data;
       const shown = visible.map((k) => `${k.shortId} · ${k.title}`).join(', ');
