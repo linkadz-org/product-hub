@@ -5,6 +5,19 @@ import { ApiKeyScope } from '@application/api-keys/domain/api-key.enums';
 import type { McpActor } from '@application/mcp/use-cases';
 
 /**
+ * The slice of an API-key caller these gates actually read. `McpActor`
+ * satisfies it structurally, and so does `ApiAuth` from `ApiKeyGuard` — which
+ * is the point: the public test-case route authenticates with the same header
+ * and must clear the same two ceilings, so it shares these helpers rather than
+ * keeping a second, weaker copy of the rule.
+ */
+export interface KeyActor {
+  tenantId: string;
+  userId: string;
+  scope: ApiKeyScope;
+}
+
+/**
  * The write/delete gate for MCP. A key's `scope` is a ceiling independent of its
  * owner's role: `read-only` may not write, and only `read-write-delete` may
  * delete. A blocked call comes back as guidance ("regenerate with write
@@ -14,13 +27,13 @@ import type { McpActor } from '@application/mcp/use-cases';
  * Kept in its own file — no MCP-SDK imports — so both the JSON-RPC factory and
  * the REST mirror can share it, and so it is unit-testable on its own.
  */
-export function assertCanWrite(actor: McpActor): Result<void> {
+export function assertCanWrite(actor: KeyActor): Result<void> {
   return actor.scope === ApiKeyScope.READ_ONLY
     ? Result.fail('This key is read-only — regenerate it with write access in Settings')
     : Result.ok();
 }
 
-export function assertCanDelete(actor: McpActor): Result<void> {
+export function assertCanDelete(actor: KeyActor): Result<void> {
   return actor.scope === ApiKeyScope.READ_WRITE_DELETE
     ? Result.ok()
     : Result.fail('This key cannot delete — regenerate it with delete access in Settings');
@@ -48,7 +61,7 @@ export function assertCanDelete(actor: McpActor): Result<void> {
  * "forbidden" sends it round the loop guessing at arguments.
  */
 export async function assertHasPermission(
-  actor: McpActor,
+  actor: KeyActor,
   permission: Permission,
   permissions: PermissionResolver,
 ): Promise<Result<void>> {
@@ -63,7 +76,7 @@ export async function assertHasPermission(
 
 /** Scope first, then the owner's permission. Both must pass for a write. */
 export async function assertMayWrite(
-  actor: McpActor,
+  actor: KeyActor,
   permission: Permission,
   permissions: PermissionResolver,
 ): Promise<Result<void>> {
