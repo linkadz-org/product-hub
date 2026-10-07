@@ -20,6 +20,7 @@ export const RoleErrorCode = {
   KEY_INVALID: 'ROLE_KEY_INVALID',
   NAME_REQUIRED: 'ROLE_NAME_REQUIRED',
   UNKNOWN_PERMISSION: 'UNKNOWN_PERMISSION',
+  ESCALATION: 'ROLE_ESCALATION',
 } as const;
 
 export type RoleErrorCodeValue = (typeof RoleErrorCode)[keyof typeof RoleErrorCode];
@@ -53,6 +54,21 @@ export const ROLE_REPLACEMENT_NOT_FOUND_MESSAGE = "The replacement role wasn't f
 export const ROLE_SELF_REPLACEMENT_MESSAGE =
   'A role cannot be its own replacement. Choose a different role to move its members to.';
 export const ROLE_KEY_TAKEN_MESSAGE = 'A role with this key already exists.';
+
+/**
+ * Nobody may grant a permission they do not hold themselves.
+ *
+ * `settings.manage` is one switch and it gates this whole screen, so without
+ * this rule its holder could tick every box onto their own role — making the
+ * catalogue describe two tiers of trust rather than forty-four. Phrased as
+ * "cannot grant what you lack" rather than "cannot edit your own role" because
+ * the latter still permits building a more powerful role for someone else.
+ *
+ * Takes the permission away: giving up access needs no privilege.
+ */
+export const roleEscalationMessage = (permissions: readonly string[]): string =>
+  `You cannot grant a permission you do not hold yourself: ${permissions.join(', ')}. ` +
+  'Ask someone who holds it to make this change.';
 
 /**
  * Keyed by the message each rule fails with, so the two can never disagree.

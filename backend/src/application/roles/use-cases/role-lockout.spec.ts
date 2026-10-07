@@ -29,7 +29,7 @@ describe('Role lockout invariants', () => {
   let counts: Record<string, number>;
   let repo: IRoleRepository;
   let users: IPermissionUserPort;
-  let resolver: { invalidateTenant: jest.Mock; invalidateUser: jest.Mock };
+  let resolver: { invalidateTenant: jest.Mock; invalidateUser: jest.Mock; permissionsFor: jest.Mock };
 
   let updateRole: (tenantId: string, key: string, dto: UpdateRoleDto) => Promise<unknown>;
   let deleteRole: (tenantId: string, key: string, dto?: DeleteRoleDto) => Promise<unknown>;
@@ -58,14 +58,29 @@ describe('Role lockout invariants', () => {
       countByRoleKey: jest.fn(async (_t: string, key: string) => counts[key] ?? 0),
       reassignRole: jest.fn(async () => undefined),
     };
-    resolver = { invalidateTenant: jest.fn(), invalidateUser: jest.fn() };
+    // An actor holding the whole catalogue: this spec is about lockout, so the
+    // escalation invariant must never be what fails a row here.
+    resolver = {
+      invalidateTenant: jest.fn(),
+      invalidateUser: jest.fn(),
+      permissionsFor: jest.fn(async () => new Set<string>(Object.values(Permission))),
+    };
 
     updateRole = (tenantId, key, dto) =>
-      new UpdateRoleUseCase(repo, users, resolver as any).execute({ tenantId, key, dto });
+      new UpdateRoleUseCase(repo, users, resolver as any).execute({
+        tenantId,
+        actorUserId: 'actor',
+        key,
+        dto,
+      });
     deleteRole = (tenantId, key, dto) =>
       new DeleteRoleUseCase(repo, users, resolver as any).execute({ tenantId, key, dto });
     createRole = (tenantId, dto) =>
-      new CreateRoleUseCase(repo, resolver as any).execute({ tenantId, dto });
+      new CreateRoleUseCase(repo, resolver as any).execute({
+        tenantId,
+        actorUserId: 'actor',
+        dto,
+      });
   });
 
   it('rejects an update that leaves no user holding settings.manage', async () => {

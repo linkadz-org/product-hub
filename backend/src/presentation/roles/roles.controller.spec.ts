@@ -122,7 +122,13 @@ describe('RolesController wiring (Mongo-free)', () => {
 
     const dto = { key: 'bad', name: 'Bad', permissions: ['issue.destroy'] } as any;
     const thrown = await thrownBy(() => controller.create(auth, dto));
-    expect(createRole.execute).toHaveBeenCalledWith({ tenantId: 't1', dto });
+    // `actorUserId` is what the escalation invariant resolves the caller's own
+    // permissions from, so the controller must pass it through.
+    expect(createRole.execute).toHaveBeenCalledWith({
+      tenantId: 't1',
+      actorUserId: 'admin1',
+      dto,
+    });
 
     const { host, json, status } = mockHost();
     new AllExceptionsFilter().catch(thrown, host);
@@ -147,7 +153,12 @@ describe('RolesController wiring (Mongo-free)', () => {
 
     const dto = { permissions: ['issue.write'] } as any;
     const thrown = await thrownBy(() => controller.update(auth, 'admin', dto));
-    expect(updateRole.execute).toHaveBeenCalledWith({ tenantId: 't1', key: 'admin', dto });
+    expect(updateRole.execute).toHaveBeenCalledWith({
+      tenantId: 't1',
+      actorUserId: 'admin1',
+      key: 'admin',
+      dto,
+    });
 
     const { host, json, status } = mockHost();
     new AllExceptionsFilter().catch(thrown, host);

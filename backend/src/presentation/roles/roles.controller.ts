@@ -57,7 +57,11 @@ export class RolesController {
     @Body() dto: CreateRoleDto,
   ): Promise<RoleResponseDto> {
     try {
-      return await this.createRole.execute({ tenantId: auth.tenantId, dto });
+      return await this.createRole.execute({
+        tenantId: auth.tenantId,
+        actorUserId: auth.userId,
+        dto,
+      });
     } catch (error) {
       throw this.toHttpException(error);
     }
@@ -72,7 +76,12 @@ export class RolesController {
     @Body() dto: UpdateRoleDto,
   ): Promise<RoleResponseDto> {
     try {
-      return await this.updateRole.execute({ tenantId: auth.tenantId, key, dto });
+      return await this.updateRole.execute({
+        tenantId: auth.tenantId,
+        actorUserId: auth.userId,
+        key,
+        dto,
+      });
     } catch (error) {
       throw this.toHttpException(error);
     }

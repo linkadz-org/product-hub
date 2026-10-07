@@ -49,7 +49,13 @@ function usersStub(counts: Record<string, number> = {}): IPermissionUserPort {
 }
 
 function resolverStub() {
-  return { invalidateTenant: jest.fn(), invalidateUser: jest.fn() } as any;
+  // Holds everything: these rows test other invariants, so the escalation
+  // check must not be what refuses them.
+  return {
+    invalidateTenant: jest.fn(),
+    invalidateUser: jest.fn(),
+    permissionsFor: jest.fn(async () => new Set<string>(Object.values(Permission))),
+  } as any;
 }
 
 describe('ListRolesUseCase', () => {
@@ -76,6 +82,7 @@ describe('CreateRoleUseCase', () => {
 
     const dto = await uc.execute({
       tenantId: 't1',
+      actorUserId: 'actor',
       dto: { key: 'owner', name: 'Owner', permissions: [Permission.SETTINGS_MANAGE] },
     });
 
@@ -91,7 +98,7 @@ describe('CreateRoleUseCase', () => {
     const uc = new CreateRoleUseCase(repo, resolverStub());
 
     await expect(
-      uc.execute({ tenantId: 't1', dto: { key: 'BAD KEY', name: 'X', permissions: [] } }),
+      uc.execute({ actorUserId: 'actor', tenantId: 't1', dto: { key: 'BAD KEY', name: 'X', permissions: [] } }),
     ).rejects.toMatchObject({ code: ROLE_ERRORS.KEY_INVALID });
   });
 
@@ -100,7 +107,7 @@ describe('CreateRoleUseCase', () => {
     const uc = new CreateRoleUseCase(repo, resolverStub());
 
     await expect(
-      uc.execute({ tenantId: 't1', dto: { key: 'owner', name: '   ', permissions: [] } }),
+      uc.execute({ actorUserId: 'actor', tenantId: 't1', dto: { key: 'owner', name: '   ', permissions: [] } }),
     ).rejects.toMatchObject({ code: ROLE_ERRORS.NAME_REQUIRED });
   });
 
@@ -111,6 +118,7 @@ describe('CreateRoleUseCase', () => {
     await expect(
       uc.execute({
         tenantId: 't1',
+        actorUserId: 'actor',
         dto: { key: 'owner', name: 'Owner', permissions: ['not.a.permission'] },
       }),
     ).rejects.toMatchObject({ code: ROLE_ERRORS.UNKNOWN_PERMISSION });
@@ -125,7 +133,7 @@ describe('UpdateRoleUseCase', () => {
     const uc = new UpdateRoleUseCase(repo, users, resolverStub());
 
     await expect(
-      uc.execute({ tenantId: 't1', key: 'admin', dto: { name: '' } }),
+      uc.execute({ actorUserId: 'actor', tenantId: 't1', key: 'admin', dto: { name: '' } }),
     ).rejects.toMatchObject({ code: ROLE_ERRORS.NAME_REQUIRED });
   });
 
@@ -135,7 +143,7 @@ describe('UpdateRoleUseCase', () => {
     const uc = new UpdateRoleUseCase(repo, users, resolverStub());
 
     await expect(
-      uc.execute({ tenantId: 't1', key: 'nope', dto: { name: 'X' } }),
+      uc.execute({ actorUserId: 'actor', tenantId: 't1', key: 'nope', dto: { name: 'X' } }),
     ).rejects.toMatchObject({ code: ROLE_ERRORS.NOT_FOUND });
   });
 });

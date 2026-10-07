@@ -1097,6 +1097,8 @@ export const ko: Record<I18nKey, string> = {
   'roles.error.ROLE_SELF_REPLACEMENT': '역할은 자기 자신을 대체할 수 없습니다. 다른 역할을 고르세요.',
   'roles.error.ROLE_KEY_TAKEN': '같은 키를 가진 역할이 이미 있습니다.',
   'roles.error.ROLE_KEY_INVALID': '역할 키에는 영문 소문자, 숫자, 하이픈만 쓸 수 있습니다.',
+  'roles.error.ROLE_ESCALATION':
+    '본인이 가진 권한만 부여할 수 있습니다. 해당 권한을 가진 사람에게 요청하세요.',
 
   'nav.people': '구성원',
   'nav.settings': '설정',

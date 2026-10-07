@@ -1157,6 +1157,8 @@ export const en = {
   'roles.error.ROLE_KEY_TAKEN': 'A role with this key already exists.',
   'roles.error.ROLE_KEY_INVALID':
     'A role key can only use lowercase letters, numbers and hyphens.',
+  'roles.error.ROLE_ESCALATION':
+    'You can only grant permissions you hold yourself. Ask someone who has them to make this change.',
 
   'nav.people': 'People',
   'nav.settings': 'Settings',

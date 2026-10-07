@@ -6,6 +6,7 @@ import {
   ROLE_ERRORS,
   ROLE_IN_USE_MESSAGE,
   ROLE_KEY_TAKEN_MESSAGE,
+  roleEscalationMessage,
   ROLE_LAST_ADMIN_ON_DELETE,
   ROLE_LAST_ADMIN_ON_UPDATE,
   ROLE_NOT_FOUND,
@@ -74,9 +75,37 @@ export class ListRolesUseCase
   }
 }
 
+/**
+ * Nobody may grant a permission they do not hold themselves.
+ *
+ * Checked against the caller's **resolved** set, not their token: a role edited
+ * a moment ago must bind immediately, and the token's `role` claim says nothing
+ * about what that key holds now.
+ *
+ * Only *added* permissions are checked. Removing one — including from your own
+ * role — needs no privilege.
+ */
+async function assertNoEscalation(
+  tenantId: string,
+  actorUserId: string,
+  adding: readonly string[],
+  resolver: PermissionResolver,
+): Promise<void> {
+  if (adding.length === 0) return;
+  const held = await resolver.permissionsFor(tenantId, actorUserId);
+  const refused = adding.filter((p) => !held.has(p as Permission));
+  if (refused.length > 0) {
+    throw new RoleUseCaseError(ROLE_ERRORS.ESCALATION, roleEscalationMessage(refused));
+  }
+}
+
 @Injectable()
 export class CreateRoleUseCase
-  implements IUsecaseExecute<{ tenantId: string; dto: CreateRoleDto }, RoleResponseDto>
+  implements
+    IUsecaseExecute<
+      { tenantId: string; actorUserId: string; dto: CreateRoleDto },
+      RoleResponseDto
+    >
 {
   constructor(
     @Inject(ROLE_REPOSITORY) private readonly roles: IRoleRepository,
@@ -85,9 +114,11 @@ export class CreateRoleUseCase
 
   async execute({
     tenantId,
+    actorUserId,
     dto,
   }: {
     tenantId: string;
+    actorUserId: string;
     dto: CreateRoleDto;
   }): Promise<RoleResponseDto> {
     const existing = await this.roles.findByTenant(tenantId);
@@ -110,6 +141,12 @@ export class CreateRoleUseCase
       throw toRoleUseCaseError(error);
     }
 
+    // After the entity has validated the names: a permission that does not
+    // exist is a typo (UNKNOWN_PERMISSION), not an attempt to escalate, and
+    // reporting it as the latter would send the reader looking for a
+    // permissions problem they do not have.
+    await assertNoEscalation(tenantId, actorUserId, role.permissions, this.resolver);
+
     await this.roles.save(role);
     this.resolver.invalidateTenant(tenantId);
     return RoleMapper.toResponseDto(role, 0);
@@ -119,7 +156,10 @@ export class CreateRoleUseCase
 @Injectable()
 export class UpdateRoleUseCase
   implements
-    IUsecaseExecute<{ tenantId: string; key: string; dto: UpdateRoleDto }, RoleResponseDto>
+    IUsecaseExecute<
+      { tenantId: string; actorUserId: string; key: string; dto: UpdateRoleDto },
+      RoleResponseDto
+    >
 {
   constructor(
     @Inject(ROLE_REPOSITORY) private readonly roles: IRoleRepository,
@@ -129,16 +169,24 @@ export class UpdateRoleUseCase
 
   async execute({
     tenantId,
+    actorUserId,
     key,
     dto,
   }: {
     tenantId: string;
+    actorUserId: string;
     key: string;
     dto: UpdateRoleDto;
   }): Promise<RoleResponseDto> {
     const roles = await this.roles.findByTenant(tenantId);
     const role = roles.find((r) => r.key === key);
     if (!role) throw new RoleUseCaseError(ROLE_ERRORS.NOT_FOUND, ROLE_NOT_FOUND);
+
+    // Captured before the mutation below, so the escalation check sees what is
+    // being *added* rather than everything the role ends up with. Without this
+    // an edit that only renames a role would be refused for the permissions it
+    // already had.
+    const before = new Set<string>(role.permissions);
 
     // Applied in memory to the loaded entity — `roles` (and so `role`) now
     // reflects the pending change, which is exactly what the invariant below
@@ -153,6 +201,13 @@ export class UpdateRoleUseCase
     } catch (error) {
       throw toRoleUseCaseError(error);
     }
+
+    await assertNoEscalation(
+      tenantId,
+      actorUserId,
+      role.permissions.filter((p) => !before.has(p)),
+      this.resolver,
+    );
 
     if (!(await hasSurvivingAdmin(tenantId, roles, this.users))) {
       throw new RoleUseCaseError(ROLE_ERRORS.LAST_ADMIN, ROLE_LAST_ADMIN_ON_UPDATE);

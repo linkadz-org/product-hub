@@ -116,6 +116,9 @@ const ROLE_ERROR_KEYS: Record<string, I18nKey> = {
   // Reachable since the Duplicate dialog lets a human retype the generated
   // key; the rule itself still lives on `RoleEntity`, never here.
   ROLE_KEY_INVALID: 'roles.error.ROLE_KEY_INVALID',
+  // Nobody may grant a permission they do not hold themselves — the rule that
+  // stops "Workspace settings" being a back door to every other permission.
+  ROLE_ESCALATION: 'roles.error.ROLE_ESCALATION',
 };
 
 export function roleErrorMessage(error: unknown): string {
