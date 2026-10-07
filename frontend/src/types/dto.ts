@@ -80,6 +80,10 @@ export interface UserDto {
   role: string;
   /** Avatar image URL, or null/absent for the initials fallback. */
   avatarUrl?: string | null;
+  /** False when the account is suspended: it cannot sign in and resolves no
+   *  permission, while everything it authored stays intact and attributed.
+   *  Absent means active — documents predating the field are not suspended. */
+  isActive?: boolean;
   /** Last authenticated request from this account, or null if never seen. Stamped
    *  at most once a minute per user, so treat it as "within the last minute". */
   lastActiveAt?: string | null;

@@ -14,6 +14,19 @@ export interface UserProps {
   /** Public URL of the user's avatar (stored in cloud storage), or null for the
    *  initials fallback. Set self-service via `PUT users/me/avatar`. */
   avatarUrl?: string | null;
+  /**
+   * Whether this account may still sign in and resolve permissions.
+   *
+   * Suspension is the third offboarding option: a hard delete orphans every
+   * comment and issue the person authored, and demoting to Guest still reads
+   * the whole workspace. A suspended user resolves to no role key at all —
+   * see `PermissionUserAdapter` — so every gated route refuses them while
+   * their authored history stays intact and attributed.
+   *
+   * Optional, and absent means active: documents predating the field must not
+   * read as suspended.
+   */
+  isActive?: boolean;
   inboxSeenAt?: Date | null;
   /** When this account last made an authenticated request. Read-only here — it's
    *  stamped straight onto the document by `IUserRepository.touchLastActive`, so

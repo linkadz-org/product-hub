@@ -27,6 +27,17 @@ export class LoginUseCase
     const ok = await this.password.compare(dto.password, user.passwordHash);
     if (!ok) return Result.fail('Invalid email or password');
 
+    // A suspended *account* is already refused by every gated route (it
+    // resolves to no role key, the resolver's deny-all branch), but issuing a
+    // token anyway would land the person in an application where everything
+    // 403s — which reads as the product being broken rather than as their
+    // access having been withdrawn. Says why, for the same reason the
+    // workspace message below does: the password is already verified, so
+    // there is nothing left to enumerate.
+    if (!user.isActive) {
+      return Result.fail('This account is suspended. Please contact a workspace admin.');
+    }
+
     // A workspace suspended from the platform console stops here — this is the
     // single chokepoint where suspension is enforced, so it has to say *why*
     // rather than reuse the deliberately-vague credentials message.

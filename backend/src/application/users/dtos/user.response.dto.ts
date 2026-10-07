@@ -21,6 +21,9 @@ export class UserResponseDto {
   @ApiPropertyOptional({ nullable: true, description: 'Avatar image URL, or null for the initials fallback.' })
   avatarUrl?: string | null;
 
+  @ApiProperty({ description: 'False when the account is suspended: it may not sign in or resolve any permission.' })
+  isActive: boolean;
+
   @ApiPropertyOptional({
     nullable: true,
     description: 'When this account was last online, or null if never seen.',

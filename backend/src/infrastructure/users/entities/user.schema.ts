@@ -13,6 +13,7 @@ export interface UserDoc {
   // Tenant-scoped role key — not the fixed `Role` enum. See UserProps.
   role: string;
   avatarUrl: string | null;
+  isActive: boolean;
   inboxSeenAt: Date | null;
   lastActiveAt: Date | null;
   favourites: FavouriteRef[];
@@ -70,6 +71,9 @@ export const UserSchema = new Schema<UserDoc>(
     // no migration: it only removes a write-time constraint, and every value
     // already stored (one of the five seeded keys) stays valid.
     role: { type: String, default: 'tester' },
+    // Absent means active, so existing documents need no backfill. Queried as
+    // `{ $ne: false }` throughout — see `PermissionUserAdapter`.
+    isActive: { type: Boolean, default: true },
     // Avatar image URL from cloud storage; null (the default) shows initials.
     avatarUrl: { type: String, default: null },
     inboxSeenAt: { type: Date, default: null },

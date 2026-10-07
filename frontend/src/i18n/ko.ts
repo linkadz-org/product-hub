@@ -1115,6 +1115,12 @@ export const ko: Record<I18nKey, string> = {
   'people.empty': '아직 사용자가 없습니다.',
   'people.confirmDelete': '이 사용자를 삭제할까요?',
   'people.remove': '삭제',
+  'people.suspend': '접근 중지',
+  'people.reactivate': '접근 복구',
+  'people.suspended': '중지됨',
+  'people.confirmSuspend':
+    '이 계정의 접근을 중지할까요? 즉시 접근이 차단되지만 작성한 내용은 모두 남습니다.',
+  'people.suspendFailed': '처리하지 못했습니다. 다시 시도해 주세요.',
   'people.resetPassword': '비밀번호 재설정',
   'people.resetTitle': '{name}님의 비밀번호 재설정',
   'people.newPassword': '새 비밀번호',

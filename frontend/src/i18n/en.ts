@@ -1175,6 +1175,13 @@ export const en = {
   'people.empty': 'No users yet.',
   'people.confirmDelete': 'Remove this user?',
   'people.remove': 'Remove',
+  // Suspension, the offboarding path that keeps what the person authored.
+  'people.suspend': 'Suspend access',
+  'people.reactivate': 'Restore access',
+  'people.suspended': 'Suspended',
+  'people.confirmSuspend':
+    'Suspend this account? They lose access immediately, and everything they wrote stays.',
+  'people.suspendFailed': "That didn't work. Try again.",
   'people.resetPassword': 'Reset password',
   'people.resetTitle': 'Reset {name}’s password',
   'people.newPassword': 'New password',

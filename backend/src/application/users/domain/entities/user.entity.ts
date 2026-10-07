@@ -23,6 +23,8 @@ export class UserEntity extends AggregateRoot<UserProps> {
       passwordHash: string;
       role?: string;
       avatarUrl?: string | null;
+      /** Absent means active; see `UserProps.isActive`. */
+      isActive?: boolean;
       inboxSeenAt?: Date | null;
       lastActiveAt?: Date | null;
       favourites?: FavouriteRef[];
@@ -56,6 +58,7 @@ export class UserEntity extends AggregateRoot<UserProps> {
           passwordHash: props.passwordHash,
           role: props.role || 'tester',
           avatarUrl: props.avatarUrl ?? null,
+          isActive: props.isActive !== false,
           inboxSeenAt: props.inboxSeenAt ?? null,
           lastActiveAt: props.lastActiveAt ?? null,
           favourites: props.favourites ?? [],
@@ -127,6 +130,20 @@ export class UserEntity extends AggregateRoot<UserProps> {
 
   updateRole(role: string): void {
     this.props.role = role;
+    this.touch();
+  }
+
+  /** Absent means active — documents predating the field must not read as suspended. */
+  get isActive(): boolean {
+    return this.props.isActive !== false;
+  }
+
+  /**
+   * Suspend or reactivate. A suspended account keeps everything it authored
+   * and resolves to no permissions at all; see `UserProps.isActive`.
+   */
+  setActive(active: boolean): void {
+    this.props.isActive = active;
     this.touch();
   }
 

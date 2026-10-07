@@ -42,6 +42,21 @@ export function useUpdateUser() {
   });
 }
 
+/**
+ * Suspend or reactivate. Prefer this to deleting for offboarding: a delete is
+ * permanent and leaves every comment and issue the person authored pointing at
+ * a user who no longer exists, while a suspended account resolves no
+ * permission at all and keeps its history attributed.
+ */
+export function useSetUserActive() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, active }: { id: string; active: boolean }) =>
+      apiPatch<UserDto>(`/users/${id}/active`, { active }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['users'] }),
+  });
+}
+
 export function useDeleteUser() {
   const qc = useQueryClient();
   return useMutation({

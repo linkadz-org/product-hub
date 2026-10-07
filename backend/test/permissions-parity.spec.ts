@@ -279,6 +279,10 @@ export const EXPECTED_VERDICTS: Row[] = [
   { method: 'get', path: '/v1/users/:id', expect: { admin: 'allow', product: 'allow', tester: 'deny', developer: 'deny', guest: 'deny' } }, // UsersController.findOne (admin,product)
   { method: 'patch', path: '/v1/users/:id', expect: { admin: 'allow', product: 'deny', tester: 'deny', developer: 'deny', guest: 'deny' } }, // UsersController.update (admin)
   { method: 'patch', path: '/v1/users/:id/password', expect: { admin: 'allow', product: 'deny', tester: 'deny', developer: 'deny', guest: 'deny' } }, // UsersController.resetPassword (admin)
+  // (new) Suspend/reactivate. No pre-change behaviour to audit — the route did
+  // not exist at `e162e97`. Encodes the intended design: `user.manage`, which
+  // only the seeded `admin` holds, the same gate as the rest of this group.
+  { method: 'patch', path: '/v1/users/:id/active', expect: { admin: 'allow', product: 'deny', tester: 'deny', developer: 'deny', guest: 'deny' } }, // UsersController.setActive (user.manage) (new)
   { method: 'put', path: '/v1/users/me/avatar', expect: { admin: 'allow', product: 'allow', tester: 'allow', developer: 'allow', guest: 'allow' } }, // UsersController.putMyAvatar (ungated)
   { method: 'put', path: '/v1/users/me/password', expect: { admin: 'allow', product: 'allow', tester: 'allow', developer: 'allow', guest: 'allow' } }, // UsersController.changeOwnPassword (ungated)
   { method: 'get', path: '/v1/users/me/personal-statuses', expect: { admin: 'allow', product: 'allow', tester: 'allow', developer: 'allow', guest: 'allow' } }, // UsersController.getMyPersonalStatuses (ungated)

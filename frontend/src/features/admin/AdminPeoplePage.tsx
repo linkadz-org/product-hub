@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { MoreHorizontal } from 'lucide-react';
+import { toast } from 'sonner';
 import { useAuth } from '@/lib/auth';
 import { cn } from '@/lib/utils';
 import {
@@ -19,7 +20,7 @@ import { formatDateTime, timeAgo } from '@/lib/format';
 import { t } from '@/i18n';
 import { PageHeader } from '@/layouts/headers/PageHeader';
 import { Permission, ROLE_LABEL, Role } from '@/types/enums';
-import { useDeleteUser, useUpdateUser, useUsers } from '@/features/users/api';
+import { useDeleteUser, useSetUserActive, useUpdateUser, useUsers } from '@/features/users/api';
 import { useRoles } from '@/features/roles/api';
 import { InvitePersonDialog } from '@/features/users/InvitePersonDialog';
 import { CenteredPageLayout } from '@/layouts/shared';
@@ -68,6 +69,7 @@ export function AdminPeoplePage() {
   const { data: tenantRoles } = useRoles(has(Permission.SETTINGS_MANAGE));
   const updateUser = useUpdateUser();
   const deleteUser = useDeleteUser();
+  const setUserActive = useSetUserActive();
 
   /**
    * The options for one person's role picker. Whatever role they hold today is
@@ -137,7 +139,19 @@ export function AdminPeoplePage() {
                         fallbackClassName="text-xs"
                       />
                       <div className="min-w-0">
-                        <span className="block truncate">{u.name}</span>
+                        <span
+                          className={cn(
+                            'block truncate',
+                            u.isActive === false && 'text-muted-foreground line-through',
+                          )}
+                        >
+                          {u.name}
+                        </span>
+                        {u.isActive === false && (
+                          <span className="mt-0.5 inline-block rounded border border-border px-1.5 py-px text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
+                            {t('people.suspended')}
+                          </span>
+                        )}
                         <span className="block text-xs font-normal sm:hidden">
                           <LastOnline at={u.lastActiveAt} />
                         </span>
@@ -171,6 +185,37 @@ export function AdminPeoplePage() {
                           closeOnSelect: true,
                           onClick: () => setResetUser({ id: u.id, name: u.name }),
                         },
+                        // Suspension before deletion, and never on yourself:
+                        // it binds at once and needs somebody else to undo.
+                        ...(u.id !== user?.id
+                          ? [
+                              {
+                                label:
+                                  u.isActive === false
+                                    ? t('people.reactivate')
+                                    : t('people.suspend'),
+                                closeOnSelect: true,
+                                onClick: () => {
+                                  const active = u.isActive === false;
+                                  if (!active && !confirm(t('people.confirmSuspend'))) return;
+                                  setUserActive.mutate(
+                                    { id: u.id, active },
+                                    {
+                                      // The refusals here are the point —
+                                      // "that is the last person who can reach
+                                      // Settings" is not something to swallow.
+                                      onError: (error: unknown) =>
+                                        toast.error(
+                                          error instanceof Error
+                                            ? error.message
+                                            : t('people.suspendFailed'),
+                                        ),
+                                    },
+                                  );
+                                },
+                              },
+                            ]
+                          : []),
                         ...(u.id !== user?.id
                           ? [
                               {

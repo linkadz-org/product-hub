@@ -30,6 +30,7 @@ import {
   DeleteUserUseCase,
   ChangePasswordUseCase,
   ResetUserPasswordUseCase,
+  SetUserActiveUseCase,
   GetPersonalStatusesUseCase,
   ReplacePersonalStatusesUseCase,
 } from '@application/users/use-cases';
@@ -37,6 +38,7 @@ import { CreateUserDto } from '@application/users/dtos/create-user.dto';
 import { UpdateUserDto } from '@application/users/dtos/update-user.dto';
 import { QueryUserDto } from '@application/users/dtos/query-user.dto';
 import { ChangePasswordDto } from '@application/users/dtos/change-password.dto';
+import { SetUserActiveDto } from '@application/users/dtos/set-user-active.dto';
 import { ResetPasswordDto } from '@application/users/dtos/reset-password.dto';
 import { UpdateAvatarDto } from '@application/users/dtos/update-avatar.dto';
 import { ReplacePersonalStatusesDto } from '@application/users/dtos/personal-statuses.dto';
@@ -57,6 +59,7 @@ export class UsersController {
     private readonly deleteUser: DeleteUserUseCase,
     private readonly changePassword: ChangePasswordUseCase,
     private readonly resetUserPassword: ResetUserPasswordUseCase,
+    private readonly setUserActive: SetUserActiveUseCase,
     private readonly getPersonalStatuses: GetPersonalStatusesUseCase,
     private readonly replacePersonalStatuses: ReplacePersonalStatusesUseCase,
   ) {}
@@ -215,6 +218,38 @@ export class UsersController {
     });
     if (result.isFailure) throw new EntityNotFoundException(result.error as string);
     return { ok: true };
+  }
+
+  /**
+   * Suspend or reactivate. A distinct path from `@Patch(':id')` so it can
+   * never be reached by a name/role update, and so the refusals it has of its
+   * own ("not the last admin", "not yourself") read as their own route.
+   *
+   * Prefer this to `DELETE` for offboarding: a delete is permanent and leaves
+   * everything the person authored pointing at a user who no longer exists.
+   */
+  @Patch(':id/active')
+  @Requires(Permission.USER_MANAGE)
+  @ApiOperation({ summary: 'Suspend or reactivate a user' })
+  async setActive(
+    @AuthUser() auth: JwtPayload,
+    @Param('id') id: string,
+    @Body() dto: SetUserActiveDto,
+  ): Promise<UserResponseDto> {
+    const result = await this.setUserActive.execute({
+      id,
+      tenantId: auth.tenantId,
+      active: dto.active,
+      actingUserId: auth.userId,
+      actor: { id: auth.userId, name: auth.name },
+    });
+    if (result.isFailure) {
+      const msg = result.error as string;
+      if (msg === 'User not found') throw new EntityNotFoundException(msg);
+      // A lockout or a self-suspension is a refusal, not a missing user.
+      throw new BadRequestException(msg);
+    }
+    return UserMapper.toResponseDto(result.getValue());
   }
 
   @Delete(':id')
