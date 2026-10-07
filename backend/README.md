@@ -109,13 +109,35 @@ addition, per tenant and per role, before anything is written.
 
 See `backend/scripts/backfill-default-roles.ts` for the script itself.
 
-**Custom roles must not be assigned to real users yet.** 22 sites still branch
-on the JWT role string instead of the resolved permission set — the three
-activity comment use-cases, api-key use-cases, saved-view use-cases, mcp
-use-cases, plus the `isAdmin`/`canDeleteBug` plumbing in
-`issues.controller.ts` and `activity-log.controller.ts` — and the frontend
-derives `isAdmin`/`canWrite`/`canManageDelivery` the same way. A user on a
-custom role holding all 40 permissions still cannot moderate comments, see
-workspace API keys, edit a shared saved view, or delete a bug over MCP. The
-five seeded roles (`admin` · `product` · `tester` · `developer` · `guest`)
-are unaffected.
+**Custom roles are usable.** The 22 sites that branched on the JWT role string
+are closed: nothing authorizes on a role name any more, in either app.
+`PermissionGuard` decides every route, the use-cases below it ask
+`PermissionResolver`, and the frontend derives its gates from the
+`permissions[]` that `GET /v1/auth/me` resolves from the database. Three
+things keep it that way, and all three fail the build rather than drift:
+
+- `test/permissions-parity.spec.ts` — every route × each of the five seeded
+  roles, frozen against the pre-migration commit, so a changed `@Requires`
+  that moves a seeded role's access turns a cell red.
+- `test/capability-parity.spec.ts` — the same, for the checks that live
+  *inside* a use-case rather than on the route.
+- `test/authorization-sites.spec.ts` — gates on *where* a decision is made: no
+  code outside an allowlist may name a role key (the collab app included), an
+  `ApiKeyGuard` controller must state how it enforces the key's scope, and a
+  public-link route must sit at its area's `*.manage`.
+
+Two rules worth knowing before editing a role:
+
+- **Nobody may grant a permission they do not hold.** `settings.manage` gates
+  the Roles screen, so without this it would be a back door to the other 43.
+  Removing a permission — including from your own role — is always allowed.
+- **A role cannot be left with nobody able to reach Settings.** Editing a
+  role, deleting one, moving a user off one, and suspending a user all run the
+  same invariant, so the workspace cannot lock itself out of its own
+  permissions.
+
+**Offboarding: suspend, don't delete.** `PATCH /v1/users/:id/active` with
+`{"active": false}` resolves the account to no permissions at all and refuses
+its logins, while everything it authored stays intact and attributed. `DELETE
+/v1/users/:id` is a hard delete with no tombstone — every comment and issue
+that person wrote ends up pointing at a user who no longer exists.
