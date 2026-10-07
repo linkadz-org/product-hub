@@ -2,6 +2,8 @@ import { Inject, Injectable } from '@nestjs/common';
 import { IUsecaseExecute } from '@core/interfaces';
 import { Result } from '@shared/logic/result';
 import { PermissionResolver } from '@application/permissions/permission-resolver.service';
+import { AuditActor, AuditEntity } from '@application/audit-log/domain/enums/audit.enums';
+import { RecordActivityUseCase } from '@application/audit-log/use-cases/record-activity.use-case';
 import { IPermissionUserPort, PERMISSION_USER_PORT } from '@application/permissions/permission-user.port';
 import { IRoleRepository, ROLE_REPOSITORY } from '@application/roles/repositories/role.repository';
 import { ROLE_NOT_FOUND, ROLE_LAST_ADMIN_ON_UPDATE } from '@application/roles/domain/role-error-codes';
@@ -14,6 +16,8 @@ export interface UpdateUserRequest {
   id: string;
   tenantId: string;
   dto: UpdateUserDto;
+  /** Who is making the change, for the access-history row. */
+  actor?: { id: string; name: string };
 }
 
 @Injectable()
@@ -33,12 +37,14 @@ export class UpdateUserUseCase
     // this use case (tests included) must supply it too.
     @Inject(PERMISSION_USER_PORT)
     private readonly permissionUsers: IPermissionUserPort,
+    private readonly activity: RecordActivityUseCase,
   ) {}
 
   async execute({
     id,
     tenantId,
     dto,
+    actor,
   }: UpdateUserRequest): Promise<Result<UserEntity>> {
     const user = await this.users.findById(id);
     if (!user || user.tenantId !== tenantId) {
@@ -50,6 +56,7 @@ export class UpdateUserUseCase
     // Role keys are tenant-scoped data now, not a fixed five-value enum — the
     // DTO can only check the key's shape, so existence is checked here,
     // scoped to the caller's tenant (never trust a tenantId from the body).
+    const roleBefore = user.role;
     if (dto.role !== undefined) {
       const role = await this.roles.findByKey(tenantId, dto.role);
       if (!role) return Result.fail(ROLE_NOT_FOUND);
@@ -87,6 +94,28 @@ export class UpdateUserUseCase
     // wait it out.
     if (dto.role !== undefined) {
       this.resolver.invalidateUser(tenantId, id);
+    }
+
+    // Who moved whom, and from which role to which. Recorded only on a real
+    // change, and never allowed to fail the update: a lost history row is bad,
+    // refusing a legitimate role change because the log is down is worse.
+    if (user.role !== roleBefore) {
+      try {
+        await this.activity.execute({
+          tenantId,
+          entity: AuditEntity.USER,
+          entityId: id,
+          entityRef: user.name,
+          actor: {
+            type: AuditActor.USER,
+            id: actor?.id ?? '',
+            name: actor?.name ?? '',
+          },
+          changes: [{ field: 'role', oldValue: roleBefore, newValue: user.role }],
+        });
+      } catch {
+        // The use-case above already logs.
+      }
     }
 
     return Result.ok(user);

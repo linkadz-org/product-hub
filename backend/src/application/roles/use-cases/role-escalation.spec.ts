@@ -86,16 +86,18 @@ describe('nobody may grant a permission they do not hold', () => {
     };
 
     updateRole = (key, dto, actorUserId = 'ops-user') =>
-      new UpdateRoleUseCase(repo, users, resolver as any).execute({
+      new UpdateRoleUseCase(repo, users, resolver as any, { execute: jest.fn(async () => undefined) } as any).execute({
         tenantId: 't1',
         actorUserId,
+        actorName: 'Actor',
         key,
         dto,
       });
     createRole = (dto, actorUserId = 'ops-user') =>
-      new CreateRoleUseCase(repo, resolver as any).execute({
+      new CreateRoleUseCase(repo, resolver as any, { execute: jest.fn(async () => undefined) } as any).execute({
         tenantId: 't1',
         actorUserId,
+        actorName: 'Actor',
         dto,
       });
   });

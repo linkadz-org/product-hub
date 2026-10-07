@@ -60,6 +60,7 @@ export class RolesController {
       return await this.createRole.execute({
         tenantId: auth.tenantId,
         actorUserId: auth.userId,
+        actorName: auth.name,
         dto,
       });
     } catch (error) {
@@ -79,6 +80,7 @@ export class RolesController {
       return await this.updateRole.execute({
         tenantId: auth.tenantId,
         actorUserId: auth.userId,
+        actorName: auth.name,
         key,
         dto,
       });
@@ -96,7 +98,13 @@ export class RolesController {
     @Body() dto: DeleteRoleDto,
   ): Promise<{ ok: true }> {
     try {
-      await this.deleteRole.execute({ tenantId: auth.tenantId, key, dto });
+      await this.deleteRole.execute({
+        tenantId: auth.tenantId,
+        actorUserId: auth.userId,
+        actorName: auth.name,
+        key,
+        dto,
+      });
       return { ok: true };
     } catch (error) {
       throw this.toHttpException(error);

@@ -5,6 +5,18 @@ export enum AuditEntity {
   ISSUE = 'issue',
   DOC_PAGE = 'doc_page',
   ROADMAP_ITEM = 'roadmap_item',
+  /**
+   * Who changed whose access. Added last, and deliberately: the product
+   * recorded every roadmap-item title change while "who granted them that
+   * permission?" had no answer anywhere.
+   *
+   * `ROLE` rows are keyed by role key, `USER` rows by user id. Both are
+   * sensitive in their own right — see `ACTIVITY_ENTITY_PERMISSION`, whose
+   * exhaustive mapped type is what forces a read permission to be chosen for
+   * every kind added here.
+   */
+  ROLE = 'role',
+  USER = 'user',
 }
 
 /** Who made the change.

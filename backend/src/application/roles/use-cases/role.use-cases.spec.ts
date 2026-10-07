@@ -78,11 +78,12 @@ describe('CreateRoleUseCase', () => {
   it('creates a non-system role with zero holders', async () => {
     const repo = repoStub();
     const resolver = resolverStub();
-    const uc = new CreateRoleUseCase(repo, resolver);
+    const uc = new CreateRoleUseCase(repo, resolver, { execute: jest.fn(async () => undefined) } as any);
 
     const dto = await uc.execute({
       tenantId: 't1',
       actorUserId: 'actor',
+        actorName: 'Actor',
       dto: { key: 'owner', name: 'Owner', permissions: [Permission.SETTINGS_MANAGE] },
     });
 
@@ -95,30 +96,33 @@ describe('CreateRoleUseCase', () => {
 
   it('rejects an invalid key with the mapped entity error (R3)', async () => {
     const repo = repoStub();
-    const uc = new CreateRoleUseCase(repo, resolverStub());
+    const uc = new CreateRoleUseCase(repo, resolverStub(), { execute: jest.fn(async () => undefined) } as any);
 
     await expect(
-      uc.execute({ actorUserId: 'actor', tenantId: 't1', dto: { key: 'BAD KEY', name: 'X', permissions: [] } }),
+      uc.execute({ actorUserId: 'actor',
+        actorName: 'Actor', tenantId: 't1', dto: { key: 'BAD KEY', name: 'X', permissions: [] } }),
     ).rejects.toMatchObject({ code: ROLE_ERRORS.KEY_INVALID });
   });
 
   it('rejects an empty name with the mapped entity error (R3)', async () => {
     const repo = repoStub();
-    const uc = new CreateRoleUseCase(repo, resolverStub());
+    const uc = new CreateRoleUseCase(repo, resolverStub(), { execute: jest.fn(async () => undefined) } as any);
 
     await expect(
-      uc.execute({ actorUserId: 'actor', tenantId: 't1', dto: { key: 'owner', name: '   ', permissions: [] } }),
+      uc.execute({ actorUserId: 'actor',
+        actorName: 'Actor', tenantId: 't1', dto: { key: 'owner', name: '   ', permissions: [] } }),
     ).rejects.toMatchObject({ code: ROLE_ERRORS.NAME_REQUIRED });
   });
 
   it('rejects an unknown permission with the mapped entity error (R3)', async () => {
     const repo = repoStub();
-    const uc = new CreateRoleUseCase(repo, resolverStub());
+    const uc = new CreateRoleUseCase(repo, resolverStub(), { execute: jest.fn(async () => undefined) } as any);
 
     await expect(
       uc.execute({
         tenantId: 't1',
         actorUserId: 'actor',
+        actorName: 'Actor',
         dto: { key: 'owner', name: 'Owner', permissions: ['not.a.permission'] },
       }),
     ).rejects.toMatchObject({ code: ROLE_ERRORS.UNKNOWN_PERMISSION });
@@ -130,20 +134,22 @@ describe('UpdateRoleUseCase', () => {
     const repo = repoStub();
     repo.store.set('admin', makeRole({ key: 'admin' }));
     const users = usersStub({ admin: 1 });
-    const uc = new UpdateRoleUseCase(repo, users, resolverStub());
+    const uc = new UpdateRoleUseCase(repo, users, resolverStub(), { execute: jest.fn(async () => undefined) } as any);
 
     await expect(
-      uc.execute({ actorUserId: 'actor', tenantId: 't1', key: 'admin', dto: { name: '' } }),
+      uc.execute({ actorUserId: 'actor',
+        actorName: 'Actor', tenantId: 't1', key: 'admin', dto: { name: '' } }),
     ).rejects.toMatchObject({ code: ROLE_ERRORS.NAME_REQUIRED });
   });
 
   it('returns a 404-shaped rejection for an unknown key', async () => {
     const repo = repoStub();
     const users = usersStub();
-    const uc = new UpdateRoleUseCase(repo, users, resolverStub());
+    const uc = new UpdateRoleUseCase(repo, users, resolverStub(), { execute: jest.fn(async () => undefined) } as any);
 
     await expect(
-      uc.execute({ actorUserId: 'actor', tenantId: 't1', key: 'nope', dto: { name: 'X' } }),
+      uc.execute({ actorUserId: 'actor',
+        actorName: 'Actor', tenantId: 't1', key: 'nope', dto: { name: 'X' } }),
     ).rejects.toMatchObject({ code: ROLE_ERRORS.NOT_FOUND });
   });
 });
@@ -151,10 +157,10 @@ describe('UpdateRoleUseCase', () => {
 describe('DeleteRoleUseCase', () => {
   it('returns a 404-shaped rejection for an unknown key', async () => {
     const repo = repoStub();
-    const uc = new DeleteRoleUseCase(repo, usersStub(), resolverStub());
+    const uc = new DeleteRoleUseCase(repo, usersStub(), resolverStub(), { execute: jest.fn(async () => undefined) } as any);
 
     await expect(
-      uc.execute({ tenantId: 't1', key: 'nope' }),
+      uc.execute({ actorUserId: 'actor', actorName: 'Actor', tenantId: 't1', key: 'nope' }),
     ).rejects.toMatchObject({ code: ROLE_ERRORS.NOT_FOUND });
   });
 
@@ -165,9 +171,9 @@ describe('DeleteRoleUseCase', () => {
     repo.store.set('admin', makeRole({ key: 'admin' }));
     repo.store.set('owner', makeRole({ key: 'owner', isSystem: false, permissions: [] }));
     const resolver = resolverStub();
-    const uc = new DeleteRoleUseCase(repo, usersStub({ admin: 1, owner: 0 }), resolver);
+    const uc = new DeleteRoleUseCase(repo, usersStub({ admin: 1, owner: 0 }), resolver, { execute: jest.fn(async () => undefined) } as any);
 
-    await uc.execute({ tenantId: 't1', key: 'owner' });
+    await uc.execute({ actorUserId: 'actor', actorName: 'Actor', tenantId: 't1', key: 'owner' });
 
     expect(repo.store.has('owner')).toBe(false);
     expect(resolver.invalidateTenant).toHaveBeenCalledWith('t1');

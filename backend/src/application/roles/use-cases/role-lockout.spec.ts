@@ -67,18 +67,20 @@ describe('Role lockout invariants', () => {
     };
 
     updateRole = (tenantId, key, dto) =>
-      new UpdateRoleUseCase(repo, users, resolver as any).execute({
+      new UpdateRoleUseCase(repo, users, resolver as any, { execute: jest.fn(async () => undefined) } as any).execute({
         tenantId,
         actorUserId: 'actor',
+        actorName: 'Actor',
         key,
         dto,
       });
     deleteRole = (tenantId, key, dto) =>
-      new DeleteRoleUseCase(repo, users, resolver as any).execute({ tenantId, key, dto });
+      new DeleteRoleUseCase(repo, users, resolver as any, { execute: jest.fn(async () => undefined) } as any).execute({ actorUserId: 'actor', actorName: 'Actor', tenantId, key, dto });
     createRole = (tenantId, dto) =>
-      new CreateRoleUseCase(repo, resolver as any).execute({
+      new CreateRoleUseCase(repo, resolver as any, { execute: jest.fn(async () => undefined) } as any).execute({
         tenantId,
         actorUserId: 'actor',
+        actorName: 'Actor',
         dto,
       });
   });

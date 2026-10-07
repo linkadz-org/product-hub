@@ -16,6 +16,8 @@ import {
   RoleUseCaseError,
   toRoleUseCaseError,
 } from '../domain/role-error-codes';
+import { AuditActor, AuditEntity } from '@application/audit-log/domain/enums/audit.enums';
+import { RecordActivityUseCase } from '@application/audit-log/use-cases/record-activity.use-case';
 import { RoleEntity } from '../domain/entities/role.entity';
 import { IRoleRepository, ROLE_REPOSITORY } from '../repositories/role.repository';
 import { CreateRoleDto, DeleteRoleDto, UpdateRoleDto } from '../dtos/role.dtos';
@@ -99,26 +101,58 @@ async function assertNoEscalation(
   }
 }
 
+/**
+ * Append an access-history row. Never allowed to fail the edit it describes:
+ * `RecordActivityUseCase` swallows its own storage errors, and this catch
+ * covers the rest so a logging fault cannot refuse a legitimate change.
+ */
+async function recordRoleChange(
+  activity: RecordActivityUseCase,
+  args: {
+    tenantId: string;
+    roleKey: string;
+    actorUserId: string;
+    actorName: string;
+    changes: { field: string; oldValue: string; newValue: string }[];
+  },
+): Promise<void> {
+  try {
+    await activity.execute({
+      tenantId: args.tenantId,
+      entity: AuditEntity.ROLE,
+      entityId: args.roleKey,
+      entityRef: args.roleKey,
+      actor: { type: AuditActor.USER, id: args.actorUserId, name: args.actorName },
+      changes: args.changes,
+    });
+  } catch {
+    // Deliberately silent — the use-case above already logs.
+  }
+}
+
 @Injectable()
 export class CreateRoleUseCase
   implements
     IUsecaseExecute<
-      { tenantId: string; actorUserId: string; dto: CreateRoleDto },
+      { tenantId: string; actorUserId: string; actorName: string; dto: CreateRoleDto },
       RoleResponseDto
     >
 {
   constructor(
     @Inject(ROLE_REPOSITORY) private readonly roles: IRoleRepository,
     private readonly resolver: PermissionResolver,
+    private readonly activity: RecordActivityUseCase,
   ) {}
 
   async execute({
     tenantId,
     actorUserId,
+    actorName,
     dto,
   }: {
     tenantId: string;
     actorUserId: string;
+    actorName: string;
     dto: CreateRoleDto;
   }): Promise<RoleResponseDto> {
     const existing = await this.roles.findByTenant(tenantId);
@@ -149,6 +183,18 @@ export class CreateRoleUseCase
 
     await this.roles.save(role);
     this.resolver.invalidateTenant(tenantId);
+    await recordRoleChange(this.activity, {
+      tenantId,
+      roleKey: role.key,
+      actorUserId,
+      actorName,
+      changes: [
+        { field: 'created', oldValue: '', newValue: role.name },
+        ...(role.permissions.length
+          ? [{ field: 'permissions', oldValue: '', newValue: role.permissions.join(', ') }]
+          : []),
+      ],
+    });
     return RoleMapper.toResponseDto(role, 0);
   }
 }
@@ -157,7 +203,13 @@ export class CreateRoleUseCase
 export class UpdateRoleUseCase
   implements
     IUsecaseExecute<
-      { tenantId: string; actorUserId: string; key: string; dto: UpdateRoleDto },
+      {
+        tenantId: string;
+        actorUserId: string;
+        actorName: string;
+        key: string;
+        dto: UpdateRoleDto;
+      },
       RoleResponseDto
     >
 {
@@ -165,16 +217,19 @@ export class UpdateRoleUseCase
     @Inject(ROLE_REPOSITORY) private readonly roles: IRoleRepository,
     @Inject(PERMISSION_USER_PORT) private readonly users: IPermissionUserPort,
     private readonly resolver: PermissionResolver,
+    private readonly activity: RecordActivityUseCase,
   ) {}
 
   async execute({
     tenantId,
     actorUserId,
+    actorName,
     key,
     dto,
   }: {
     tenantId: string;
     actorUserId: string;
+    actorName: string;
     key: string;
     dto: UpdateRoleDto;
   }): Promise<RoleResponseDto> {
@@ -187,6 +242,8 @@ export class UpdateRoleUseCase
     // an edit that only renames a role would be refused for the permissions it
     // already had.
     const before = new Set<string>(role.permissions);
+    const beforeName = role.name;
+    const beforePermissions = role.permissions.join(', ');
 
     // Applied in memory to the loaded entity — `roles` (and so `role`) now
     // reflects the pending change, which is exactly what the invariant below
@@ -216,6 +273,26 @@ export class UpdateRoleUseCase
     await this.roles.save(role);
     this.resolver.invalidateTenant(tenantId);
 
+    const changes: { field: string; oldValue: string; newValue: string }[] = [];
+    if (role.name !== beforeName) {
+      changes.push({ field: 'name', oldValue: beforeName, newValue: role.name });
+    }
+    const afterPermissions = role.permissions.join(', ');
+    if (afterPermissions !== beforePermissions) {
+      changes.push({
+        field: 'permissions',
+        oldValue: beforePermissions,
+        newValue: afterPermissions,
+      });
+    }
+    await recordRoleChange(this.activity, {
+      tenantId,
+      roleKey: role.key,
+      actorUserId,
+      actorName,
+      changes,
+    });
+
     const userCount = await this.users.countByRoleKey(tenantId, role.key);
     return RoleMapper.toResponseDto(role, userCount);
   }
@@ -223,20 +300,35 @@ export class UpdateRoleUseCase
 
 @Injectable()
 export class DeleteRoleUseCase
-  implements IUsecaseExecute<{ tenantId: string; key: string; dto?: DeleteRoleDto }, void>
+  implements
+    IUsecaseExecute<
+      {
+        tenantId: string;
+        actorUserId: string;
+        actorName: string;
+        key: string;
+        dto?: DeleteRoleDto;
+      },
+      void
+    >
 {
   constructor(
     @Inject(ROLE_REPOSITORY) private readonly roles: IRoleRepository,
     @Inject(PERMISSION_USER_PORT) private readonly users: IPermissionUserPort,
     private readonly resolver: PermissionResolver,
+    private readonly activity: RecordActivityUseCase,
   ) {}
 
   async execute({
     tenantId,
+    actorUserId,
+    actorName,
     key,
     dto,
   }: {
     tenantId: string;
+    actorUserId: string;
+    actorName: string;
     key: string;
     dto?: DeleteRoleDto;
   }): Promise<void> {
@@ -289,5 +381,14 @@ export class DeleteRoleUseCase
 
     await this.roles.delete(tenantId, key);
     this.resolver.invalidateTenant(tenantId);
+    await recordRoleChange(this.activity, {
+      tenantId,
+      roleKey: key,
+      actorUserId,
+      actorName,
+      // Where its members went is the part a reader needs: deleting a role
+      // moves people, and the row has to say where to.
+      changes: [{ field: 'deleted', oldValue: role.name, newValue: replacementKey ?? '' }],
+    });
   }
 }

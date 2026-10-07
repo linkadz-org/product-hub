@@ -87,6 +87,7 @@ describe('UpdateUserUseCase — last-admin invariant', () => {
       roleRepo(roles),
       resolverStub(),
       permissionUsersPort({ admin: 1, developer: 0 }),
+      { execute: jest.fn(async () => undefined) } as any,
     );
 
     const result = await useCase.execute({ id: 'u1', tenantId: 't1', dto: { role: 'developer' } });
@@ -108,6 +109,7 @@ describe('UpdateUserUseCase — last-admin invariant', () => {
       resolverStub(),
       // A second admin (not the one being demoted) already holds the role.
       permissionUsersPort({ admin: 2, developer: 0 }),
+      { execute: jest.fn(async () => undefined) } as any,
     );
 
     const result = await useCase.execute({ id: 'u1', tenantId: 't1', dto: { role: 'developer' } });
@@ -127,6 +129,7 @@ describe('UpdateUserUseCase — last-admin invariant', () => {
       roleRepo(roles),
       resolverStub(),
       permissionUsersPort({ admin: 1, owner: 1, developer: 0 }),
+      { execute: jest.fn(async () => undefined) } as any,
     );
 
     const result = await useCase.execute({ id: 'u1', tenantId: 't1', dto: { role: 'developer' } });

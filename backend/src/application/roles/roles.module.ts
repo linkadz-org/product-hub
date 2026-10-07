@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { InfrastructureRolesModule } from '@infrastructure/roles/roles.module';
+import { ApplicationAuditLogModule } from '@application/audit-log/audit-log.module';
 import { EnsureDefaultRolesUseCase } from './use-cases/ensure-default-roles.use-case';
 import {
   CreateRoleUseCase,
@@ -20,8 +21,11 @@ const useCases = [
   DeleteRoleUseCase,
 ];
 
+// `ApplicationAuditLogModule` for `RecordActivityUseCase`: who changed whose
+// access is recorded through the same engine every other change uses. It
+// imports only infrastructure modules, so this closes no cycle.
 @Module({
-  imports: [InfrastructureRolesModule],
+  imports: [InfrastructureRolesModule, ApplicationAuditLogModule],
   providers: [...useCases],
   exports: [...useCases, InfrastructureRolesModule],
 })

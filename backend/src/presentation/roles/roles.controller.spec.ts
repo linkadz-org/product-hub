@@ -97,7 +97,13 @@ describe('RolesController wiring (Mongo-free)', () => {
     const controller = controllerWith({ deleteRole });
 
     const thrown = await thrownBy(() => controller.remove(auth, 'guest', {}));
-    expect(deleteRole.execute).toHaveBeenCalledWith({ tenantId: 't1', key: 'guest', dto: {} });
+    expect(deleteRole.execute).toHaveBeenCalledWith({
+      tenantId: 't1',
+      actorUserId: 'admin1',
+      actorName: 'Admin',
+      key: 'guest',
+      dto: {},
+    });
 
     const { host, json, status } = mockHost();
     new AllExceptionsFilter().catch(thrown, host);
@@ -127,6 +133,7 @@ describe('RolesController wiring (Mongo-free)', () => {
     expect(createRole.execute).toHaveBeenCalledWith({
       tenantId: 't1',
       actorUserId: 'admin1',
+      actorName: 'Admin',
       dto,
     });
 
@@ -156,6 +163,7 @@ describe('RolesController wiring (Mongo-free)', () => {
     expect(updateRole.execute).toHaveBeenCalledWith({
       tenantId: 't1',
       actorUserId: 'admin1',
+      actorName: 'Admin',
       key: 'admin',
       dto,
     });

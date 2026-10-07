@@ -132,6 +132,7 @@ describe('assigning a custom role to a user', () => {
       roles,
       resolver,
       permissionUsersStub((users as unknown as { store: Map<string, UserEntity> }).store),
+      { execute: jest.fn(async () => undefined) } as any,
     );
     getUsersUseCase = new GetUsersUseCase(users);
 

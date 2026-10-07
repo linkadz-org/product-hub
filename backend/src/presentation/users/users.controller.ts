@@ -180,6 +180,8 @@ export class UsersController {
       id,
       tenantId: auth.tenantId,
       dto,
+      // A role change is recorded as access history; the row needs a person.
+      actor: { id: auth.userId, name: auth.name },
     });
     if (result.isFailure) {
       const msg = result.error as string;

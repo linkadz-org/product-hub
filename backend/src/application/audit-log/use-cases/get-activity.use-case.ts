@@ -72,6 +72,11 @@ export const ACTIVITY_ENTITY_PERMISSION: Record<
   // a report and has no endpoint of its own.
   [AuditEntity.TESTCASE]: Permission.REPORT_READ,
   [AuditEntity.REPORT]: Permission.REPORT_READ,
+  // Access history is read behind the permission that *changes* access, not
+  // behind `activity.read` — which guest holds. Recording who granted whom a
+  // permission is pointless if everyone can read it back.
+  [AuditEntity.ROLE]: Permission.SETTINGS_MANAGE,
+  [AuditEntity.USER]: Permission.USER_MANAGE,
 };
 
 /** `issue.read.task` or `issue.read.bug`, whichever this issue is. An issue
