@@ -49,6 +49,15 @@ const WRITER_ROLE = 'verify-writer';
 const READER_ROLE = 'verify-reader';
 
 /**
+ * Per-run user ids, for the same reason the tenant and page are: this script
+ * writes into a shared database, and fixed ids collide with a previous run that
+ * crashed before its teardown — and with a parallel run.
+ */
+const ADA = randomUUID();
+const BOB = randomUUID();
+const DEV = randomUUID();
+
+/**
  * The scratch page's starting content.
  *
  * The heading and two paragraphs come first and stay first: the merge assertions
@@ -187,17 +196,17 @@ async function main(): Promise<void> {
     { _id: randomUUID(), tenantId: TENANT, key: READER_ROLE, permissions: ['doc.read'] },
   ]);
   await users(db).insertMany([
-    { _id: 'user-ada', tenantId: TENANT, role: WRITER_ROLE },
-    { _id: 'user-bob', tenantId: TENANT, role: WRITER_ROLE },
-    { _id: 'user-dev', tenantId: TENANT, role: READER_ROLE },
+    { _id: ADA, tenantId: TENANT, role: WRITER_ROLE },
+    { _id: BOB, tenantId: TENANT, role: WRITER_ROLE },
+    { _id: DEV, tenantId: TENANT, role: READER_ROLE },
   ]);
 
   const server = createCollabServer(db, { port: PORT, closeMongoOnDestroy: false });
   await server.listen();
 
   const room = roomName(TENANT, PAGE_ID);
-  const ada = connect(tokenFor({ userId: 'user-ada', name: 'Ada', role: WRITER_ROLE }), room);
-  const bob = connect(tokenFor({ userId: 'user-bob', name: 'Bob', role: WRITER_ROLE }), room);
+  const ada = connect(tokenFor({ userId: ADA, name: 'Ada', role: WRITER_ROLE }), room);
+  const bob = connect(tokenFor({ userId: BOB, name: 'Bob', role: WRITER_ROLE }), room);
 
   try {
     // ── seed + sync ────────────────────────────────────────────────────────
@@ -237,12 +246,12 @@ async function main(): Promise<void> {
     // ── awareness: the channel that carries caret + selection ──────────────
     console.log('\nawareness (cursor / selection channel)');
     ada.awareness.setLocalStateField('user', {
-      userId: 'user-ada',
+      userId: ADA,
       name: 'Ada',
       color: '#7c3aed',
     });
     bob.awareness.setLocalStateField('user', {
-      userId: 'user-bob',
+      userId: BOB,
       name: 'Bob',
       color: '#0ea5e9',
     });
@@ -258,7 +267,7 @@ async function main(): Promise<void> {
     console.log('\npresence endpoint');
     const presenceResponse = await fetch(`http://127.0.0.1:${PORT}/presence?pages=${PAGE_ID}`, {
       headers: {
-        Authorization: `Bearer ${tokenFor({ userId: 'user-ada', name: 'Ada', role: WRITER_ROLE })}`,
+        Authorization: `Bearer ${tokenFor({ userId: ADA, name: 'Ada', role: WRITER_ROLE })}`,
       },
     });
     const presenceBody = (await presenceResponse.json()) as {
@@ -279,7 +288,7 @@ async function main(): Promise<void> {
 
     // ── a role that cannot write over REST cannot write here either ────────
     console.log('\nread-only role');
-    const dev = connect(tokenFor({ userId: 'user-dev', name: 'Dev', role: READER_ROLE }), room);
+    const dev = connect(tokenFor({ userId: DEV, name: 'Dev', role: READER_ROLE }), room);
     check('a doc.read-only role still connects', await waitFor(() => dev.provider.isSynced));
 
     const devTexts = textNodes(dev.doc);
@@ -296,7 +305,7 @@ async function main(): Promise<void> {
     // ── a token for one workspace cannot open another's page ──────────────
     console.log('\ntenant isolation');
     const intruder = connect(
-      tokenFor({ userId: 'user-ada', name: 'Ada', role: WRITER_ROLE }),
+      tokenFor({ userId: ADA, name: 'Ada', role: WRITER_ROLE }),
       roomName(OTHER_TENANT, PAGE_ID),
     );
     // Assert on a settled outcome, not on "not yet connected" — which is
@@ -388,7 +397,7 @@ async function main(): Promise<void> {
     const resetResponse = await fetch(`http://127.0.0.1:${PORT}/reset?page=${PAGE_ID}`, {
       method: 'POST',
       headers: {
-        Authorization: `Bearer ${tokenFor({ userId: 'user-ada', name: 'Ada', role: WRITER_ROLE })}`,
+        Authorization: `Bearer ${tokenFor({ userId: ADA, name: 'Ada', role: WRITER_ROLE })}`,
       },
     });
     check('reset is accepted from a writer', resetResponse.ok, `${resetResponse.status}`);
@@ -419,7 +428,7 @@ async function main(): Promise<void> {
     const resetAsDev = await fetch(`http://127.0.0.1:${PORT}/reset?page=${PAGE_ID}`, {
       method: 'POST',
       headers: {
-        Authorization: `Bearer ${tokenFor({ userId: 'user-dev', name: 'Dev', role: READER_ROLE })}`,
+        Authorization: `Bearer ${tokenFor({ userId: DEV, name: 'Dev', role: READER_ROLE })}`,
       },
     });
     check('reset refuses a role that cannot edit the body', resetAsDev.status === 403);
@@ -434,7 +443,7 @@ async function main(): Promise<void> {
     const resetOtherTenant = await fetch(`http://127.0.0.1:${PORT}/reset?page=${randomUUID()}`, {
       method: 'POST',
       headers: {
-        Authorization: `Bearer ${tokenFor({ userId: 'user-ada', name: 'Ada', role: WRITER_ROLE })}`,
+        Authorization: `Bearer ${tokenFor({ userId: ADA, name: 'Ada', role: WRITER_ROLE })}`,
       },
     });
     check('reset cannot reach a page in another workspace', resetOtherTenant.status === 404);
@@ -445,7 +454,7 @@ async function main(): Promise<void> {
     bob.provider.destroy();
     await sleep(500);
 
-    const reopened = connect(tokenFor({ userId: 'user-ada', name: 'Ada', role: WRITER_ROLE }), room);
+    const reopened = connect(tokenFor({ userId: ADA, name: 'Ada', role: WRITER_ROLE }), room);
     check('a later session syncs', await waitFor(() => reopened.provider.isSynced, 10_000));
     // The restore above is the last thing that happened to this document, so this
     // is what "picks up the stored state" now means — and it's the stronger check:
