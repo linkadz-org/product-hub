@@ -197,7 +197,14 @@ export const EXPECTED_VERDICTS: Row[] = [
   { method: 'patch', path: '/v1/projects/:id', expect: { admin: 'allow', product: 'allow', tester: 'allow', developer: 'deny', guest: 'deny' } }, // ProjectsController.update (admin,product,tester)
   { method: 'post', path: '/v1/projects/:id/archive', expect: { admin: 'allow', product: 'allow', tester: 'deny', developer: 'deny', guest: 'deny' } }, // ProjectsController.archive (admin,product)
   { method: 'post', path: '/v1/projects/:id/restore', expect: { admin: 'allow', product: 'allow', tester: 'deny', developer: 'deny', guest: 'deny' } }, // ProjectsController.restore (admin,product)
-  { method: 'post', path: '/v1/projects/:id/share', expect: { admin: 'allow', product: 'allow', tester: 'allow', developer: 'deny', guest: 'deny' } }, // ProjectsController.share (admin,product,tester)
+  // DELIBERATE NARROWING — the one row in this table that does not match
+  // `e162e97`. `tester` was 'allow' there, via `project.write`. Publishing a
+  // project's test reports to the open internet is an administrative act on the
+  // project, and every sibling share route (docs, teams, roadmaps) requires its
+  // area's `*.manage`; this one alone sat a rung lower, so a role at Projects
+  // "Edit" could publish. Raised to `project.manage`, which `tester` does not
+  // hold. Nothing else in the table moves.
+  { method: 'post', path: '/v1/projects/:id/share', expect: { admin: 'allow', product: 'allow', tester: 'deny', developer: 'deny', guest: 'deny' } }, // ProjectsController.share (project.manage — narrowed, see above)
   { method: 'get', path: '/v1/projects/:projectId/audit-log', expect: { admin: 'allow', product: 'allow', tester: 'allow', developer: 'allow', guest: 'allow' } }, // AuditLogController.list (ungated)
   { method: 'get', path: '/v1/projects/:projectId/groups', expect: { admin: 'allow', product: 'allow', tester: 'allow', developer: 'allow', guest: 'allow' } }, // GroupsController.list (ungated)
   { method: 'post', path: '/v1/projects/:projectId/groups', expect: { admin: 'allow', product: 'allow', tester: 'allow', developer: 'allow', guest: 'deny' } }, // GroupsController.create (admin,developer,product,tester)

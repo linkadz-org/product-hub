@@ -137,7 +137,12 @@ export class ProjectsController {
   }
 
   @Post(':id/share')
-  @Requires(Permission.PROJECT_WRITE)
+  // `project.manage`, not `project.write`: this publishes the project's test
+  // reports to the open internet, readable with no account — an administrative
+  // act on the project, not an edit of its contents. Every sibling share route
+  // (docs, teams, roadmaps) is gated on its own `*.manage` for that reason;
+  // this one sat a rung lower, so a role at Projects "Edit" could publish.
+  @Requires(Permission.PROJECT_MANAGE)
   @ApiOperation({ summary: 'Enable/disable the project’s public link' })
   async share(
     @AuthUser() auth: JwtPayload,
