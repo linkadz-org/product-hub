@@ -9,6 +9,9 @@ import { Topbar } from '@/layouts/headers/Topbar';
 import { PageChromeContext } from '@/layouts/headers/PageChrome';
 import { MainContent } from '@/layouts/content/MainContent';
 import { PageTitleManager } from '@/layouts/head/PageTitleManager';
+import { useAuth } from '@/lib/auth';
+import { Alert, AlertDescription } from '@/components/ui';
+import { t } from '@/i18n';
 
 /**
  * The authenticated shell: a persistent nav rail, a fixed topbar, and the
@@ -33,6 +36,10 @@ export function AppLayout() {
   const [crumbActionsEl, setCrumbActionsEl] = useState<HTMLElement | null>(null);
   const [actionsEl, setActionsEl] = useState<HTMLElement | null>(null);
   const { pathname } = useLocation();
+  // A role deleted out from under someone leaves them with no permissions, and
+  // an empty-looking app with no reason given. Say what happened.
+  const { user } = useAuth();
+  const roleMissing = !!user && user.roleName === null;
 
   return (
     <PageTitleManager>
@@ -66,6 +73,11 @@ export function AppLayout() {
           >
             <MainContent>
               {/* Keyed by route so navigating away from a crash recovers. */}
+              {roleMissing && (
+                <Alert variant="warning" className="mx-4 mt-4 md:mx-8">
+                  <AlertDescription>{t('roles.noRoleBanner')}</AlertDescription>
+                </Alert>
+              )}
               <ErrorBoundary resetKey={pathname}>
                 <Outlet />
               </ErrorBoundary>

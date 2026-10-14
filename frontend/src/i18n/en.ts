@@ -1037,6 +1037,15 @@ export const en = {
   'roles.deleteTitle': 'Delete {name}',
   'roles.deleteConfirm': 'This role will be removed. This cannot be undone.',
   'roles.deleteInUse': '{n} members hold this role. Choose the role they move to.',
+  'errors.permissionDenied': 'Your role does not allow this. Ask a workspace admin if you need access.',
+  'errors.issueKindNotReadable': 'Your role cannot view this kind of issue, so it cannot create one either. Ask a workspace admin for access.',
+  'roles.noRole': 'No role — ask a workspace admin',
+  'roles.deletedRole': '{key} (deleted role)',
+  'roles.noRoleBanner': 'Your account is on a role that no longer exists, so it has no access. Ask a workspace admin to give you a role.',
+  'roles.deleteInUseOne': '1 member holds this role. Choose the role they move to.',
+  'roles.chooseReplacement': 'Choose a role',
+  'roles.noReplacement': 'There is no other role you can move them to. Ask someone with more access to delete this role.',
+  'roles.outOfReach': 'This role has permissions you do not hold, so only someone who holds them can change it.',
   'roles.replacement': 'Move members to',
   'roles.replacementRequired': 'Choose a replacement role.',
   'roles.deleteSystemLocked': 'Built-in roles cannot be deleted.',
@@ -1159,6 +1168,8 @@ export const en = {
     'A role key can only use lowercase letters, numbers and hyphens.',
   'roles.error.ROLE_ESCALATION':
     'You can only grant permissions you hold yourself. Ask someone who has them to make this change.',
+  'roles.error.ROLE_OUT_OF_REACH':
+    'This role has permissions you do not hold, so you cannot change it. Ask someone who holds them to make this change.',
 
   'nav.people': 'People',
   'nav.settings': 'Settings',

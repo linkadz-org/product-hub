@@ -44,6 +44,10 @@ export interface AuthState {
   /** Settings → API keys / MCP — connect an assistant with their own key.
    *  Reads `apikey.manage`, of which it is an exact synonym. */
   canAccessIntegrations: boolean;
+  /** New task / New bug. `issue.write` plus the read permission for that
+   *  kind — the API refuses to create a kind the caller cannot read. */
+  canCreateTask: boolean;
+  canCreateBug: boolean;
   login: (email: string, password: string) => Promise<void>;
   register: (
     tenantName: string,
@@ -82,6 +86,10 @@ export function deriveGates(permissions: readonly string[]) {
     canEditDelivery: has(Permission.ISSUE_WRITE),
     canManageDelivery: has(Permission.TEAM_MANAGE),
     canAccessIntegrations: has(Permission.APIKEY_MANAGE),
+    // Creating a kind you cannot read files an issue you can never open again,
+    // so the API refuses it (ISSUE_KIND_NOT_READABLE) — and the button hides.
+    canCreateTask: has(Permission.ISSUE_WRITE) && has(Permission.ISSUE_READ_TASK),
+    canCreateBug: has(Permission.ISSUE_WRITE) && has(Permission.ISSUE_READ_BUG),
   };
 }
 
@@ -184,7 +192,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }
 
   const { has, canWrite, canEditDelivery, canManageDelivery,
-    canAccessIntegrations } = deriveGates(permissions);
+    canAccessIntegrations, canCreateTask, canCreateBug } = deriveGates(permissions);
 
   return (
     <AuthContext.Provider
@@ -197,6 +205,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         canEditDelivery,
         canManageDelivery,
         canAccessIntegrations,
+        canCreateTask,
+        canCreateBug,
         login,
         register,
         logout,

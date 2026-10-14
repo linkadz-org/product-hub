@@ -1,5 +1,6 @@
 import axios, { AxiosError } from 'axios';
 import { env } from './env';
+import { friendlyErrorMessage } from './errorMessages';
 
 const TOKEN_KEY = 'ph_token';
 
@@ -40,7 +41,12 @@ api.interceptors.request.use((config) => {
  * fall back to `message` for any code they don't know.
  */
 export class ApiError extends Error {
-  constructor(message: string, readonly code?: string) {
+  constructor(
+    message: string,
+    readonly code?: string,
+    /** The HTTP status, when the server answered at all. */
+    readonly status?: number,
+  ) {
     super(message);
     this.name = 'ApiError';
   }
@@ -58,7 +64,11 @@ api.interceptors.response.use(
       ? data?.message.join(', ')
       : data?.message;
     return Promise.reject(
-      new ApiError(message || error.message || 'Request failed', data?.code),
+      new ApiError(
+        friendlyErrorMessage(data?.code, message || error.message || 'Request failed'),
+        data?.code,
+        error.response?.status,
+      ),
     );
   },
 );

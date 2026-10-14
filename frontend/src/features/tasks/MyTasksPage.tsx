@@ -67,7 +67,7 @@ interface MyTasksPageProps {
 }
 
 export function MyTasksPage({ teamId, teamName, titleIcon, shareTeam }: MyTasksPageProps = {}) {
-  const { user, has, canEditDelivery: canWrite, canManageDelivery } = useAuth();
+  const { user, has, canEditDelivery: canWrite, canManageDelivery, canCreateTask } = useAuth();
   const navigate = useNavigate();
   // Columns belong to the team that owns this board (default task team when standalone).
   const columns = useTeamStatuses(teamId, TeamIssueType.TASK);
@@ -311,9 +311,9 @@ export function MyTasksPage({ teamId, teamName, titleIcon, shareTeam }: MyTasksP
         ],
       }}
       actions={
-        (canWrite && !teamId) || (shareTeam && canManageDelivery) ? (
+        (canCreateTask && !teamId) || (shareTeam && canManageDelivery) ? (
           <div className="flex items-center gap-2">
-            {canWrite && !teamId && (
+            {canCreateTask && !teamId && (
               <Button onClick={() => navigate(newTaskHref())}>+ {t('tasks.new')}</Button>
             )}
             {shareTeam && canManageDelivery && <TeamShareMenu team={shareTeam} />}
@@ -332,7 +332,7 @@ export function MyTasksPage({ teamId, teamName, titleIcon, shareTeam }: MyTasksP
       ) : visibleTasks.length === 0 ? (
         <div className="mx-4 rounded-xl border border-dashed p-8 text-center md:mx-8">
           <p className="text-muted-foreground">{t('tasks.none')}</p>
-          {canWrite && (
+          {canCreateTask && (
             <Button size="sm" className="mt-3" onClick={() => navigate(newTaskHref())}>
               {teamId ? t('issues.add') : t('tasks.new')}
             </Button>

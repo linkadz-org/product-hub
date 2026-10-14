@@ -113,7 +113,7 @@ interface BugsBoardPageProps {
 }
 
 export function BugsBoardPage({ teamId, teamName, titleIcon, shareTeam }: BugsBoardPageProps = {}) {
-  const { user, has, canEditDelivery: canWrite, canManageDelivery } = useAuth();
+  const { user, has, canEditDelivery: canWrite, canManageDelivery, canCreateBug } = useAuth();
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
   const projectId = params.get('projectId') || undefined;
@@ -347,9 +347,9 @@ export function BugsBoardPage({ teamId, teamName, titleIcon, shareTeam }: BugsBo
         ],
       }}
       actions={
-        (canWrite && !teamId) || (shareTeam && canManageDelivery) ? (
+        (canCreateBug && !teamId) || (shareTeam && canManageDelivery) ? (
           <div className="flex items-center gap-2">
-            {canWrite && !teamId && (
+            {canCreateBug && !teamId && (
               <Button onClick={() => navigate(newBugHref())}>+ {t('bugs.new')}</Button>
             )}
             {shareTeam && canManageDelivery && <TeamShareMenu team={shareTeam} />}
@@ -368,7 +368,7 @@ export function BugsBoardPage({ teamId, teamName, titleIcon, shareTeam }: BugsBo
       ) : bugs.length === 0 ? (
         <div className="mx-4 rounded-xl border border-dashed p-8 text-center md:mx-8">
           <p className="text-muted-foreground">{t('bugs.empty')}</p>
-          {canWrite && (
+          {canCreateBug && (
             <Button size="sm" className="mt-3" onClick={() => navigate(newBugHref())}>
               {teamId ? t('issues.add') : t('bugs.new')}
             </Button>
@@ -406,7 +406,7 @@ export function BugsBoardPage({ teamId, teamName, titleIcon, shareTeam }: BugsBo
                 )
               : undefined
           }
-          onColumnAdd={canWrite ? (col) => navigate(newBugHref(col.key)) : undefined}
+          onColumnAdd={canCreateBug ? (col) => navigate(newBugHref(col.key)) : undefined}
           addLabel={teamId ? t('issues.add') : t('bugs.addToColumn')}
         />
       ) : view === 'list' ? (

@@ -985,6 +985,15 @@ export const ko: Record<I18nKey, string> = {
   'roles.deleteTitle': '{name} 삭제',
   'roles.deleteConfirm': '이 역할이 삭제됩니다. 되돌릴 수 없습니다.',
   'roles.deleteInUse': '이 역할을 가진 구성원이 {n}명 있습니다. 이동할 역할을 고르세요.',
+  'errors.permissionDenied': '내 역할로는 할 수 없는 작업입니다. 권한이 필요하면 워크스페이스 관리자에게 요청하세요.',
+  'errors.issueKindNotReadable': '내 역할로는 이 종류의 이슈를 볼 수 없어 만들 수도 없습니다. 워크스페이스 관리자에게 권한을 요청하세요.',
+  'roles.noRole': '역할 없음 — 관리자에게 문의',
+  'roles.deletedRole': '{key} (삭제된 역할)',
+  'roles.noRoleBanner': '내 계정의 역할이 삭제되어 아무 권한이 없습니다. 워크스페이스 관리자에게 역할을 요청하세요.',
+  'roles.deleteInUseOne': '이 역할을 가진 구성원이 1명 있습니다. 이동할 역할을 고르세요.',
+  'roles.chooseReplacement': '역할 선택',
+  'roles.noReplacement': '구성원을 옮길 수 있는 다른 역할이 없습니다. 더 높은 권한을 가진 사람에게 삭제를 요청하세요.',
+  'roles.outOfReach': '이 역할에는 내가 가지지 않은 권한이 있어, 그 권한을 가진 사람만 변경할 수 있습니다.',
   'roles.replacement': '구성원을 옮길 역할',
   'roles.replacementRequired': '대체할 역할을 고르세요.',
   'roles.deleteSystemLocked': '기본 제공 역할은 삭제할 수 없습니다.',
@@ -1099,6 +1108,8 @@ export const ko: Record<I18nKey, string> = {
   'roles.error.ROLE_KEY_INVALID': '역할 키에는 영문 소문자, 숫자, 하이픈만 쓸 수 있습니다.',
   'roles.error.ROLE_ESCALATION':
     '본인이 가진 권한만 부여할 수 있습니다. 해당 권한을 가진 사람에게 요청하세요.',
+  'roles.error.ROLE_OUT_OF_REACH':
+    '이 역할에는 내가 가지지 않은 권한이 있어 변경할 수 없습니다. 해당 권한을 가진 사람에게 요청하세요.',
 
   'nav.people': '구성원',
   'nav.settings': '설정',

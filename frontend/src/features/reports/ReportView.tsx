@@ -62,7 +62,7 @@ function newSection(type: SectionType, position: number): ReportSection {
 
 export function ReportView() {
   const { projectId, reportId } = useParams<{ projectId: string; reportId: string }>();
-  const { user, has, canEditDelivery: canWrite } = useAuth();
+  const { user, has, canEditDelivery: canWrite, canCreateBug } = useAuth();
 
   const { data: reports } = useReports(projectId);
   const effectiveId = reportId ?? reports?.[0]?.id;
@@ -336,7 +336,7 @@ export function ReportView() {
                 onMoveCase={moveCase}
                 onImport={() => setImportOpen(true)}
                 bugCountByCase={bugCountByCase}
-                onCreateBug={createBugForCase}
+                onCreateBug={canCreateBug ? createBugForCase : undefined}
                 onOpenBugs={openBugsForCase}
                 onChange={(updated) => updateAt(i, updated)}
                 onDelete={() => {

@@ -64,7 +64,7 @@ interface StatTile {
  * Every panel summarises a real view and links out to it; nothing lives only here.
  */
 export function DashboardPage() {
-  const { user } = useAuth();
+  const { user, canCreateTask, canCreateBug } = useAuth();
   const today = todayStr();
 
   const { data: projectData, isLoading } = useProjects({ limit: 100 });
@@ -130,14 +130,20 @@ export function DashboardPage() {
         title={t('nav.home')}
         subtitle={t('home.subtitle')}
         actions={
-          <div className="flex items-center gap-2">
-            <Link to="/bugs/new" className={buttonVariants({ variant: 'outline', size: 'sm' })}>
-              {t('bugs.new')}
-            </Link>
-            <Link to="/tasks/new" className={buttonVariants({ size: 'sm' })}>
-              {t('tasks.new')}
-            </Link>
-          </div>
+          canCreateTask || canCreateBug ? (
+            <div className="flex items-center gap-2">
+              {canCreateBug && (
+                <Link to="/bugs/new" className={buttonVariants({ variant: 'outline', size: 'sm' })}>
+                  {t('bugs.new')}
+                </Link>
+              )}
+              {canCreateTask && (
+                <Link to="/tasks/new" className={buttonVariants({ size: 'sm' })}>
+                  {t('tasks.new')}
+                </Link>
+              )}
+            </div>
+          ) : undefined
         }
       />
 

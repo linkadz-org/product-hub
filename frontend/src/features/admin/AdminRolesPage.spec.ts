@@ -52,6 +52,10 @@ const roles = [
 ];
 
 const mutation = () => ({ mutate: vi.fn(), isPending: false });
+// The create and delete mutations a test can script, e.g. to answer with a
+// server error.
+let createMutate = vi.fn();
+let deleteMutate = vi.fn();
 
 let permissions: string[] = [Permission.SETTINGS_MANAGE];
 
@@ -75,9 +79,9 @@ vi.mock('@/features/roles/api', async (importOriginal) => {
       isLoading: false,
       isError: false,
     }),
-    useCreateRole: mutation,
+    useCreateRole: () => ({ mutate: createMutate, isPending: false }),
     useUpdateRole: mutation,
-    useDeleteRole: mutation,
+    useDeleteRole: () => ({ mutate: deleteMutate, isPending: false }),
   };
 });
 
@@ -127,7 +131,10 @@ function buttonWith(label: string): HTMLButtonElement | undefined {
 
 beforeEach(() => {
   globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-  permissions = [Permission.SETTINGS_MANAGE];
+  // A full admin by default; tests about reach narrow it.
+  permissions = Object.values(Permission);
+  createMutate = vi.fn();
+  deleteMutate = vi.fn();
   container = document.createElement('div');
   document.body.appendChild(container);
   root = createRoot(container);
@@ -178,6 +185,27 @@ describe('AdminRolesPage — the list', () => {
     render();
     expect(text()).toContain('Workspace settings permission');
     expect(text()).not.toContain('Administrator');
+  });
+
+  it('still names the page in the header when refusing it', () => {
+    permissions = [Permission.USER_MANAGE];
+    render();
+    expect(document.body.querySelector('h1')?.textContent).toBe('Roles');
+  });
+
+  // QA 2026-10-14 (H1): a role holding what the caller lacks is out of their
+  // reach — the API refuses any change to it, so the buttons say so up front.
+  it('locks Edit, Duplicate and Delete on a role holding what the caller lacks', () => {
+    permissions = [Permission.SETTINGS_MANAGE, Permission.ISSUE_WRITE];
+    render();
+    const edits = buttons().filter((b) => (b.textContent ?? '').includes('Edit'));
+    const dups = buttons().filter((b) => (b.textContent ?? '').includes('Duplicate'));
+    // Administrator holds issue.read.* — out of reach.
+    expect(edits[0].disabled).toBe(true);
+    expect(dups[0].disabled).toBe(true);
+    expect(edits[0].title).toContain('you do not hold');
+    // QA Lead holds only issue.write — in reach.
+    expect(edits[1].disabled).toBe(false);
   });
 });
 
@@ -285,8 +313,86 @@ describe('AdminRolesPage — the editor', () => {
     expect(keyInput.disabled).toBe(false);
   });
 
+  it('keeps the suggested key in step with the name until the key is typed in', () => {
+    openEditor('QA Lead', 'Duplicate');
+    const nameInput = document.body.querySelector('#role-name') as HTMLInputElement;
+    const keyInput = document.body.querySelector('#role-key') as HTMLInputElement;
+    act(() => setValue(nameInput, 'Task Only'));
+    expect(keyInput.value).toBe('task-only');
+
+    act(() => setValue(keyInput, 'my-key'));
+    act(() => setValue(nameInput, 'Something else'));
+    expect(keyInput.value).toBe('my-key');
+  });
+
+  it('clears a save error once the form is changed again', async () => {
+    const { ApiError } = await import('@/lib/api');
+    createMutate = vi.fn((_input, opts: { onError: (e: unknown) => void }) =>
+      opts.onError(new ApiError('A role with this key already exists.', 'ROLE_KEY_TAKEN')),
+    );
+    openEditor('QA Lead', 'Duplicate');
+    click(buttonWith('Save'));
+    expect(text()).toContain('already');
+
+    const keyInput = document.body.querySelector('#role-key') as HTMLInputElement;
+    act(() => setValue(keyInput, 'qa-lead-new'));
+    expect(text()).not.toContain('already');
+  });
+
+  it('brings a save error into view', async () => {
+    const { ApiError } = await import('@/lib/api');
+    const scrolled = vi.fn();
+    Element.prototype.scrollIntoView = scrolled;
+    createMutate = vi.fn((_input, opts: { onError: (e: unknown) => void }) =>
+      opts.onError(new ApiError('nope', 'ROLE_ESCALATION')),
+    );
+    openEditor('QA Lead', 'Duplicate');
+    click(buttonWith('Save'));
+    expect(scrolled).toHaveBeenCalled();
+  });
+
   it('shows no key field when editing — an existing key is frozen', () => {
     openEditor('QA Lead');
     expect(document.body.querySelector('#role-key')).toBeNull();
+  });
+});
+
+describe('AdminRolesPage — deleting a role', () => {
+  function openDelete(roleName: string) {
+    render();
+    const index = roles.findIndex((r) => r.name === roleName);
+    const deletes = buttons().filter((b) => (b.textContent ?? '').includes('Delete'));
+    click(deletes[index]);
+  }
+
+  // QA 2026-10-14 (H2): the replacement picker defaulted to the first role in
+  // the list — Admin — so one hurried click promoted every member to Admin.
+  it('preselects no replacement and keeps Delete disabled until one is chosen', () => {
+    const qa = roles[1];
+    const before = qa.userCount;
+    qa.userCount = 1;
+    try {
+      openDelete('QA Lead');
+      // Nothing chosen: no role name appears in the picker.
+      expect(text()).not.toMatch(/Choose the role they move to\.Administrator/);
+      const confirm = buttons().filter((b) => (b.textContent ?? '') === 'Delete').pop();
+      expect(confirm?.disabled).toBe(true);
+      expect(deleteMutate).not.toHaveBeenCalled();
+    } finally {
+      qa.userCount = before;
+    }
+  });
+
+  it('says "1 member", not "1 members"', () => {
+    const qa = roles[1];
+    const before = qa.userCount;
+    qa.userCount = 1;
+    try {
+      openDelete('QA Lead');
+      expect(text()).not.toContain('1 members');
+      expect(text()).toContain('1 member holds this role');
+    } finally {
+      qa.userCount = before;
+    }
   });
 });

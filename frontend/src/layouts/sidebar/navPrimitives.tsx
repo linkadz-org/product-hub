@@ -380,8 +380,10 @@ export function SidebarCreateMenu({
   onNewTeam: () => void;
   onNavigate: () => void;
 }) {
-  const { canManageDelivery } = useAuth();
+  const { canManageDelivery, canCreateTask } = useAuth();
   const navigate = useNavigate();
+  // Nothing this person may create from here — no empty menu behind a "+".
+  if (!canCreateTask && !canManageDelivery) return null;
   return (
     <Menu
       align="right"
@@ -396,15 +398,19 @@ export function SidebarCreateMenu({
         </span>
       }
       items={[
-        {
-          label: t('tasks.new'),
-          icon: <Icon name="tasks" size={16} />,
-          closeOnSelect: true,
-          onClick: () => {
-            navigate('/tasks/new');
-            onNavigate();
-          },
-        },
+        ...(canCreateTask
+          ? [
+              {
+                label: t('tasks.new'),
+                icon: <Icon name="tasks" size={16} />,
+                closeOnSelect: true,
+                onClick: () => {
+                  navigate('/tasks/new');
+                  onNavigate();
+                },
+              },
+            ]
+          : []),
         ...(canManageDelivery
           ? [
               {

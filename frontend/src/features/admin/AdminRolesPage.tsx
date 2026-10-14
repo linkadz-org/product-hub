@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Copy, Lock, Pencil, Trash2, TriangleAlert } from 'lucide-react';
 import {
   Alert,
@@ -51,6 +51,15 @@ function memberLabel(n: number): string {
   if (n === 0) return t('roles.noMembers');
   if (n === 1) return t('roles.member');
   return t('roles.members').replace('{n}', String(n));
+}
+
+/**
+ * A role is within the caller's reach when they hold every permission it
+ * holds — the same rule the API applies (`assertWithinReach`). Outside it, the
+ * API refuses any edit, duplicate or delete, so the buttons say so up front.
+ */
+function inReach(role: RoleDto, has: (p: Permission) => boolean): boolean {
+  return role.permissions.every((p) => has(p as Permission));
 }
 
 /**
@@ -162,7 +171,31 @@ function RoleEditorDialog({ role, mode, roles, onClose }: EditorProps) {
   const [key, setKey] = useState(() =>
     duplicating ? suggestRoleKey(role.name, roles.map((r) => r.key)) : role.key,
   );
+  // The suggested key follows the name until someone types in the key field;
+  // after that it is theirs.
+  const [keyTouched, setKeyTouched] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const errorRef = useRef<HTMLDivElement>(null);
+
+  // The error renders at the top of a long dialog, usually scrolled out of
+  // sight when Save is pressed — without this, Save looks like it did nothing.
+  useEffect(() => {
+    if (error) errorRef.current?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' });
+  }, [error]);
+
+  function changeName(value: string) {
+    setName(value);
+    setError(null);
+    if (duplicating && !keyTouched) {
+      setKey(suggestRoleKey(value, roles.map((r) => r.key)));
+    }
+  }
+
+  function changeKey(value: string) {
+    setKey(value);
+    setKeyTouched(true);
+    setError(null);
+  }
 
   /** Everything the dialog opened with — name, description and levels alike. */
   function discard() {
@@ -170,6 +203,7 @@ function RoleEditorDialog({ role, mode, roles, onClose }: EditorProps) {
     setDescription(role.description);
     setSelection(toLevels(role.permissions));
     setKey(duplicating ? suggestRoleKey(role.name, roles.map((r) => r.key)) : role.key);
+    setKeyTouched(false);
     setError(null);
   }
 
@@ -183,10 +217,12 @@ function RoleEditorDialog({ role, mode, roles, onClose }: EditorProps) {
   const lockout = !duplicating && wouldLockOut(roles, role.key, permissions);
 
   function setLevel(areaKey: string, level: number) {
+    setError(null);
     setSelection((s) => ({ ...s, levels: { ...s.levels, [areaKey]: level } }));
   }
 
   function setSwitch(permission: string, on: boolean) {
+    setError(null);
     setSelection((s) => ({ ...s, switches: { ...s.switches, [permission]: on } }));
   }
 
@@ -258,21 +294,23 @@ function RoleEditorDialog({ role, mode, roles, onClose }: EditorProps) {
         )}
 
         {error && (
-          <Alert variant="destructive">
-            <AlertDescription>{error}</AlertDescription>
-          </Alert>
+          <div ref={errorRef}>
+            <Alert variant="destructive">
+              <AlertDescription>{error}</AlertDescription>
+            </Alert>
+          </div>
         )}
 
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label={t('roles.name')} htmlFor="role-name">
-            <Input id="role-name" value={name} onChange={(e) => setName(e.target.value)} />
+            <Input id="role-name" value={name} onChange={(e) => changeName(e.target.value)} />
           </Field>
           {duplicating && (
             <Field label={t('roles.key')} htmlFor="role-key">
               <Input
                 id="role-key"
                 value={key}
-                onChange={(e) => setKey(e.target.value)}
+                onChange={(e) => changeKey(e.target.value)}
                 spellCheck={false}
               />
               <p className="text-xs text-muted-foreground">{t('roles.keyHint')}</p>
@@ -284,7 +322,10 @@ function RoleEditorDialog({ role, mode, roles, onClose }: EditorProps) {
               rows={2}
               value={description}
               placeholder={t('roles.descriptionHint')}
-              onChange={(e) => setDescription(e.target.value)}
+              onChange={(e) => {
+                setDescription(e.target.value);
+                setError(null);
+              }}
             />
           </Field>
         </div>
@@ -326,7 +367,7 @@ function RoleEditorDialog({ role, mode, roles, onClose }: EditorProps) {
                 key={s.permission}
                 className="flex cursor-pointer items-center justify-between gap-3 text-sm"
               >
-                <span className="min-w-0 truncate">{t(permissionLabelKey(s.permission))}</span>
+                <span className="min-w-0">{t(permissionLabelKey(s.permission))}</span>
                 <Switch
                   checked={!!selection.switches[s.permission]}
                   onCheckedChange={(on) => setSwitch(s.permission, on)}
@@ -360,9 +401,10 @@ function RoleEditorDialog({ role, mode, roles, onClose }: EditorProps) {
                       <Checkbox
                         className="mt-0.5 shrink-0"
                         checked={permissions.includes(p)}
-                        onCheckedChange={(on) =>
-                          setSelection((s) => toggleRawPermission(s, p, on === true))
-                        }
+                        onCheckedChange={(on) => {
+                          setError(null);
+                          setSelection((s) => toggleRawPermission(s, p, on === true));
+                        }}
                       />
                       <PermissionLabel permission={p} />
                     </label>
@@ -404,8 +446,13 @@ function DeleteRoleDialog({
   onClose: () => void;
 }) {
   const remove = useDeleteRole();
-  const others = roles.filter((r) => r.key !== role.key);
-  const [replacement, setReplacement] = useState(others[0]?.key ?? '');
+  const { has } = useAuth();
+  // Only roles the caller could have granted — moving members onto a role is
+  // granting it, and the API refuses one outside their reach.
+  const others = roles.filter((r) => r.key !== role.key && inReach(r, has));
+  // Nothing preselected. Defaulting to the first role in the list meant Admin,
+  // so one hurried click promoted every member of the deleted role to Admin.
+  const [replacement, setReplacement] = useState('');
   const [error, setError] = useState<string | null>(null);
   const needsReplacement = role.userCount > 0;
 
@@ -433,7 +480,11 @@ function DeleteRoleDialog({
           <Button variant="secondary" onClick={onClose} disabled={remove.isPending}>
             {t('common.cancel')}
           </Button>
-          <Button variant="destructive" onClick={confirm} disabled={remove.isPending}>
+          <Button
+            variant="destructive"
+            onClick={confirm}
+            disabled={remove.isPending || (needsReplacement && !replacement)}
+          >
             {t('common.delete')}
           </Button>
         </div>
@@ -444,14 +495,21 @@ function DeleteRoleDialog({
         {needsReplacement && (
           <Field label={t('roles.replacement')}>
             <p className="mb-2 text-xs text-muted-foreground">
-              {t('roles.deleteInUse').replace('{n}', String(role.userCount))}
+              {role.userCount === 1
+                ? t('roles.deleteInUseOne')
+                : t('roles.deleteInUse').replace('{n}', String(role.userCount))}
             </p>
-            <Select
-              value={replacement}
-              onValueChange={setReplacement}
-              options={others.map((r) => ({ value: r.key, label: r.name }))}
-              aria-label={t('roles.replacement')}
-            />
+            {others.length === 0 ? (
+              <p className="text-xs text-warning">{t('roles.noReplacement')}</p>
+            ) : (
+              <Select
+                value={replacement}
+                onValueChange={setReplacement}
+                placeholder={t('roles.chooseReplacement')}
+                options={others.map((r) => ({ value: r.key, label: r.name }))}
+                aria-label={t('roles.replacement')}
+              />
+            )}
           </Field>
         )}
         {error && (
@@ -488,6 +546,7 @@ export function AdminRolesPage() {
   if (!canManageRoles) {
     return (
       <CenteredPageLayout>
+        <PageHeader title={t('roles.title')} />
         <div className="rounded-xl border border-dashed p-8 text-center text-muted-foreground">
           {t('roles.adminsOnly')}
         </div>
@@ -517,7 +576,10 @@ export function AdminRolesPage() {
             <p className="py-6 text-center text-sm text-muted-foreground">{t('roles.empty')}</p>
           ) : (
             <div className="divide-y rounded-xl border">
-              {roles.map((role) => (
+              {roles.map((role) => {
+                const reachable = inReach(role, has);
+                const lockedTitle = reachable ? undefined : t('roles.outOfReach');
+                return (
                 <div
                   key={role.key}
                   className="flex flex-col gap-3 p-3 sm:flex-row sm:items-center sm:justify-between"
@@ -537,6 +599,8 @@ export function AdminRolesPage() {
                     <Button
                       size="sm"
                       variant="secondary"
+                      disabled={!reachable}
+                      title={lockedTitle}
                       onClick={() => setEditing({ role, mode: 'edit' })}
                     >
                       <Pencil className="mr-1.5 size-3.5" />
@@ -545,6 +609,8 @@ export function AdminRolesPage() {
                     <Button
                       size="sm"
                       variant="ghost"
+                      disabled={!reachable}
+                      title={lockedTitle}
                       onClick={() => setEditing({ role, mode: 'duplicate' })}
                     >
                       <Copy className="mr-1.5 size-3.5" />
@@ -557,8 +623,8 @@ export function AdminRolesPage() {
                       size="sm"
                       variant="ghost"
                       className="text-muted-foreground hover:text-destructive"
-                      disabled={!role.isDeletable}
-                      title={role.isDeletable ? undefined : t('roles.deleteSystemLocked')}
+                      disabled={!role.isDeletable || !reachable}
+                      title={role.isDeletable ? lockedTitle : t('roles.deleteSystemLocked')}
                       onClick={() => setDeleting(role)}
                     >
                       <Trash2 className="size-3.5" />
@@ -566,7 +632,8 @@ export function AdminRolesPage() {
                     </Button>
                   </div>
                 </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </CardContent>

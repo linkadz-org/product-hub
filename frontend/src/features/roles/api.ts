@@ -119,6 +119,9 @@ const ROLE_ERROR_KEYS: Record<string, I18nKey> = {
   // Nobody may grant a permission they do not hold themselves — the rule that
   // stops "Workspace settings" being a back door to every other permission.
   ROLE_ESCALATION: 'roles.error.ROLE_ESCALATION',
+  // ...and nobody may change a role that holds what they lack — the half that
+  // stops a lesser role hollowing out `admin`.
+  ROLE_OUT_OF_REACH: 'roles.error.ROLE_OUT_OF_REACH',
 };
 
 export function roleErrorMessage(error: unknown): string {

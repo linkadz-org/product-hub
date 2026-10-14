@@ -143,6 +143,22 @@ describe('deriveGates — which permission each gate reads', () => {
     }
   });
 
+  // QA 2026-10-14: a "tasks only" role saw New bug, filed one, and landed on
+  // "Bug not found"; Guest saw both buttons and met a raw permission error.
+  // Creating a kind needs issue.write AND the read permission for that kind —
+  // the same rule the API enforces.
+  it('canCreateBug needs issue.write and issue.read.bug together', () => {
+    expect(deriveGates([Permission.ISSUE_WRITE, Permission.ISSUE_READ_BUG]).canCreateBug).toBe(true);
+    expect(deriveGates([Permission.ISSUE_WRITE, Permission.ISSUE_READ_TASK]).canCreateBug).toBe(false);
+    expect(deriveGates([Permission.ISSUE_READ_BUG]).canCreateBug).toBe(false);
+  });
+
+  it('canCreateTask needs issue.write and issue.read.task together', () => {
+    expect(deriveGates([Permission.ISSUE_WRITE, Permission.ISSUE_READ_TASK]).canCreateTask).toBe(true);
+    expect(deriveGates([Permission.ISSUE_WRITE, Permission.ISSUE_READ_BUG]).canCreateTask).toBe(false);
+    expect(deriveGates([Permission.ISSUE_READ_TASK]).canCreateTask).toBe(false);
+  });
+
   it('there is no isAdmin gate, and no role string reaches deriveGates', () => {
     // It was the last gate that read the role key. Collapsing it onto any one
     // permission would have handed every holder of that permission all the

@@ -177,7 +177,7 @@ export type IssueScope = 'all' | 'mine';
  * - `/issues/me` (`scope="mine"`) — only what's assigned to me.
  */
 export function IssuesPage({ scope }: { scope: IssueScope }) {
-  const { user, has, canEditDelivery: canWrite } = useAuth();
+  const { user, has, canEditDelivery: canWrite, canCreateTask, canCreateBug } = useAuth();
   const isAll = scope === 'all';
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
@@ -278,6 +278,8 @@ export function IssuesPage({ scope }: { scope: IssueScope }) {
   // Both kinds open their own full create page, carrying the column when added
   // from one. Neither carries a team: this board spans teams, so a new issue
   // lands in the workspace default — which is what it already did.
+  // `issue.write` plus the read permission for the kind this board creates.
+  const canCreate = isBug ? canCreateBug : canCreateTask;
   const openCreate = (status?: string) => {
     const base = isBug ? '/bugs/new' : '/tasks/new';
     navigate(status ? `${base}?status=${encodeURIComponent(status)}` : base);
@@ -422,7 +424,7 @@ export function IssuesPage({ scope }: { scope: IssueScope }) {
         ],
       }}
       actions={
-        canWrite ? (
+        canCreate ? (
           <Button onClick={() => openCreate()}>+ {isBug ? t('bugs.new') : t('tasks.new')}</Button>
         ) : undefined
       }
@@ -440,7 +442,7 @@ export function IssuesPage({ scope }: { scope: IssueScope }) {
           <p className="text-muted-foreground">
             {isAll ? t('issues.emptyAll') : isBug ? t('bugs.empty') : t('tasks.none')}
           </p>
-          {canWrite && (
+          {canCreate && (
             <Button size="sm" className="mt-3" onClick={() => openCreate()}>
               {isBug ? t('bugs.new') : t('tasks.new')}
             </Button>
@@ -490,7 +492,7 @@ export function IssuesPage({ scope }: { scope: IssueScope }) {
                 )
               : undefined
           }
-          onColumnAdd={canWrite ? (col) => openCreate(col.key) : undefined}
+          onColumnAdd={canCreate ? (col) => openCreate(col.key) : undefined}
           addLabel={isBug ? t('bugs.addToColumn') : t('tasks.addToColumn')}
         />
       ) : view === 'list' ? (

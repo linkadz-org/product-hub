@@ -20,6 +20,7 @@ import { formatDateTime, timeAgo } from '@/lib/format';
 import { t } from '@/i18n';
 import { PageHeader } from '@/layouts/headers/PageHeader';
 import { Permission, ROLE_LABEL, Role } from '@/types/enums';
+import { roleOptionsFor } from '@/lib/roleLabel';
 import { useDeleteUser, useSetUserActive, useUpdateUser, useUsers } from '@/features/users/api';
 import { useRoles } from '@/features/roles/api';
 import { InvitePersonDialog } from '@/features/users/InvitePersonDialog';
@@ -79,9 +80,10 @@ export function AdminPeoplePage() {
    * move them onto whichever option merely looks selected.
    */
   function roleOptions(current: string) {
-    const base = tenantRoles?.length
-      ? tenantRoles.map((r) => ({ value: r.key, label: r.name }))
-      : Object.values(Role).map((r) => ({ value: r as string, label: ROLE_LABEL[r] }));
+    if (tenantRoles?.length) return roleOptionsFor(current, tenantRoles);
+    // Without settings.manage the tenant's roles can't be fetched; the
+    // built-ins are the best list there is, and an unknown key stays as-is.
+    const base = Object.values(Role).map((r) => ({ value: r as string, label: ROLE_LABEL[r] }));
     return base.some((o) => o.value === current)
       ? base
       : [{ value: current, label: ROLE_LABEL[current] ?? current }, ...base];

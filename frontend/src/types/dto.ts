@@ -78,6 +78,9 @@ export interface UserDto {
    *  custom role may appear here, so don't assume it is one of the five `Role`
    *  values. */
   role: string;
+  /** The role's display name — only `/auth/me` sends it (see `MeDto`). Null
+   *  when the role no longer exists; absent on every other user payload. */
+  roleName?: string | null;
   /** Avatar image URL, or null/absent for the initials fallback. */
   avatarUrl?: string | null;
   /** False when the account is suspended: it cannot sign in and resolves no
@@ -119,6 +122,9 @@ export interface MeDto {
   createdAt: string;
   updatedAt: string;
   permissions: string[];
+  /** The role's display name; null when the role key no longer exists in the
+   *  tenant (the account then resolves no permissions). */
+  roleName: string | null;
 }
 
 /** Flat project shape — mirrors the backend `ProjectResponseDto`. Dashboard-card

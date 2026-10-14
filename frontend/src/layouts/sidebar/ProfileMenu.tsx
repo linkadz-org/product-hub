@@ -13,7 +13,7 @@ import { NAV_FOOTER_CELL } from '@/layouts/sidebar/navPrimitives';
 import { PROFILE_NAV_ITEMS } from '@/layouts/sidebar/classicMenuConfig';
 import { navVisible } from '@/layouts/sidebar/menuConfig';
 import { cn } from '@/lib/utils';
-import { ROLE_LABEL } from '@/types/enums';
+import { roleDisplayName } from '@/lib/roleLabel';
 import { getLocale, LOCALES, setLocale, t } from '@/i18n';
 
 /** A row in the menu's link list — the same rhythm as the sidebar's own rows. */
@@ -133,7 +133,7 @@ export function ProfileMenu({
             >
               <span className="truncate text-[12px] font-medium text-foreground">{user.name}</span>
               <span className="truncate text-[10px] text-muted-foreground">
-                {ROLE_LABEL[user.role] ?? user.role}
+                {roleDisplayName(user.role, user.roleName)}
               </span>
             </span>
           </button>
@@ -157,7 +157,7 @@ export function ProfileMenu({
               />
               <div className="min-w-0">
                 <p className="truncate text-sm font-semibold text-foreground">{user.name}</p>
-                <p className="truncate text-xs text-muted-foreground">{ROLE_LABEL[user.role] ?? user.role}</p>
+                <p className="truncate text-xs text-muted-foreground">{roleDisplayName(user.role, user.roleName)}</p>
               </div>
             </div>
 
