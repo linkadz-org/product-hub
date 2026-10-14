@@ -64,6 +64,10 @@ const MAY_NAME_A_ROLE: readonly string[] = [
   'backend/src/application/users/dtos/create-user.dto.ts',
   'backend/src/application/users/domain/entities/user.entity.ts',
   'backend/src/infrastructure/users/entities/user.schema.ts',
+  // The audience a webhook saved before audiences existed is read as. A
+  // default, not a decision: what the hook may carry is still resolved from
+  // that role's permissions, and a deleted role sends nothing.
+  'backend/src/application/app-settings/domain/webhook.types.ts',
 ];
 
 describe('no authorization decision reads a role name', () => {

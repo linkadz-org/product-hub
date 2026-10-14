@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { IUsecaseExecute } from '@core/interfaces';
+import { IUsecaseExecute, Permission } from '@core/interfaces';
 import { Result } from '@shared/logic/result';
 import { MintedRef, sequentialRef } from '@module-shared/utils/sequential-ref.util';
 import { CounterService } from '@module-shared/services/counter.service';
@@ -226,7 +226,7 @@ export class CreateIssueUseCase
         ]
           .filter(Boolean)
           .join('\n'),
-        { link: `/bugs/${issue.shortId}` },
+        { requires: [Permission.ISSUE_READ_BUG], link: `/bugs/${issue.shortId}` },
       );
       if (assignees.length) {
         await this.notifier.notify(
@@ -234,7 +234,11 @@ export class CreateIssueUseCase
           WebhookEvent.BUG_ASSIGNED,
           [`📌 Bug assigned: ${issue.title}`, `Status: ${issue.status}`].join('\n'),
           // @-pings every assignee whose chat id is mapped.
-          { mentionUserIds: assignees.map((a) => a.id), link: `/bugs/${issue.shortId}` },
+          {
+            requires: [Permission.ISSUE_READ_BUG],
+            mentionUserIds: assignees.map((a) => a.id),
+            link: `/bugs/${issue.shortId}`,
+          },
         );
       }
     }

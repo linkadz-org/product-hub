@@ -102,6 +102,21 @@ export class PermissionResolver implements IPermissionResolver {
   }
 
   /**
+   * The permissions a role key carries, for an audience that is a role rather
+   * than a person (a webhook's channel). Not cached; empty — deny all — when
+   * the role is gone or can't be loaded.
+   */
+  async permissionsForRole(tenantId: string, roleKey: string): Promise<Set<Permission>> {
+    if (!tenantId || !roleKey) return emptyPermissionSet();
+    try {
+      const role = await this.roles.findByKey(tenantId, roleKey);
+      return role ? new Set(role.permissions as Permission[]) : emptyPermissionSet();
+    } catch {
+      return emptyPermissionSet();
+    }
+  }
+
+  /**
    * The display name of a role key, or null when the tenant has no such role.
    * Not cached and not an authorization answer — it labels the role a person
    * is on, and tells them when that role is gone.

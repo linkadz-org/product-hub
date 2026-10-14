@@ -9,6 +9,7 @@ import { t, type I18nKey } from '@/i18n';
 const FRIENDLY: Record<string, I18nKey> = {
   PERMISSION_DENIED: 'errors.permissionDenied',
   ISSUE_KIND_NOT_READABLE: 'errors.issueKindNotReadable',
+  WEBHOOK_AUDIENCE_UNKNOWN: 'settings.webhookAudienceMissing',
 };
 
 export function friendlyErrorMessage(code: string | undefined, message: string): string {

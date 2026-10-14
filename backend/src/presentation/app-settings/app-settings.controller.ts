@@ -99,6 +99,12 @@ export class AppSettingsController {
     @Body() dto: UpdateWebhooksDto,
   ): Promise<AppSettingsResponseDto> {
     const result = await this.updateWebhooks.execute({ tenantId: auth.tenantId, dto });
+    if (result.isFailure) {
+      throw new BadRequestException({
+        message: 'Choose a role for each channel — one of this workspace’s roles.',
+        code: result.error,
+      });
+    }
     return this.present(result.getValue());
   }
 

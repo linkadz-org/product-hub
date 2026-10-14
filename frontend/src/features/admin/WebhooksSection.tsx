@@ -11,6 +11,7 @@ import {
   Combobox,
   Field,
   Input,
+  Select,
   Skeleton,
   Switch,
 } from '@/components/ui';
@@ -29,6 +30,8 @@ import type { WebhookConfig, WebhookMemberMapping } from '@/types/dto';
 import { useSettings, useUpdateWebhooks } from '@/features/settings/api';
 import { useUsers } from '@/features/users/api';
 import { useAuth } from '@/lib/auth';
+import { roleOptionsFor } from '@/lib/roleLabel';
+import { useRoles } from '@/features/roles/api';
 
 /** Provider brand name + descriptive copy shown in the card header. */
 const PROVIDER_META: Record<WebhookProvider, { name: string; descKey: I18nKey }> = {
@@ -56,6 +59,9 @@ function emptyHook(provider: WebhookProvider): WebhookConfig {
     events: [],
     enabled: false,
     memberMappings: [],
+    // No default: which role stands for a chat is the admin's call, and a
+    // preselected one would be a guess about who is reading.
+    audienceRole: '',
   };
 }
 
@@ -79,6 +85,21 @@ function isBlank(h: WebhookConfig): boolean {
     !h.chatId?.trim() &&
     !(h.memberMappings?.length ?? 0)
   );
+}
+
+/**
+ * The providers whose switched-on hook has no usable audience — none chosen,
+ * or a role this workspace no longer has. The API refuses both; the page
+ * blocks Save first and says why. A switched-off hook may wait: its picker is
+ * hidden until it is turned on.
+ */
+export function hooksMissingAudience(
+  hooks: WebhookConfig[],
+  roleKeys: readonly string[],
+): WebhookProvider[] {
+  return hooks
+    .filter((h) => h.enabled && !roleKeys.includes(h.audienceRole))
+    .map((h) => h.provider);
 }
 
 /** Trim fields and drop half-filled member rows before saving. */
@@ -109,6 +130,7 @@ export function WebhooksSection() {
   const { data, isLoading } = useSettings();
   const { data: users } = useUsers({ limit: 100 }, has(Permission.USER_READ));
   const save = useUpdateWebhooks();
+  const { data: roles, isLoading: rolesLoading } = useRoles(has(Permission.SETTINGS_MANAGE));
   const [byProvider, setByProvider] = useState<ByProvider>(() => seed([]));
   // Snapshot of the last-saved state, captured at seed time. A fresh seed() can't
   // serve as the baseline because emptyHook() mints a random id each call, which
@@ -176,6 +198,14 @@ export function WebhooksSection() {
       [p]: { ...s[p], memberMappings: (s[p].memberMappings ?? []).filter((_, idx) => idx !== i) },
     }));
   }
+
+  const roleKeys = useMemo(() => (roles ?? []).map((r) => r.key), [roles]);
+  const missingAudience = rolesLoading
+    ? []
+    : hooksMissingAudience(
+        WEBHOOK_PROVIDERS.map((p) => byProvider[p]),
+        roleKeys,
+      );
 
   function onSave() {
     const hooks = WEBHOOK_PROVIDERS.map((p) => byProvider[p])
@@ -270,6 +300,25 @@ export function WebhooksSection() {
                       </p>
                     </div>
                   )}
+
+                  {/* Audience */}
+                  <Field label={t('settings.webhookAudience')} htmlFor={`${provider}-audience`}>
+                    <Select
+                      id={`${provider}-audience`}
+                      value={hook.audienceRole}
+                      onValueChange={(v) => patch(provider, { audienceRole: v })}
+                      placeholder={t('settings.webhookAudiencePlaceholder')}
+                      aria-invalid={missingAudience.includes(provider)}
+                      options={
+                        hook.audienceRole
+                          ? roleOptionsFor(hook.audienceRole, roles ?? [])
+                          : (roles ?? []).map((r) => ({ value: r.key, label: r.name }))
+                      }
+                    />
+                    <p className="mt-1.5 text-xs text-muted-foreground">
+                      {t('settings.webhookAudienceHint')}
+                    </p>
+                  </Field>
 
                   {/* Notifications */}
                   <div className="space-y-3">
@@ -375,8 +424,15 @@ export function WebhooksSection() {
         })
       )}
 
-      <div className="flex justify-end">
-        <Button onClick={onSave} loading={save.isPending} disabled={isLoading || !dirty}>
+      <div className="flex flex-wrap items-center justify-end gap-3">
+        {dirty && missingAudience.length > 0 && (
+          <p className="text-sm text-destructive">{t('settings.webhookAudienceMissing')}</p>
+        )}
+        <Button
+          onClick={onSave}
+          loading={save.isPending}
+          disabled={isLoading || !dirty || missingAudience.length > 0}
+        >
           {t('settings.saveWebhooks')}
         </Button>
       </div>

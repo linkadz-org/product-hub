@@ -89,6 +89,15 @@ export class WebhookConfigDto {
   @ValidateNested({ each: true })
   @Type(() => WebhookMemberMappingDto)
   memberMappings?: WebhookMemberMappingDto[];
+
+  @ApiProperty({
+    example: 'qa-team',
+    description:
+      'Role key that stands for the people in this channel; a message is sent only when this role may read it. Required to switch the hook on.',
+  })
+  @IsString()
+  @MaxLength(64)
+  audienceRole: string;
 }
 
 export class UpdateWebhooksDto {

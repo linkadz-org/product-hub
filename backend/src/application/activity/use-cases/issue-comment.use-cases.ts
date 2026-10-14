@@ -75,8 +75,9 @@ export class CreateIssueCommentUseCase
     await this.comments.append(comment);
 
     // Best-effort @mention ping to the workspace's chat channels; the link routes
-    // by kind so it opens the right board.
-    if (comment.mentions.length) {
+    // by kind so it opens the right board. Never for a personal task — it is
+    // private to its owner, and a channel is not.
+    if (comment.mentions.length && !issue.isPersonal) {
       // Chat channels take text, not HTML — flatten the body or the ping shows
       // the raw markup (`&nbsp;<br><span class="rte-mention">`).
       const snippet = plainSnippet(comment.body, 280);
@@ -87,6 +88,7 @@ export class CreateIssueCommentUseCase
           .filter(Boolean)
           .join('\n'),
         {
+          requires: [isBug ? Permission.ISSUE_READ_BUG : Permission.ISSUE_READ_TASK],
           mentionUserIds: comment.mentions,
           link: `${isBug ? '/bugs' : '/tasks'}/${issue.shortId}`,
         },

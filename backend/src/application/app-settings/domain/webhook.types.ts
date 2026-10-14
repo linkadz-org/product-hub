@@ -47,9 +47,26 @@ export interface WebhookConfig {
   events: WebhookEvent[];
   enabled: boolean;
   memberMappings?: WebhookMemberMapping[];
+  /**
+   * The role key that stands for the people in this channel. A message goes out
+   * only when this role may read what it describes — a bug to a channel whose
+   * role can't read bugs is never sent. A missing or deleted role sends nothing.
+   * Empty means "not chosen yet", allowed only while the hook is switched off.
+   */
+  audienceRole: string;
 }
 
-/** Back-fill `provider` for hooks stored before the field existed (all Lark). */
+/** What a hook saved before `audienceRole` existed is read as: it already
+ *  carried everything, so nothing changes on deploy until an admin narrows it. */
+export const LEGACY_WEBHOOK_AUDIENCE = 'admin';
+
+/** Back-fill fields for hooks stored before they existed: `provider` (all
+ *  Lark) and `audienceRole` (see {@link LEGACY_WEBHOOK_AUDIENCE}). */
 export function normalizeWebhook(hook: WebhookConfig): WebhookConfig {
-  return { ...hook, provider: hook.provider ?? WebhookProvider.LARK };
+  return {
+    ...hook,
+    provider: hook.provider ?? WebhookProvider.LARK,
+    // `??`, not `||`: an empty audience is a choice not yet made, not a legacy hook.
+    audienceRole: hook.audienceRole ?? LEGACY_WEBHOOK_AUDIENCE,
+  };
 }

@@ -115,6 +115,7 @@ export class CreateDocCommentUseCase
           .filter(Boolean)
           .join('\n'),
         {
+          requires: [Permission.DOC_READ],
           mentionUserIds: comment.mentions,
           link: `/docs/${docId}/${pageId}?comment=${comment.id.toString()}`,
         },

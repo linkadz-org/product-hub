@@ -823,6 +823,9 @@ export interface WebhookConfig {
   events: WebhookEvent[];
   enabled: boolean;
   memberMappings?: WebhookMemberMapping[];
+  /** Role key standing for the people in this channel: a message is sent only
+   *  when this role may read what it describes. */
+  audienceRole: string;
 }
 
 // ── Teams ────────────────────────────────────────────────────────────────────

@@ -261,7 +261,7 @@ the permission catalogue is now copied into it verbatim under
 
 ---
 
-## 9. Two blind spots in the model
+## 9. Blind spots in the model
 
 Neither is a bug in the permission system; both are things it structurally
 cannot express, and worth knowing before relying on it.
@@ -270,9 +270,18 @@ cannot express, and worth knowing before relying on it.
   `uploads/<date>/<uuid-v4>-<name>`, unsigned and permanent. It is unguessable,
   but whoever holds the URL can read the file, forever — so `issue.read.bug`
   protects a bug's record and not the screenshot inside it.
-- **Outbound chat notifications leave the model.** Webhooks post to a Lark or
-  Telegram channel whose membership has nothing to do with these 44
-  permissions.
+- **Outbound chat notifications — closed by an audience role.** A Lark or
+  Telegram channel's membership is invisible to the app, so each webhook names
+  a role that stands for the people in it (Settings → Webhooks → *Who is in
+  this channel*). Every message states the read permission its content needs
+  (`issue.read.bug` for a new or assigned bug; the issue's kind, `doc.read` or
+  `roadmap.read` for a mention), and is sent only when that role holds it.
+  Mentions on a personal task are never sent. A switched-on hook must name a
+  role that exists (`WEBHOOK_AUDIENCE_UNKNOWN` otherwise); a hook whose role is
+  later deleted sends nothing. Hooks saved before this existed are read as
+  `admin`, so nothing changes on deploy until an admin narrows them. What the
+  app still can't check is that the role you picked matches who is really in
+  the chat — that part is the admin's word.
 
 ---
 

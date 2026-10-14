@@ -87,7 +87,11 @@ export class CreateRoadmapItemCommentUseCase
         [`💬 ${authorName} mentioned you on: ${item.title}`, snippet ? `“${snippet}”` : '']
           .filter(Boolean)
           .join('\n'),
-        { mentionUserIds: comment.mentions, link: `/roadmaps/${roadmapId}/items/${itemId}` },
+        {
+          requires: [Permission.ROADMAP_READ],
+          mentionUserIds: comment.mentions,
+          link: `/roadmaps/${roadmapId}/items/${itemId}`,
+        },
       );
     }
 
