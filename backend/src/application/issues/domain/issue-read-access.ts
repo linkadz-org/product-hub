@@ -17,6 +17,17 @@ import { IssueKind } from './enums/issue.enums';
  */
 export const ALL_ISSUE_KINDS: readonly IssueKind[] = [IssueKind.TASK, IssueKind.BUG];
 
+/**
+ * Refusal for creating an issue of a kind the caller may not read. Unlike the
+ * read and update refusals this is not disguised as "not found": nothing
+ * exists yet, so there is no existence to protect, and the caller needs to
+ * know *why* the button did not work.
+ */
+export const ISSUE_KIND_NOT_READABLE =
+  'Your role cannot view this kind of issue, so it cannot create one either. ' +
+  'Ask a workspace admin for access.';
+export const ISSUE_KIND_NOT_READABLE_CODE = 'ISSUE_KIND_NOT_READABLE';
+
 /** Which kinds this permission set may read — `[]` when neither. */
 export function readableIssueKinds(permissions: ReadonlySet<Permission>): IssueKind[] {
   const kinds: IssueKind[] = [];

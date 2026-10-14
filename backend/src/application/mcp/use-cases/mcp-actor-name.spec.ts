@@ -1,7 +1,7 @@
 import { PermissionResolver } from '@application/permissions/permission-resolver.service';
 import { DEFAULT_ROLES } from '@application/roles/domain/default-roles';
 import { Result } from '@shared/logic/result';
-import { Role } from '@core/interfaces';
+import { Permission, Role } from '@core/interfaces';
 import { ApiKeyScope } from '@application/api-keys/domain/api-key.enums';
 import { IssueKind } from '@application/issues/domain/enums/issue.enums';
 import { TeamIssueType } from '@application/teams/domain/enums/team.enums';
@@ -114,6 +114,7 @@ describe('MCP writes record one actor name per key', () => {
       issuesRepo() as never,
       users() as never,
       events() as never,
+      { permissionsFor: async () => new Set([Permission.ISSUE_READ_TASK, Permission.ISSUE_READ_BUG]) } as never,
     );
     const result = await uc.execute({
       actor,

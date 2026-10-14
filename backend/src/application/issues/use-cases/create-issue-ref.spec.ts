@@ -1,3 +1,4 @@
+import { ALL_ISSUE_KINDS } from '../domain/issue-read-access';
 import { CreateIssueUseCase } from './create-issue.use-case';
 import { IssueKind } from '../domain/enums/issue.enums';
 import { UniqueEntityID } from '@core/domain';
@@ -58,6 +59,7 @@ describe('CreateIssueUseCase ref minting', () => {
         tenantId: 't1',
         createdBy: 'u1',
         createdByName: 'U',
+        readableKinds: ALL_ISSUE_KINDS,
         dto: { kind: IssueKind.TASK, title } as never,
       });
       expect(result.isSuccess).toBe(true);
@@ -76,6 +78,7 @@ describe('CreateIssueUseCase ref minting', () => {
       tenantId: 't1',
       createdBy: 'u1',
       createdByName: 'U',
+      readableKinds: ALL_ISSUE_KINDS,
       dto: { kind: IssueKind.TASK, title: 'x' } as never,
     });
 
@@ -89,6 +92,7 @@ describe('CreateIssueUseCase ref minting', () => {
       tenantId: 't1',
       createdBy: 'u1',
       createdByName: 'U',
+      readableKinds: ALL_ISSUE_KINDS,
       dto: { personal: true, title: 'mine' } as never,
     });
 
@@ -169,6 +173,7 @@ describe('CreateIssueUseCase landing team', () => {
       tenantId: 't1',
       createdBy: 'u1',
       createdByName: 'U',
+      readableKinds: ALL_ISSUE_KINDS,
       dto: { kind: IssueKind.TASK, title: 'from MCP', teamId: 'team-mobile' } as never,
     });
 
@@ -187,6 +192,7 @@ describe('CreateIssueUseCase landing team', () => {
       tenantId: 't1',
       createdBy: 'u1',
       createdByName: 'U',
+      readableKinds: ALL_ISSUE_KINDS,
       dto: { kind: IssueKind.TASK, title: 'plain', teamId: 'team-default' } as never,
     });
 
@@ -208,6 +214,7 @@ describe('CreateIssueUseCase landing team', () => {
       tenantId: 't1',
       createdBy: 'u1',
       createdByName: 'U',
+      readableKinds: ALL_ISSUE_KINDS,
       dto: { kind: IssueKind.TASK, title: 'x', teamId: 'team-mobile' } as never,
     });
 
@@ -229,6 +236,7 @@ describe('CreateIssueUseCase landing team', () => {
       tenantId: 't1',
       createdBy: 'u1',
       createdByName: 'U',
+      readableKinds: ALL_ISSUE_KINDS,
       dto: { kind: IssueKind.TASK, title: 'sprint work', teamId: 'team-mobile' } as never,
     });
 
@@ -248,6 +256,7 @@ describe('CreateIssueUseCase landing team', () => {
       tenantId: 't1',
       createdBy: 'u1',
       createdByName: 'U',
+      readableKinds: ALL_ISSUE_KINDS,
       dto: { kind: IssueKind.TASK, title: 'backlog work', teamId: 'team-mobile' } as never,
     });
 
@@ -311,6 +320,7 @@ describe('CreateIssueUseCase against a prefix change mid-create', () => {
       tenantId: 't1',
       createdBy: 'u1',
       createdByName: 'U',
+      readableKinds: ALL_ISSUE_KINDS,
       dto: { kind: IssueKind.TASK, title: 'racing', teamId: 'team-1' } as never,
     });
 

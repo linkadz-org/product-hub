@@ -18,6 +18,7 @@ import { IssueEntity } from '../domain/entities/issue.entity';
 import { ISSUE_REF_PREFIX, IssueKind } from '../domain/enums/issue.enums';
 import { IIssueRepository } from '../repositories/issue.repository';
 import { resolveIssueAssignees } from './resolve-assignees';
+import { ISSUE_KIND_NOT_READABLE, mayReadIssueOfKind } from '../domain/issue-read-access';
 
 export interface CreateIssueRequest {
   tenantId: string;
@@ -25,6 +26,12 @@ export interface CreateIssueRequest {
   createdByName: string;
   /** Defaults to USER. MCP passes API so a bot is distinguishable from a person. */
   actorType?: AuditActor;
+  /**
+   * The kinds this caller may read — required, never optional. A write gate
+   * on the split-read domain implies the read gate, creation included: a
+   * role that cannot read bugs must not file one it can never open again.
+   */
+  readableKinds: readonly IssueKind[];
   dto: CreateIssueDto;
 }
 
@@ -47,11 +54,13 @@ export class CreateIssueUseCase
     createdBy,
     createdByName,
     actorType,
+    readableKinds,
     dto,
   }: CreateIssueRequest): Promise<Result<IssueEntity>> {
     // A personal issue is always a private task (bugs are never personal).
     const kind = dto.personal ? IssueKind.TASK : dto.kind;
     const isBug = kind === IssueKind.BUG;
+    if (!mayReadIssueOfKind(readableKinds, kind)) return Result.fail(ISSUE_KIND_NOT_READABLE);
 
     // `assigneeIds` is the list; `assigneeId` is the one-person shorthand still
     // used by quick-add, MCP and the bulk bar.

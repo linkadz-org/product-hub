@@ -2,6 +2,7 @@ import {
   Body,
   Controller,
   Delete,
+  ForbiddenException,
   Get,
   Param,
   Patch,
@@ -29,7 +30,11 @@ import { QueryIssueDto } from '@application/issues/dtos/query-issue.dto';
 import { IssueResponseDto } from '@application/issues/dtos/issue.response.dto';
 import { IssueMapper } from '@application/issues/mappers';
 import { IssueKind } from '@application/issues/domain/enums/issue.enums';
-import { readableIssueKinds } from '@application/issues/domain/issue-read-access';
+import {
+  ISSUE_KIND_NOT_READABLE,
+  ISSUE_KIND_NOT_READABLE_CODE,
+  readableIssueKinds,
+} from '@application/issues/domain/issue-read-access';
 
 /**
  * The unified issues API — one endpoint for both tasks and bugs, told apart by
@@ -107,9 +112,17 @@ export class IssuesController {
       tenantId: auth.tenantId,
       createdBy: auth.userId,
       createdByName: auth.name,
+      // Creating a kind you cannot read files an issue you can never open
+      // again — the write gate implies the read gate here too.
+      readableKinds: await this.readableKinds(auth),
       dto,
     });
-    if (result.isFailure) throw new EntityNotFoundException(result.error as string);
+    if (result.isFailure) {
+      if (result.error === ISSUE_KIND_NOT_READABLE) {
+        throw new ForbiddenException({ message: ISSUE_KIND_NOT_READABLE, code: ISSUE_KIND_NOT_READABLE_CODE });
+      }
+      throw new EntityNotFoundException(result.error as string);
+    }
     return IssueMapper.toResponseDto(result.getValue());
   }
 

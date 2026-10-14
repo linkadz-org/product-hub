@@ -332,6 +332,7 @@ export class McpCreateIssueUseCase
     @Inject(IIssueRepository) private readonly issues: IIssueRepository,
     @Inject(IUserRepository) private readonly users: IUserRepository,
     @Inject(IMcpEventRepository) private readonly events: IMcpEventRepository,
+    private readonly permissions: PermissionResolver,
   ) {}
 
   async execute({
@@ -419,6 +420,7 @@ export class McpCreateIssueUseCase
       createdBy: actor.userId,
       createdByName: mcpActorName(actor, actorUser),
       actorType: AuditActor.API,
+      readableKinds: await actorReadableKinds(this.permissions, actor),
       dto: {
         kind: dto.kind,
         title: dto.title,
