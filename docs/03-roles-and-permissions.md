@@ -121,6 +121,13 @@ one without the other. That shapes several routes:
 - **A write gate implies the read gate.** If you may edit a bug you may read
   it, so the write routes check the read too. Otherwise `PATCH` with an empty
   body answers with the full record and becomes a read.
+- **Creating does too.** `POST /issues` (and MCP `create_issue`) refuses a kind
+  the caller cannot read with `ISSUE_KIND_NOT_READABLE`, a **403** — nothing
+  exists yet, so there is no existence to hide. Before this, a "tasks only"
+  role could file a bug and land on "Bug not found" for its own bug. The UI
+  reads the same rule through `canCreateTask` / `canCreateBug`
+  (`frontend/src/lib/auth.tsx`), so the New bug / New task entry points only
+  appear for a role that may create them.
 - **Deleting** follows the same rule, including over MCP: the refusal that
   lists blocking subtasks narrows the titles it names to readable kinds while
   keeping the count authoritative, so it still explains itself without naming
@@ -157,13 +164,23 @@ unreachable from the UI: `issue.delete.bug` sits above the rung that grants
 both issue reads, so a role created here always holds the reads its deletes
 imply.
 
-### Two invariants the server enforces
+### Three invariants the server enforces
 
 **Nobody may grant a permission they do not hold.** `settings.manage` is one
 switch and it gates this screen, so without this rule it would be a back door
 to the other 43 — tick everything onto your own role and hold it a moment
-later. Only *added* permissions are checked; removing one, including from your
-own role, needs no privilege. Rejection code `ROLE_ESCALATION`.
+later. Rejection code `ROLE_ESCALATION`. Granting includes *moving people*:
+assigning a user a role, and the replacement a deleted role's members move to,
+are both checked the same way.
+
+**Nobody may change a role outside their reach.** A role is within reach when
+the caller holds every permission it holds. Editing, renaming and deleting all
+require it, and so does moving a user *off* a role. Without this half, a role
+holding only `settings.manage` stripped `admin` down to one permission, and the
+real admin — now lacking what they used to hold — could not put it back: the
+workspace was recoverable only by running `migrate:default-roles:apply` on the
+server. Rejection code `ROLE_OUT_OF_REACH`. The Roles screen disables Edit,
+Duplicate and Delete on such a role and says why.
 
 **The workspace cannot lock itself out of its own settings.** Editing a role,
 deleting one, moving a user to another role and suspending a user all run
@@ -171,6 +188,17 @@ deleting one, moving a user to another role and suspending a user all run
 would leave nobody *active* holding `settings.manage`. Codes
 `ROLE_LAST_ADMIN`, plus `ROLE_SYSTEM_LOCKED` (system roles are editable, not
 deletable), `ROLE_IN_USE` and `ROLE_SELF_REPLACEMENT` for deletion.
+
+`ROLE_IN_USE` counts **every** holder, suspended ones included
+(`countAllByRoleKey`); only the last-admin check counts active holders. A
+suspended member left on a deleted role would come back, on reactivation, to
+an account with no permissions. The delete dialog preselects no replacement —
+it once defaulted to the first role in the list, Admin — and offers only roles
+the caller could grant.
+
+`GET /auth/me` returns `roleName`: the role's display name, or `null` when the
+tenant no longer has that key. The app shows the name rather than the key, and
+a `null` puts a banner on every page telling the person they have no access.
 
 Every role change — created, renamed, re-permissioned, deleted — and every
 change to a user's role is appended to the audit log, readable behind
