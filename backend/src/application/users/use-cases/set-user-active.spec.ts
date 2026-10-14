@@ -65,6 +65,9 @@ describe('SetUserActiveUseCase', () => {
       countByRoleKey: jest.fn(async (_t: string, key: string) =>
         key === 'admin' ? (opts.adminHolders ?? 2) : 0,
       ),
+      countAllByRoleKey: jest.fn(async (_t: string, key: string) =>
+        key === 'admin' ? (opts.adminHolders ?? 2) : 0,
+      ),
       reassignRole: jest.fn(async () => undefined),
     };
     const resolver = { invalidateUser: jest.fn(), invalidateTenant: jest.fn() };

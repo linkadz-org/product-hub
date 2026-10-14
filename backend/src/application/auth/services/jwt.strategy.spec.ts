@@ -21,6 +21,7 @@ function makeUsers(overrides: Partial<IPermissionUserPort> = {}): IPermissionUse
   return {
     findRoleKey: jest.fn().mockResolvedValue(Role.ADMIN),
     countByRoleKey: jest.fn(),
+    countAllByRoleKey: jest.fn(),
     reassignRole: jest.fn(),
     ...overrides,
   };

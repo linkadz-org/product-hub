@@ -77,6 +77,7 @@ describe('nobody may grant a permission they do not hold', () => {
       findRoleKey: jest.fn(async () => 'ops'),
       // admin keeps a holder so the lockout guard stays satisfied
       countByRoleKey: jest.fn(async (_t: string, key: string) => (key === 'admin' ? 1 : 1)),
+      countAllByRoleKey: jest.fn(async (_t: string, key: string) => (key === 'admin' ? 1 : 1)),
       reassignRole: jest.fn(async () => undefined),
     };
     resolver = {
@@ -134,6 +135,8 @@ describe('nobody may grant a permission they do not hold', () => {
 
   it('allows removing a permission from the caller’s own role', async () => {
     store.set('ops', role({ key: 'ops', permissions: [...OPS_HOLDS, Permission.USER_MANAGE] }));
+    // The caller holds their own role's permissions — the resolver says so too.
+    resolver.permissionsFor.mockResolvedValue(new Set<string>([...OPS_HOLDS, Permission.USER_MANAGE]));
     await expect(updateRole('ops', { permissions: [...OPS_HOLDS] })).resolves.toBeDefined();
   });
 

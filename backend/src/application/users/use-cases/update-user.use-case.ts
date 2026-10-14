@@ -7,7 +7,11 @@ import { RecordActivityUseCase } from '@application/audit-log/use-cases/record-a
 import { IPermissionUserPort, PERMISSION_USER_PORT } from '@application/permissions/permission-user.port';
 import { IRoleRepository, ROLE_REPOSITORY } from '@application/roles/repositories/role.repository';
 import { ROLE_NOT_FOUND, ROLE_LAST_ADMIN_ON_UPDATE } from '@application/roles/domain/role-error-codes';
-import { hasSurvivingAdmin } from '@application/roles/use-cases/role.use-cases';
+import {
+  assertNoEscalation,
+  assertWithinReach,
+  hasSurvivingAdmin,
+} from '@application/roles/use-cases/role.use-cases';
 import { UpdateUserDto } from '../dtos/update-user.dto';
 import { UserEntity } from '../domain/entities/user.entity';
 import { IUserRepository } from '../repositories/user.repository';
@@ -70,6 +74,14 @@ export class UpdateUserUseCase
       // this user leaves `oldKey` and lands on `dto.role` — before asking the
       // shared invariant whether anyone could still reach Settings.
       const oldKey = user.role;
+      if (oldKey !== dto.role && actor) {
+        // Moving someone is changing their access in both directions: off a
+        // role you must be able to reach, onto one you could have granted.
+        // A role key that no longer exists holds nothing, so it is in reach.
+        const current = await this.roles.findByKey(tenantId, oldKey);
+        await assertWithinReach(tenantId, actor.id, current?.permissions ?? [], this.resolver);
+        await assertNoEscalation(tenantId, actor.id, role.permissions, this.resolver);
+      }
       if (oldKey !== dto.role) {
         const allRoles = await this.roles.findByTenant(tenantId);
         const [oldCount, newCount] = await Promise.all([

@@ -44,6 +44,7 @@ function usersStub(counts: Record<string, number> = {}): IPermissionUserPort {
   return {
     findRoleKey: jest.fn(async () => null),
     countByRoleKey: jest.fn(async (_t: string, key: string) => counts[key] ?? 0),
+    countAllByRoleKey: jest.fn(async (_t: string, key: string) => counts[key] ?? 0),
     reassignRole: jest.fn(async () => undefined),
   };
 }

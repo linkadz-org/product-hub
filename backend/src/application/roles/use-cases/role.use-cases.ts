@@ -7,6 +7,7 @@ import {
   ROLE_IN_USE_MESSAGE,
   ROLE_KEY_TAKEN_MESSAGE,
   roleEscalationMessage,
+  roleOutOfReachMessage,
   ROLE_LAST_ADMIN_ON_DELETE,
   ROLE_LAST_ADMIN_ON_UPDATE,
   ROLE_NOT_FOUND,
@@ -72,7 +73,9 @@ export class ListRolesUseCase
 
   async execute({ tenantId }: { tenantId: string }): Promise<RoleResponseDto[]> {
     const roles = await this.roles.findByTenant(tenantId);
-    const counts = await Promise.all(roles.map((r) => this.users.countByRoleKey(tenantId, r.key)));
+    // Every holder, suspended ones included: this is the number the Roles
+    // screen uses to decide whether deleting a role must move anyone.
+    const counts = await Promise.all(roles.map((r) => this.users.countAllByRoleKey(tenantId, r.key)));
     return RoleMapper.toResponseDtoArray(roles, counts);
   }
 }
@@ -87,7 +90,7 @@ export class ListRolesUseCase
  * Only *added* permissions are checked. Removing one — including from your own
  * role — needs no privilege.
  */
-async function assertNoEscalation(
+export async function assertNoEscalation(
   tenantId: string,
   actorUserId: string,
   adding: readonly string[],
@@ -98,6 +101,26 @@ async function assertNoEscalation(
   const refused = adding.filter((p) => !held.has(p as Permission));
   if (refused.length > 0) {
     throw new RoleUseCaseError(ROLE_ERRORS.ESCALATION, roleEscalationMessage(refused));
+  }
+}
+
+/**
+ * You may only change a role that sits within your own reach: every permission
+ * it holds, you hold. The grant rule above stops *adding*; this stops the
+ * other direction — stripping, renaming or deleting a role stronger than you,
+ * which would otherwise let a `settings.manage`-only role hollow out `admin`
+ * past the point where anyone could restore it.
+ */
+export async function assertWithinReach(
+  tenantId: string,
+  actorUserId: string,
+  rolePermissions: readonly string[],
+  resolver: PermissionResolver,
+): Promise<void> {
+  const held = await resolver.permissionsFor(tenantId, actorUserId);
+  const missing = rolePermissions.filter((p) => !held.has(p as Permission));
+  if (missing.length > 0) {
+    throw new RoleUseCaseError(ROLE_ERRORS.OUT_OF_REACH, roleOutOfReachMessage(missing));
   }
 }
 
@@ -241,6 +264,8 @@ export class UpdateRoleUseCase
     // being *added* rather than everything the role ends up with. Without this
     // an edit that only renames a role would be refused for the permissions it
     // already had.
+    await assertWithinReach(tenantId, actorUserId, role.permissions, this.resolver);
+
     const before = new Set<string>(role.permissions);
     const beforeName = role.name;
     const beforePermissions = role.permissions.join(', ');
@@ -339,9 +364,15 @@ export class DeleteRoleUseCase
       throw new RoleUseCaseError(ROLE_ERRORS.SYSTEM_LOCKED, ROLE_SYSTEM_LOCKED_MESSAGE);
     }
 
+    await assertWithinReach(tenantId, actorUserId, role.permissions, this.resolver);
+
+    // Every holder decides whether members must move — a suspended one too,
+    // or reactivating them later would land them on a key that no longer
+    // exists. Only *active* holders matter to the last-admin check below.
+    const allHolderCount = await this.users.countAllByRoleKey(tenantId, key);
     const holderCount = await this.users.countByRoleKey(tenantId, key);
     let replacementKey: string | undefined;
-    if (holderCount > 0) {
+    if (allHolderCount > 0) {
       replacementKey = dto?.replacementRoleKey;
       if (!replacementKey) throw new RoleUseCaseError(ROLE_ERRORS.IN_USE, ROLE_IN_USE_MESSAGE);
       // A role reassigned onto itself would delete the only place its
@@ -355,6 +386,8 @@ export class DeleteRoleUseCase
       if (!replacement) {
         throw new RoleUseCaseError(ROLE_ERRORS.REPLACEMENT_NOT_FOUND, ROLE_REPLACEMENT_NOT_FOUND_MESSAGE);
       }
+      // Moving members onto a role is granting them what it holds.
+      await assertNoEscalation(tenantId, actorUserId, replacement.permissions, this.resolver);
     }
 
     // R10: deleting a role can strip `settings.manage` from the tenant just
@@ -375,7 +408,7 @@ export class DeleteRoleUseCase
       throw new RoleUseCaseError(ROLE_ERRORS.LAST_ADMIN, ROLE_LAST_ADMIN_ON_DELETE);
     }
 
-    if (holderCount > 0) {
+    if (allHolderCount > 0) {
       await this.users.reassignRole(tenantId, key, replacementKey!);
     }
 

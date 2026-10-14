@@ -10,6 +10,12 @@ export interface IPermissionUserPort {
   findRoleKey(tenantId: string, userId: string): Promise<string | null>;
   /** How many users hold this role key — the last-admin check in Task 6. */
   countByRoleKey(tenantId: string, roleKey: string): Promise<number>;
+  /**
+   * Every holder of this role key, suspended ones included — "is anyone still
+   * on this role?", which a delete must answer before it can leave a member
+   * pointing at a key that no longer exists.
+   */
+  countAllByRoleKey(tenantId: string, roleKey: string): Promise<number>;
   /** Move every holder of `fromKey` onto `toKey`, for role deletion in Task 6. */
   reassignRole(tenantId: string, fromKey: string, toKey: string): Promise<void>;
 }

@@ -17,6 +17,7 @@ import { EntityNotFoundException } from '@core/exceptions';
 import { IServiceListResponse, ServiceResponse } from '@core/helpers';
 import {
   ROLE_NOT_FOUND,
+  RoleUseCaseError,
   ROLE_LAST_ADMIN_ON_UPDATE,
   ROLE_LAST_ADMIN_ON_DELETE,
   roleErrorBody,
@@ -179,13 +180,22 @@ export class UsersController {
     @Param('id') id: string,
     @Body() dto: UpdateUserDto,
   ): Promise<UserResponseDto> {
-    const result = await this.updateUser.execute({
-      id,
-      tenantId: auth.tenantId,
-      dto,
-      // A role change is recorded as access history; the row needs a person.
-      actor: { id: auth.userId, name: auth.name },
-    });
+    let result: Awaited<ReturnType<UpdateUserUseCase['execute']>>;
+    try {
+      result = await this.updateUser.execute({
+        id,
+        tenantId: auth.tenantId,
+        dto,
+        // A role change is recorded as access history; the row needs a person.
+        actor: { id: auth.userId, name: auth.name },
+      });
+    } catch (error) {
+      // Assigning a role outside the caller's reach (see `assertWithinReach`).
+      if (error instanceof RoleUseCaseError) {
+        throw new BadRequestException({ message: error.message, code: error.code });
+      }
+      throw error;
+    }
     if (result.isFailure) {
       const msg = result.error as string;
       // Only a missing user is a 404. A rejected role key, or a role change

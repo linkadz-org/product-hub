@@ -124,7 +124,10 @@ export class RolesController {
    */
   private toHttpException(error: unknown): Error {
     if (!(error instanceof RoleUseCaseError)) throw error;
-    const body = roleErrorBody(error.message);
+    // The thrown code, not one re-derived from the message: the escalation
+    // and reach messages name the permissions involved, so they are not in
+    // `roleErrorBody`'s fixed message table and would lose their code.
+    const body = { ...roleErrorBody(error.message), code: error.code };
     switch (error.code) {
       case RoleErrorCode.NOT_FOUND:
         return new NotFoundException(body);

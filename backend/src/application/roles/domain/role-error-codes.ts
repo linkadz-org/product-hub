@@ -21,6 +21,7 @@ export const RoleErrorCode = {
   NAME_REQUIRED: 'ROLE_NAME_REQUIRED',
   UNKNOWN_PERMISSION: 'UNKNOWN_PERMISSION',
   ESCALATION: 'ROLE_ESCALATION',
+  OUT_OF_REACH: 'ROLE_OUT_OF_REACH',
 } as const;
 
 export type RoleErrorCodeValue = (typeof RoleErrorCode)[keyof typeof RoleErrorCode];
@@ -145,3 +146,13 @@ export function toRoleUseCaseError(error: unknown): RoleUseCaseError {
   }
   throw error;
 }
+
+/**
+ * The other half of the grant rule: a role that holds something you lack is
+ * out of your reach — you cannot strip it, rename it or delete it. Without
+ * this, a `settings.manage`-only role could strip `admin` down to nothing and
+ * the real admin, now lacking what they used to hold, could not put it back.
+ */
+export const roleOutOfReachMessage = (missing: readonly string[]): string =>
+  `You cannot change a role that holds permissions you do not hold yourself: ${missing.join(', ')}. ` +
+  'Ask someone who holds them to make this change.';

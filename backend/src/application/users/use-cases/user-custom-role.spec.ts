@@ -59,6 +59,9 @@ function permissionUsersStub(store: Map<string, UserEntity>): jest.Mocked<IPermi
     countByRoleKey: jest.fn(async (tenantId: string, key: string) =>
       [...store.values()].filter((u) => u.tenantId === tenantId && u.role === key).length,
     ),
+    countAllByRoleKey: jest.fn(async (tenantId: string, key: string) =>
+      [...store.values()].filter((u) => u.tenantId === tenantId && u.role === key).length,
+    ),
     reassignRole: jest.fn(),
   };
 }

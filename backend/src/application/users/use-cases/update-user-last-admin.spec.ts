@@ -59,6 +59,7 @@ function permissionUsersPort(counts: Record<string, number>): jest.Mocked<IPermi
   return {
     findRoleKey: jest.fn(),
     countByRoleKey: jest.fn(async (_tenantId: string, key: string) => counts[key] ?? 0),
+    countAllByRoleKey: jest.fn(async (_tenantId: string, key: string) => counts[key] ?? 0),
     reassignRole: jest.fn(),
   };
 }

@@ -50,6 +50,11 @@ export class PermissionUserAdapter implements IPermissionUserPort {
     return this.model.countDocuments({ tenantId, role: roleKey, ...ACTIVE }).exec();
   }
 
+  /** Suspended holders included — see `IPermissionUserPort.countAllByRoleKey`. */
+  async countAllByRoleKey(tenantId: string, roleKey: string): Promise<number> {
+    return this.model.countDocuments({ tenantId, role: roleKey }).exec();
+  }
+
   /**
    * Deliberately *not* filtered by `isActive`: a suspended member still holds
    * the key, and leaving them on a role that no longer exists would resolve to

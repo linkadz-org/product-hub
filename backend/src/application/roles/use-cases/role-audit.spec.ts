@@ -62,6 +62,7 @@ describe('role changes are recorded in the audit log', () => {
     users = {
       findRoleKey: jest.fn(async () => 'admin'),
       countByRoleKey: jest.fn(async () => 1),
+      countAllByRoleKey: jest.fn(async () => 1),
       reassignRole: jest.fn(async () => undefined),
     };
     resolver = {

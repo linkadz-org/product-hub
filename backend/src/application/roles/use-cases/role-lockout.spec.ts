@@ -56,6 +56,7 @@ describe('Role lockout invariants', () => {
     users = {
       findRoleKey: jest.fn(async () => null),
       countByRoleKey: jest.fn(async (_t: string, key: string) => counts[key] ?? 0),
+      countAllByRoleKey: jest.fn(async (_t: string, key: string) => counts[key] ?? 0),
       reassignRole: jest.fn(async () => undefined),
     };
     // An actor holding the whole catalogue: this spec is about lockout, so the
