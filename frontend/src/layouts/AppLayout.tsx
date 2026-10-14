@@ -74,9 +74,13 @@ export function AppLayout() {
             <MainContent>
               {/* Keyed by route so navigating away from a crash recovers. */}
               {roleMissing && (
-                <Alert variant="warning" className="mx-4 mt-4 md:mx-8">
-                  <AlertDescription>{t('roles.noRoleBanner')}</AlertDescription>
-                </Alert>
+                // The same centred column every page uses, so it lines up
+                // with the content below rather than running to the edge.
+                <div className="mx-auto w-full max-w-[1200px] shrink-0 px-4 pt-4 md:px-8">
+                  <Alert variant="warning">
+                    <AlertDescription>{t('roles.noRoleBanner')}</AlertDescription>
+                  </Alert>
+                </div>
               )}
               <ErrorBoundary resetKey={pathname}>
                 <Outlet />

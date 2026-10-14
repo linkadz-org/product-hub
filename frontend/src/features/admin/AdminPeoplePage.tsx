@@ -94,9 +94,12 @@ export function AdminPeoplePage() {
 
   if (!canManageUsers)
     return (
-      <div className="rounded-xl border border-dashed p-8 text-center text-muted-foreground">
-        Admins only.
-      </div>
+      <CenteredPageLayout>
+        <PageHeader title={t('people.title')} />
+        <div className="rounded-xl border border-dashed p-8 text-center text-muted-foreground">
+          {t('errors.permissionDenied')}
+        </div>
+      </CenteredPageLayout>
     );
 
   const users = data?.items ?? [];

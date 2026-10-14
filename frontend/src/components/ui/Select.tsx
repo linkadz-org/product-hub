@@ -47,9 +47,13 @@ export function Select({
   'aria-label': ariaLabel,
   'aria-invalid': ariaInvalid,
 }: SelectProps) {
+  // '' means "nothing chosen" unless an option really is '' (an "All" choice).
+  // Bridging it to the sentinel when no option carries it would match nothing
+  // and blank the trigger; Radix shows the placeholder for a '' value instead.
+  const hasEmptyOption = options.some((o) => o.value === '');
   return (
     <SelectMenu
-      value={value === '' ? EMPTY : value}
+      value={value === '' ? (hasEmptyOption ? EMPTY : '') : value}
       onValueChange={(v) => onValueChange(v === EMPTY ? '' : v)}
       disabled={disabled}
     >

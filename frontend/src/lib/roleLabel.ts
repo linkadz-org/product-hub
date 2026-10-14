@@ -16,7 +16,7 @@ export function roleDisplayName(roleKey: string, roleName: string | null | undef
 
 /**
  * One person's role picker. The role they hold today is always an option — a
- * key the tenant no longer has is flagged as deleted rather than shown bare,
+ * key the tenant no longer has is labelled "Deleted role" rather than shown bare,
  * so an admin can see who needs moving.
  */
 export function roleOptionsFor(
@@ -26,5 +26,7 @@ export function roleOptionsFor(
   const base = tenantRoles.map((r) => ({ value: r.key, label: r.name }));
   return base.some((o) => o.value === current)
     ? base
-    : [{ value: current, label: t('roles.deletedRole').replace('{key}', current) }, ...base];
+    // Short, because it sits in a narrow picker; the key itself is an id
+    // nobody needs to read — the point is that this person needs a new role.
+    : [{ value: current, label: t('roles.deletedRole') }, ...base];
 }

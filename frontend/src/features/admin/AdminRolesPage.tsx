@@ -180,7 +180,7 @@ function RoleEditorDialog({ role, mode, roles, onClose }: EditorProps) {
   // The error renders at the top of a long dialog, usually scrolled out of
   // sight when Save is pressed — without this, Save looks like it did nothing.
   useEffect(() => {
-    if (error) errorRef.current?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' });
+    if (error) errorRef.current?.scrollIntoView?.({ block: 'nearest' });
   }, [error]);
 
   function changeName(value: string) {
