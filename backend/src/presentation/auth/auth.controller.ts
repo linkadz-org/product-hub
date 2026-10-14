@@ -64,6 +64,7 @@ export class AuthController {
     // Resolved through PermissionResolver — database-sourced, never the JWT,
     // which lives 7 days and would delay a role edit by up to a week.
     const permissions = await this.permissions.permissionsFor(auth.tenantId, auth.userId);
-    return { ...user, permissions: Array.from(permissions) };
+    const roleName = await this.permissions.roleNameFor(auth.tenantId, user.role);
+    return { ...user, permissions: Array.from(permissions), roleName };
   }
 }

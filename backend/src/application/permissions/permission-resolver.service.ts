@@ -101,6 +101,19 @@ export class PermissionResolver implements IPermissionResolver {
     }
   }
 
+  /**
+   * The display name of a role key, or null when the tenant has no such role.
+   * Not cached and not an authorization answer — it labels the role a person
+   * is on, and tells them when that role is gone.
+   */
+  async roleNameFor(tenantId: string, roleKey: string): Promise<string | null> {
+    try {
+      return (await this.roles.findByKey(tenantId, roleKey))?.name ?? null;
+    } catch {
+      return null;
+    }
+  }
+
   private async resolve(tenantId: string, userId: string): Promise<Set<Permission>> {
     let roleKey: string | null;
     try {

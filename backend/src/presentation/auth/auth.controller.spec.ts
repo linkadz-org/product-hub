@@ -35,8 +35,8 @@ describe('AuthController#me — permissions resolved through PermissionResolver'
     } as unknown as UserEntity;
   }
 
-  function roleDoc(key: string, permissions: Permission[]) {
-    return { key, permissions, has: (p: Permission) => permissions.includes(p) };
+  function roleDoc(key: string, permissions: Permission[], name = key) {
+    return { key, name, permissions, has: (p: Permission) => permissions.includes(p) };
   }
 
   function controllerWith(opts: {
@@ -109,5 +109,32 @@ describe('AuthController#me — permissions resolved through PermissionResolver'
     expect(result.permissions).not.toEqual(['tester']);
     expect(result.id).toBe('u1');
     expect(result.role).toBe('tester');
+  });
+
+  // QA 2026-10-14: the sidebar showed `task-only` — a role key — where the
+  // person expects the role's name; and an account left on a deleted role saw
+  // an ordinary-looking empty home with no hint why nothing worked.
+  it('names the caller’s role, not just its key', async () => {
+    const controller = controllerWith({
+      entity: user({ role: 'task-only' }),
+      roleKey: 'task-only',
+      role: roleDoc('task-only', [Permission.ISSUE_READ_TASK], 'Task Only'),
+    });
+
+    const result = await controller.me(auth);
+
+    expect(result.roleName).toBe('Task Only');
+  });
+
+  it('reports a null role name when the caller’s role no longer exists', async () => {
+    const controller = controllerWith({
+      entity: user({ role: 'contractor' }),
+      roleKey: 'contractor',
+      role: null,
+    });
+
+    const result = await controller.me(auth);
+
+    expect(result.roleName).toBeNull();
   });
 });

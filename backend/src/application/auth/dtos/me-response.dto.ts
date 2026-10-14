@@ -49,4 +49,13 @@ export class MeResponseDto {
       'never the token. Empty when the role fails to resolve (fail-closed).',
   })
   permissions: string[];
+
+  @ApiProperty({
+    nullable: true,
+    type: String,
+    description:
+      "The display name of the caller's role. Null when the role key no longer " +
+      'exists in the tenant — the account then holds no permissions at all.',
+  })
+  roleName: string | null;
 }
