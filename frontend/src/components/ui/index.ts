@@ -9,6 +9,7 @@ export { ColorSelect, type ColorOption, type ColorSelectProps } from './ColorSel
 export { SymbolPicker, type SymbolPickerProps } from './SymbolPicker';
 export { Combobox, type ComboboxOption, type ComboboxProps } from './Combobox';
 export { DotLabel } from './DotLabel';
+export { BrandMark } from './BrandMark';
 export { DatePicker, type DatePickerProps } from './DatePicker';
 export {
   DateRangePicker,
@@ -18,6 +19,7 @@ export {
 } from './DateRangePicker';
 export { RichTextEditor, type RichTextEditorProps } from './RichTextEditor';
 export { RichText, type RichTextProps } from './RichText';
+export { EditableTitle, type EditableTitleProps } from './EditableTitle';
 export { useLightbox, collectImages, type LightboxImage } from './Lightbox';
 export { useImageZoom } from './ImageZoom';
 export { useExternalLink, type ExternalLinkGuard } from './ExternalLink';

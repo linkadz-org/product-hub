@@ -231,6 +231,8 @@ function issueRepo(issue: IssueEntity) {
   return {
     findById: async () => issue,
     findByRef: async () => issue,
+    // Every issue read now also tallies sub-tasks; this one has none.
+    childRollups: async () => ({}),
     findChildren: async () => [],
     countChildren: async () => 0,
     update: async () => undefined,
@@ -316,6 +318,7 @@ function issuesControllerFor(issue: IssueEntity, role: RoleKey): IssuesControlle
     new SetIssueStatusUseCase(repo as never, noopActivity as never),
     new DeleteIssueUseCase(repo as never, noopActivity as never),
     resolverFor(role),
+    null as never, // getStability — not exercised here
   );
 }
 

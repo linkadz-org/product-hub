@@ -44,7 +44,9 @@ export class ApiError extends Error {
   constructor(
     message: string,
     readonly code?: string,
-    /** The HTTP status, when the server answered at all. */
+    /** The HTTP status, when there was a response — `undefined` for a network
+     *  failure. For deciding *how* to react (retry another way on a 404) rather
+     *  than what to say; the message is already worded for a person. */
     readonly status?: number,
   ) {
     super(message);

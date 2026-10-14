@@ -53,6 +53,8 @@ function issueOf(kind: IssueKind): IssueEntity {
 /** Records the query the repository was actually asked for. */
 function listRepo(seen: { query?: QueryIssueDto }) {
   return {
+    // Every page read now also tallies sub-tasks; nothing here has children.
+    childRollups: async () => ({}),
     findByTenant: async (_tenantId: string, query: QueryIssueDto) => {
       seen.query = query;
       return { data: [], total: 7, page: 1, limit: 20 };
@@ -80,6 +82,7 @@ function controller(opts: {
     null as never,
     null as never,
     resolverWith(...opts.perms),
+    null as never, // getStability — not on the paths these rows drive
   );
 }
 

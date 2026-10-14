@@ -19,6 +19,7 @@ const ME = 'user-me';
 /** Mirrors the repository's own defaults (`limit ?? 200`, `Math.max(1, …)`). */
 function repositoryAnsweringEmpty() {
   return {
+    childRollups: async () => ({}),
     findByTenant: async (_t: string, query: QueryIssueDto) => {
       const limit = query.limit ?? 200;
       return { data: [], total: 0, page: query.page ?? 1, limit, totalPages: 1 };
@@ -70,6 +71,8 @@ describe('GetIssuesUseCase — narrowed away vs genuinely empty', () => {
       page: 2,
       limit: 25,
       totalPages: 1,
+      // The page shape now carries sub-task tallies; an empty page has none.
+      rollups: {},
     });
   });
 });

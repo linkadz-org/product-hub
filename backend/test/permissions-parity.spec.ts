@@ -124,6 +124,10 @@ export const EXPECTED_VERDICTS: Row[] = [
   { method: 'post', path: '/v1/issue-links', expect: { admin: 'allow', product: 'allow', tester: 'allow', developer: 'allow', guest: 'allow' } }, // IssueLinksController.create (ungated)
   { method: 'delete', path: '/v1/issue-links/:id', expect: { admin: 'allow', product: 'allow', tester: 'allow', developer: 'allow', guest: 'allow' } }, // IssueLinksController.remove (ungated)
   { method: 'get', path: '/v1/issues', expect: { admin: 'allow', product: 'allow', tester: 'allow', developer: 'allow', guest: 'allow' } }, // IssuesController.list (ungated)
+  // Arrived from main after this table was frozen, with no access declaration —
+  // i.e. open to every signed-in role. Gated on issue.read.bug, which all five
+  // seeded roles hold, so no seeded role's verdict changes.
+  { method: 'get', path: '/v1/issues/stability', expect: { admin: 'allow', product: 'allow', tester: 'allow', developer: 'allow', guest: 'allow' } }, // IssuesController.stability (ungated on main)
   { method: 'post', path: '/v1/issues', expect: { admin: 'allow', product: 'allow', tester: 'allow', developer: 'allow', guest: 'deny' } }, // IssuesController.create (admin,developer,product,tester)
   { method: 'delete', path: '/v1/issues/:id', expect: { admin: 'allow', product: 'allow', tester: 'allow', developer: 'allow', guest: 'deny' } }, // IssuesController.remove (admin,developer,product,tester)
   { method: 'get', path: '/v1/issues/:id', expect: { admin: 'allow', product: 'allow', tester: 'allow', developer: 'allow', guest: 'allow' } }, // IssuesController.findOne (ungated)
@@ -272,6 +276,11 @@ export const EXPECTED_VERDICTS: Row[] = [
   { method: 'patch', path: '/v1/teams/:teamId/cycles/:cycleId', expect: { admin: 'allow', product: 'allow', tester: 'deny', developer: 'deny', guest: 'deny' } }, // TeamCyclesController.update (admin,product)
   { method: 'get', path: '/v1/teams/:teamId/cycles/:cycleId/burndown', expect: { admin: 'allow', product: 'allow', tester: 'allow', developer: 'allow', guest: 'allow' } }, // TeamCyclesController.burndown (ungated)
   { method: 'post', path: '/v1/uploads', expect: { admin: 'allow', product: 'allow', tester: 'allow', developer: 'allow', guest: 'allow' } }, // UploadsController.upload (ungated)
+  // The direct-to-storage halves of the same upload, from main: gated on
+  // upload.create like POST /uploads, which every seeded role holds.
+  { method: 'post', path: '/v1/uploads/presign', expect: { admin: 'allow', product: 'allow', tester: 'allow', developer: 'allow', guest: 'allow' } }, // UploadsController.presign (ungated on main)
+  { method: 'post', path: '/v1/uploads/multipart/complete', expect: { admin: 'allow', product: 'allow', tester: 'allow', developer: 'allow', guest: 'allow' } }, // UploadsController.completeMultipart (ungated on main)
+  { method: 'post', path: '/v1/uploads/multipart/abort', expect: { admin: 'allow', product: 'allow', tester: 'allow', developer: 'allow', guest: 'allow' } }, // UploadsController.abortMultipart (ungated on main)
   { method: 'post', path: '/v1/uploads/test-connection', expect: { admin: 'allow', product: 'deny', tester: 'deny', developer: 'deny', guest: 'deny' } }, // UploadsController.testConnection (admin)
   { method: 'get', path: '/v1/users', expect: { admin: 'allow', product: 'allow', tester: 'allow', developer: 'allow', guest: 'deny' } }, // UsersController.list (admin,developer,product,tester)
   { method: 'post', path: '/v1/users', expect: { admin: 'allow', product: 'deny', tester: 'deny', developer: 'deny', guest: 'deny' } }, // UsersController.create (admin)

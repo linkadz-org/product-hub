@@ -6,6 +6,7 @@ import { CycleSchedulerService } from '@application/cycles/services/cycle-schedu
 import { IssueKind } from '../domain/enums/issue.enums';
 import { narrowIssueKinds } from '../domain/issue-read-access';
 import { QueryIssueDto } from '../dtos/query-issue.dto';
+import { ChildRollup } from '../domain/issue-progress';
 import { IssuePaginationResponse, IIssueRepository } from '../repositories/issue.repository';
 
 export interface GetIssuesRequest {
@@ -20,9 +21,15 @@ export interface GetIssuesRequest {
   readableKinds: readonly IssueKind[];
 }
 
+/** The page, plus the sub-task tally behind each row's percentage — keyed by
+ *  issue id, and only holding the rows that actually have children. */
+export interface IssueListResult extends IssuePaginationResponse {
+  rollups: Record<string, ChildRollup>;
+}
+
 @Injectable()
 export class GetIssuesUseCase
-  implements IUsecaseExecute<GetIssuesRequest, Result<IssuePaginationResponse>>
+  implements IUsecaseExecute<GetIssuesRequest, Result<IssueListResult>>
 {
   constructor(
     @Inject(IIssueRepository) private readonly issues: IIssueRepository,
@@ -35,7 +42,7 @@ export class GetIssuesUseCase
     userId,
     query,
     readableKinds,
-  }: GetIssuesRequest): Promise<Result<IssuePaginationResponse>> {
+  }: GetIssuesRequest): Promise<Result<IssueListResult>> {
     // Kind-aware read: what the caller asked for, narrowed to what they may
     // read, pushed into the Mongo filter (`kind: {$in: [...]}`) rather than
     // dropped from the page afterwards — so `total` never counts rows the
@@ -51,7 +58,7 @@ export class GetIssuesUseCase
       // `limit: 200` distinguishes "you were narrowed away" from "genuinely
       // empty", which is the one thing this empty answer exists to hide.
       const limit = query.limit ?? 200;
-      return Result.ok({ data: [], total: 0, page: query.page ?? 1, limit, totalPages: 1 });
+      return Result.ok({ data: [], total: 0, page: query.page ?? 1, limit, totalPages: 1, rollups: {} });
     }
     query.kind = kinds;
 
@@ -73,6 +80,14 @@ export class GetIssuesUseCase
     const result = await this.issues.findByTenant(tenantId, query, {
       personalOwnerId: query.personal ? userId : undefined,
     });
-    return Result.ok(result);
+
+    // One aggregation for the whole page, so every card can draw its "3 of 5
+    // done" bar without a count per row. Rows with no children don't come back
+    // and map as leaves.
+    const rollups = await this.issues.childRollups(
+      tenantId,
+      result.data.map((i) => i.id.toString()),
+    );
+    return Result.ok({ ...result, rollups });
   }
 }

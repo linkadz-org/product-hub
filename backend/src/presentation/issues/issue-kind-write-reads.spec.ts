@@ -93,6 +93,7 @@ function controllerOver(issue: IssueEntity | null, perms: Permission[]): IssuesC
     new SetIssueStatusUseCase(repo as never, noopActivity as never),
     null as never,
     resolverWith(...perms),
+    null as never, // getStability — not on the paths these rows drive
   );
 }
 

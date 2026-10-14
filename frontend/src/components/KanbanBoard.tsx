@@ -14,7 +14,7 @@ import {
   type DragEndEvent,
   type DragStartEvent,
 } from '@dnd-kit/core';
-import { ChevronLeft, ChevronRight, Clock, Pencil, Plus, Trash2 } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Clock, ListChecks, Pencil, Plus, Trash2 } from 'lucide-react';
 import {
   ContextMenu,
   ProgressBar,
@@ -131,6 +131,32 @@ export function BoardCardAge({ createdAt }: { createdAt?: string }) {
 }
 
 /**
+ * "3/5" — how many of an issue's sub-tasks are done. Sits in the same trailing
+ * chip cluster as the age, so a parent reads its own state at a glance.
+ *
+ * Renders nothing on a leaf: a card with no sub-tasks has nothing to count, and
+ * a "0/0" on every ordinary card is noise, not information.
+ */
+export function SubtaskCount({
+  done,
+  total,
+  className,
+}: {
+  done: number;
+  total: number;
+  /** For a list row, which needs its own colour/size and a mobile hide. */
+  className?: string;
+}) {
+  if (!total) return null;
+  return (
+    <span className={cn('flex items-center gap-1', className)} title={t('board.subtasks')}>
+      <ListChecks className="size-3" aria-hidden />
+      {done}/{total}
+    </span>
+  );
+}
+
+/**
  * The shared card *content*, taken from the roadmap item as the standard so every
  * board reads as one product: an optional cover, a title row (title + a trailing
  * badge), a meta row (a leading badge + a trailing chip cluster), and an optional
@@ -152,6 +178,7 @@ export function BoardCard({
   metaLeading,
   metaTrailing,
   progress,
+  footer,
 }: {
   overlay?: boolean;
   /** Full-bleed cover image URL (roadmap items). */
@@ -173,6 +200,10 @@ export function BoardCard({
   metaTrailing?: ReactNode;
   /** 0–100 progress bar; omit to hide it. */
   progress?: number;
+  /** A full-width strip under the card body, set off by a hairline — for something
+   *  interactive that lives *inside* the card (a sub-issue tree). Pointer-down and
+   *  click are stopped here, so using it neither starts a drag nor opens the card. */
+  footer?: ReactNode;
 }) {
   return (
     <KanbanCard overlay={overlay}>
@@ -215,6 +246,15 @@ export function BoardCard({
         )}
         {progress != null && <ProgressBar value={progress} />}
       </div>
+      {footer && (
+        <div
+          className="border-t border-border/60 px-1.5 py-1"
+          onPointerDown={(e) => e.stopPropagation()}
+          onClick={(e) => e.stopPropagation()}
+        >
+          {footer}
+        </div>
+      )}
     </KanbanCard>
   );
 }

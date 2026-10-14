@@ -1,12 +1,21 @@
 import type { ReactNode } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { CalendarRange, LayoutGrid, List } from 'lucide-react';
+import { CalendarDays, CalendarRange, LayoutGrid, List } from 'lucide-react';
 import { Badge, Button, Checkbox, Switch } from '@/components/ui';
 import { AssigneeBadge } from '@/components/AssigneeBadge';
-import { BoardSkeleton, ListSkeleton, TimelineSkeleton } from '@/components/Skeletons';
+import { BoardSkeleton, CalendarSkeleton, ListSkeleton, TimelineSkeleton } from '@/components/Skeletons';
 import { BOARD_GUTTER, IssueBoardLayout } from '@/components/IssueBoardLayout';
-import { BoardCard, BoardCardAge, KanbanBoard, KanbanCardToolbar } from '@/components/KanbanBoard';
+import {
+  BoardCard,
+  BoardCardAge,
+  KanbanBoard,
+  KanbanCardToolbar,
+  SubtaskCount,
+} from '@/components/KanbanBoard';
 import { IssueTimelineView } from '@/features/issues/IssueTimelineView';
+import { SubIssueTree, renderIssueTree, rowIndent, TreeRowLead, TreeRowMeta, type IssueTreeCtl, type RowTree } from '@/features/issues/SubIssueTree';
+import { useIssueTree } from '@/features/issues/issueTree';
+import { IssueCalendarView } from '@/features/issues/IssueCalendarView';
 import { SortMenu } from '@/features/issues/SortMenu';
 import { applyIssueSort, useIssueSort } from '@/features/issues/useIssueSort';
 import { SavedViewBar } from '@/features/saved-views/SavedViewBar';
@@ -28,7 +37,7 @@ import { useAuth } from '@/lib/auth';
 import { useUsers } from '@/features/users/api';
 import { useProjects } from '@/features/projects/api';
 import { useRoadmaps } from '@/features/roadmaps/api';
-import { useTeamStatuses, useTeamLabelsLookup } from '@/features/teams/api';
+import { useTeamStatuses, useTeamStatusesLookup, useTeamLabelsLookup } from '@/features/teams/api';
 import { TeamShareMenu } from '@/features/teams/TeamShareMenu';
 import {
   CarryOverBadge,
@@ -144,7 +153,7 @@ export function MyTasksPage({ teamId, teamName, titleIcon, shareTeam }: MyTasksP
     // Inside a team the list is the team's issues; standalone it's *my* queue.
     mine: teamId ? undefined : user?.id ?? '__none__',
     status: filters.status as TaskStatus[] | undefined,
-    // Assignee, creator and the two date windows — the block every board shares.
+    // Assignee, creator and the three date windows — the block every board shares.
     ...issueSharedFilterParams(filters),
     roadmapItemId: filters.roadmapItemId,
     projectId: filters.projectId,
@@ -165,6 +174,10 @@ export function MyTasksPage({ teamId, teamName, titleIcon, shareTeam }: MyTasksP
   // only place it's stated. Resolved per-row like the labels above, and scoped to
   // the teams actually on this board (this one spans teams when standalone).
   const cycleFor = useCycleLookup(tasks.map((tk) => tk.teamId));
+  // Hierarchy: board and list show top-level tasks only (a filtered-out parent is
+  // fetched back in) and each branch opens on demand — see `useIssueTree`.
+  const tree = useIssueTree(visibleTasks);
+  const statusesFor = useTeamStatusesLookup();
   const setStatus = useSetTaskStatus();
   const remove = useDeleteTask();
 
@@ -308,6 +321,7 @@ export function MyTasksPage({ teamId, teamName, titleIcon, shareTeam }: MyTasksP
           { value: 'board', label: t('tasks.viewBoard'), icon: <LayoutGrid /> },
           { value: 'list', label: t('tasks.viewList'), icon: <List /> },
           { value: 'timeline', label: t('boards.viewTimeline'), icon: <CalendarRange /> },
+          { value: 'calendar', label: t('boards.viewCalendar'), icon: <CalendarDays /> },
         ],
       }}
       actions={
@@ -326,6 +340,8 @@ export function MyTasksPage({ teamId, teamName, titleIcon, shareTeam }: MyTasksP
           <ListSkeleton inset />
         ) : view === 'timeline' ? (
           <TimelineSkeleton />
+        ) : view === 'calendar' ? (
+          <CalendarSkeleton />
         ) : (
           <BoardSkeleton columns={columns.length || 4} />
         )
@@ -341,7 +357,7 @@ export function MyTasksPage({ teamId, teamName, titleIcon, shareTeam }: MyTasksP
       ) : view === 'board' ? (
         <KanbanBoard
           columns={columns}
-          items={visibleTasks}
+          items={tree.roots}
           getId={(tk) => tk.id}
           getColumnKey={(tk) => tk.status}
           renderCard={(task, overlay) => (
@@ -350,6 +366,19 @@ export function MyTasksPage({ teamId, teamName, titleIcon, shareTeam }: MyTasksP
               labels={labelsFor(task.teamId)}
               cycle={cycleFor(task.cycleId)}
               overlay={overlay}
+              footer={
+                tree.childrenOf.has(task.id) ? (
+                  <SubIssueTree
+                    issue={task}
+                    childrenOf={tree.childrenOf}
+                    expanded={tree.expanded}
+                    toggle={tree.toggle}
+                    issueType={TeamIssueType.TASK}
+                    statusesFor={statusesFor}
+                    onOpen={(tk) => navigate(`/issues/${tk.shortId || tk.id}`)}
+                  />
+                ) : undefined
+              }
             />
           )}
           onMove={onMove}
@@ -383,12 +412,22 @@ export function MyTasksPage({ teamId, teamName, titleIcon, shareTeam }: MyTasksP
           )}
         >
           <TaskList
-            tasks={visibleTasks}
+            tasks={tree.roots}
+            tree={{
+              childrenOf: tree.childrenOf,
+              expanded: tree.expanded,
+              toggle: tree.toggle,
+              statusFor: (tk) => statusesFor(tk.teamId, TeamIssueType.TASK).find((c) => c.key === tk.status),
+            }}
             columns={columns}
             labelsFor={labelsFor}
             cycleFor={cycleFor}
             selection={bulkEnabled ? selection : undefined}
           />
+        </div>
+      ) : view === 'calendar' ? (
+        <div className={cn('min-h-0 flex-1 overflow-y-auto pb-6 pt-1', BOARD_GUTTER)}>
+          <IssueCalendarView items={visibleTasks} issueType={TeamIssueType.TASK} />
         </div>
       ) : (
         <div className={cn('min-h-0 flex-1 overflow-y-auto pb-6 pt-1', BOARD_GUTTER)}>
@@ -416,6 +455,7 @@ export function TaskCard({
   labels,
   cycle,
   overlay = false,
+  footer,
 }: {
   task: TaskDto;
   labels?: TaskLabelConfig[];
@@ -423,11 +463,14 @@ export function TaskCard({
    *  — a hook per card isn't legal and the rows can span teams. */
   cycle?: CycleDto;
   overlay?: boolean;
+  /** Sub-issue tree, shown in the card's footer strip. */
+  footer?: ReactNode;
 }) {
   const done = task.status === TaskStatus.DONE;
   return (
     <BoardCard
       overlay={overlay}
+      footer={footer}
       title={task.title}
       titleClassName={done ? 'text-muted-foreground line-through' : undefined}
       labels={
@@ -444,9 +487,14 @@ export function TaskCard({
       metaTrailing={
         <>
           <CarryOverBadge count={task.carryOverCount} />
+          <SubtaskCount done={task.subtaskDoneCount} total={task.subtaskCount} />
           <BoardCardAge createdAt={task.createdAt} />
         </>
       }
+      // The bar only means something when there are sub-tasks to measure: on a
+      // leaf `progress` is just the status restated, and a card already says that
+      // by which column it's in.
+      progress={task.subtaskCount ? task.progress : undefined}
     />
   );
 }
@@ -462,6 +510,7 @@ export function TaskList({
   cycleFor,
   onOpen,
   selection,
+  tree,
 }: {
   tasks: TaskDto[];
   columns: TeamStatusConfig[];
@@ -472,6 +521,9 @@ export function TaskList({
   onOpen?: (task: TaskDto) => void;
   /** When present, each row gets a checkbox and each column a select-all. */
   selection?: IssueSelection;
+  /** Nest sub-tasks under their parent (`tasks` is then just the top level). Left
+   *  off — the public board — and the list stays flat, exactly as before. */
+  tree?: IssueTreeCtl<TaskDto>;
 }) {
   return (
     <div className="flex flex-col gap-6">
@@ -500,16 +552,27 @@ export function TaskList({
               <span className="text-xs tabular-nums text-muted-foreground">{list.length}</span>
             </div>
             <div className="rounded-xl border bg-card p-2 text-card-foreground shadow-sm">
-              {list.map((task) => (
-                <TaskRow
-                  key={task.id}
-                  task={task}
-                  labels={labelsFor(task.teamId)}
-                  cycle={cycleFor?.(task.cycleId)}
-                  onOpen={onOpen}
-                  selection={selection}
-                />
-              ))}
+              {tree
+                ? renderIssueTree(list, tree, (task, rt) => (
+                    <TaskRow
+                      task={task}
+                      labels={labelsFor(task.teamId)}
+                      cycle={cycleFor?.(task.cycleId)}
+                      onOpen={onOpen}
+                      selection={selection}
+                      rt={rt}
+                    />
+                  ))
+                : list.map((task) => (
+                    <TaskRow
+                      key={task.id}
+                      task={task}
+                      labels={labelsFor(task.teamId)}
+                      cycle={cycleFor?.(task.cycleId)}
+                      onOpen={onOpen}
+                      selection={selection}
+                    />
+                  ))}
             </div>
           </section>
         );
@@ -526,15 +589,19 @@ function TaskRow({
   cycle,
   onOpen,
   selection,
+  rt,
 }: {
   task: TaskDto;
   labels: TaskLabelConfig[];
   cycle?: CycleDto;
   onOpen?: (task: TaskDto) => void;
   selection?: IssueSelection;
+  /** Where the row sits when the list is a tree. */
+  rt?: RowTree;
 }) {
   const content = (
     <>
+      <TreeRowLead rt={rt} />
       <span
         className={cn(
           'min-w-0 flex-1 truncate text-sm',
@@ -543,6 +610,7 @@ function TaskRow({
       >
         {task.title}
       </span>
+      <TreeRowMeta rt={rt} />
       {/* Hidden on mobile, like the labels beside it — a row has room for the
           title and the assignee first. */}
       <IssueCycleChip cycle={cycle} className="hidden shrink-0 sm:flex" />
@@ -552,6 +620,11 @@ function TaskRow({
           {task.roadmapItemLabel}
         </Badge>
       )}
+      <SubtaskCount
+        done={task.subtaskDoneCount}
+        total={task.subtaskCount}
+        className="hidden shrink-0 text-[11px] tabular-nums text-muted-foreground sm:flex"
+      />
       {task.shortId && (
         <span className="shrink-0 font-mono text-[11px] text-muted-foreground">{task.shortId}</span>
       )}
@@ -570,11 +643,11 @@ function TaskRow({
     selection?.isSelected(task.id) && 'bg-accent',
   );
   const clickable = onOpen ? (
-    <button type="button" onClick={() => onOpen(task)} className={className}>
+    <button type="button" onClick={() => onOpen(task)} className={className} style={rowIndent(rt)}>
       {content}
     </button>
   ) : (
-    <Link to={`/issues/${task.shortId || task.id}`} className={className}>
+    <Link to={`/issues/${task.shortId || task.id}`} className={className} style={rowIndent(rt)}>
       {content}
     </Link>
   );

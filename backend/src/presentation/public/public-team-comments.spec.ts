@@ -45,6 +45,7 @@ function controller(issue: IssueEntity, comments: unknown[]): PublicTeamsControl
     findByRef: async (_t: string, ref: string) =>
       (ref === 'TSK-1' || ref === issue.id.toString() ? issue : null),
     findById: async (id: string) => (id === issue.id.toString() ? issue : null),
+    childRollups: async () => ({}),
   };
   const team = {
     id: { toString: () => TEAM },
