@@ -92,3 +92,20 @@ describe('GetIssueUseCase parent resolution', () => {
     expect(result.getValue().parent?.shortId).toBe('TSK-9');
   });
 });
+
+describe('GetIssueUseCase sub-task tally', () => {
+  it('counts only the children of a kind the caller may read', async () => {
+    // The detail page lists the readable children and draws its bar from this
+    // tally; counting a hidden bug made the bar say "1 of 3" under a list of two.
+    const issue = makeIssue({ kind: IssueKind.TASK, shortId: 'ENG-2' });
+    const { useCase, issues } = build({ 'ENG-2': issue });
+    await useCase.execute({
+      id: 'ENG-2',
+      tenantId: 't1',
+      requesterId: 'u1',
+      isAdmin: false,
+      readableKinds: [IssueKind.TASK],
+    });
+    expect(issues.childRollups).toHaveBeenCalledWith('t1', [issue.id.toString()], [IssueKind.TASK]);
+  });
+});

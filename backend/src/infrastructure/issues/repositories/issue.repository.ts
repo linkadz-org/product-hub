@@ -210,6 +210,24 @@ export function scheduledOverlapExpr(from?: string, to?: string): Record<string,
   };
 }
 
+/**
+ * The `$match` behind {@link IIssueRepository.childRollups}. Without `kinds` it
+ * counts every child — what the parent status cascade needs. A read passes the
+ * caller's readable kinds, so a progress bar never counts a child the list
+ * beside it hides.
+ */
+export function childRollupMatch(
+  tenantId: string,
+  parentIds: string[],
+  kinds?: readonly IssueKind[],
+): Record<string, unknown> {
+  return {
+    tenantId,
+    parentId: { $in: parentIds },
+    ...(kinds ? { kind: { $in: [...kinds] } } : {}),
+  };
+}
+
 @Injectable()
 export class IssueRepository
   extends BaseRepository<IssueEntity, IssueDoc>
@@ -527,6 +545,7 @@ export class IssueRepository
   async childRollups(
     tenantId: string,
     parentIds: string[],
+    kinds?: readonly IssueKind[],
   ): Promise<Record<string, ChildRollup>> {
     if (!parentIds.length) return {};
     // "Done" is kind-specific — a bug finishes at `resolved`/`closed`, a task at
@@ -536,7 +555,7 @@ export class IssueRepository
     // `resolved`; `isCompletedStatus` is the rule, and this is it in Mongo.)
     const rows = await this.model
       .aggregate<{ _id: string; total: number; done: number }>([
-        { $match: { tenantId, parentId: { $in: parentIds } } },
+        { $match: childRollupMatch(tenantId, parentIds, kinds) },
         {
           $group: {
             _id: '$parentId',

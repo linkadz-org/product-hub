@@ -67,7 +67,7 @@ export class GetIssueUseCase implements IUsecaseExecute<GetIssueRequest, Result<
     const parent = issue.parentId ? await this.issues.findByRef(tenantId, issue.parentId) : null;
 
     const issueId = issue.id.toString();
-    const rollups = await this.issues.childRollups(tenantId, [issueId]);
+    const rollups = await this.issues.childRollups(tenantId, [issueId], readableKinds);
 
     return Result.ok({
       issue,
@@ -75,9 +75,9 @@ export class GetIssueUseCase implements IUsecaseExecute<GetIssueRequest, Result<
         parent?.isVisibleTo(requesterId, isAdmin) && mayReadIssueOfKind(readableKinds, parent.kind)
           ? parent
           : null,
-      // Counts every child, whatever its kind — like `delete_issue`'s blocking
-      // count, a number says less than a title, and the bar would be wrong
-      // without them. No child's title or id leaves through here.
+      // Only the children of a kind the caller may read — the same set the
+      // sub-task list under the bar shows, so "1 of 2" never sits over a list
+      // of two with a third hidden.
       rollup: rollups[issueId] ?? EMPTY_ROLLUP,
     });
   }

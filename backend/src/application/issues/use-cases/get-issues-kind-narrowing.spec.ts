@@ -76,3 +76,24 @@ describe('GetIssuesUseCase — narrowed away vs genuinely empty', () => {
     });
   });
 });
+
+describe('GetIssuesUseCase sub-task tally', () => {
+  it('counts only the children of a kind the caller may read', async () => {
+    const childRollups = jest.fn(async () => ({}));
+    const uc = new GetIssuesUseCase(
+      {
+        childRollups,
+        findByTenant: async () => ({ data: [], total: 0, page: 1, limit: 200, totalPages: 1 }),
+      } as never,
+      { findById: async () => null } as never,
+      { ensureCyclesCurrent: async () => undefined } as never,
+    );
+    await uc.execute({
+      tenantId: TENANT,
+      userId: ME,
+      query: {} as QueryIssueDto,
+      readableKinds: [IssueKind.TASK],
+    });
+    expect(childRollups).toHaveBeenCalledWith(TENANT, [], [IssueKind.TASK]);
+  });
+});

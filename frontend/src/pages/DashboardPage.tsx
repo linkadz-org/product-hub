@@ -26,6 +26,7 @@ import { useRoadmaps } from '@/features/roadmaps/api';
 import { useMilestones } from '@/features/milestones/api';
 import { useInbox } from '@/features/inbox/api';
 import { CenteredPageLayout } from '@/layouts/shared';
+import { homeBlocks } from './homeBlocks';
 
 const CARD_GRID = 'grid gap-4 [grid-template-columns:repeat(auto-fill,minmax(260px,1fr))]';
 /** A panel body: the same card as everywhere else, with its rows divided inside. */
@@ -64,10 +65,12 @@ interface StatTile {
  * Every panel summarises a real view and links out to it; nothing lives only here.
  */
 export function DashboardPage() {
-  const { user, canCreateTask, canCreateBug } = useAuth();
+  const { user, has, canCreateTask, canCreateBug } = useAuth();
   const today = todayStr();
+  // Each block follows the read permission of the page it summarises.
+  const show = homeBlocks(has);
 
-  const { data: projectData, isLoading } = useProjects({ limit: 100 });
+  const { data: projectData, isLoading } = useProjects({ limit: 100 }, show.projects);
   const projects = projectData?.items ?? [];
   const recent = projects.slice(0, 4);
   const { data: statsList } = useProjectStats(recent.map((p) => p.id));
@@ -75,10 +78,10 @@ export function DashboardPage() {
 
   // Everything assigned to me, both kinds — a bug on my plate is my work too.
   const { data: mineData, isLoading: mineLoading } = useIssues({ mine: user?.id ?? '__none__' });
-  const { data: bugData } = useBugs();
+  const { data: bugData } = useBugs(undefined, show.bugs);
   const openBugs = (bugData?.items ?? []).filter((b) => !TERMINAL.has(b.status)).length;
-  const { data: roadmaps } = useRoadmaps();
-  const { data: milestones } = useMilestones();
+  const { data: roadmaps } = useRoadmaps(show.roadmaps);
+  const { data: milestones } = useMilestones(show.okrs);
   const { data: inbox } = useInbox();
 
   const { focus, upNext, overdueCount, todayCount, openCount } = useMemo(() => {
@@ -104,16 +107,22 @@ export function DashboardPage() {
   }, [mineData, today]);
 
   const tiles: StatTile[] = [
-    {
-      to: '/issues/today',
-      icon: 'calendar',
-      value: overdueCount,
-      label: t('tasks.overdue'),
-      alert: overdueCount > 0,
-    },
-    { to: '/issues/today', icon: 'checks', value: todayCount, label: t('tasks.dueToday') },
-    { to: '/issues/me', icon: 'tasks', value: openCount, label: t('nav.assignedToMe') },
-    { to: '/bugs', icon: 'bug', value: openBugs, label: t('home.statBugs') },
+    ...(show.tasks
+      ? [
+          {
+            to: '/issues/today',
+            icon: 'calendar' as const,
+            value: overdueCount,
+            label: t('tasks.overdue'),
+            alert: overdueCount > 0,
+          },
+          { to: '/issues/today', icon: 'checks' as const, value: todayCount, label: t('tasks.dueToday') },
+          { to: '/issues/me', icon: 'tasks' as const, value: openCount, label: t('nav.assignedToMe') },
+        ]
+      : []),
+    ...(show.bugs
+      ? [{ to: '/bugs', icon: 'bug' as const, value: openBugs, label: t('home.statBugs') }]
+      : []),
     { to: '/inbox', icon: 'inbox', value: inbox?.unseenCount ?? 0, label: t('home.statInbox') },
   ];
 
@@ -192,56 +201,62 @@ export function DashboardPage() {
       {/* My work (wide) beside what's new (rail); one column below lg. */}
       <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)]">
         <div className="flex min-w-0 flex-col gap-6">
-          <Panel label={t('tasks.today')} to="/issues/today">
-            {mineLoading ? (
-              <ListSkeleton rows={3} />
-            ) : focus.length === 0 ? (
-              <EmptyPanel>{t('tasks.noneToday')}</EmptyPanel>
-            ) : (
-              <div className={PANEL}>
-                {focus.map((issue) => (
-                  <IssueRow key={issue.id} issue={issue} overdue={dueDay(issue) < today} />
-                ))}
-              </div>
-            )}
-          </Panel>
+          {show.tasks && (
+            <Panel label={t('tasks.today')} to="/issues/today">
+              {mineLoading ? (
+                <ListSkeleton rows={3} />
+              ) : focus.length === 0 ? (
+                <EmptyPanel>{t('tasks.noneToday')}</EmptyPanel>
+              ) : (
+                <div className={PANEL}>
+                  {focus.map((issue) => (
+                    <IssueRow key={issue.id} issue={issue} overdue={dueDay(issue) < today} />
+                  ))}
+                </div>
+              )}
+            </Panel>
+          )}
 
-          <Panel label={t('nav.assignedToMe')} to="/issues/me">
-            {mineLoading ? (
-              <ListSkeleton rows={4} />
-            ) : upNext.length === 0 ? (
-              <EmptyPanel>{t('tasks.none')}</EmptyPanel>
-            ) : (
-              <div className={PANEL}>
-                {upNext.map((issue) => (
-                  <IssueRow key={issue.id} issue={issue} />
-                ))}
-              </div>
-            )}
-          </Panel>
+          {show.tasks && (
+            <Panel label={t('nav.assignedToMe')} to="/issues/me">
+              {mineLoading ? (
+                <ListSkeleton rows={4} />
+              ) : upNext.length === 0 ? (
+                <EmptyPanel>{t('tasks.none')}</EmptyPanel>
+              ) : (
+                <div className={PANEL}>
+                  {upNext.map((issue) => (
+                    <IssueRow key={issue.id} issue={issue} />
+                  ))}
+                </div>
+              )}
+            </Panel>
+          )}
 
           {/* Projects sit under my work rather than in the rail: the card carries
               a progress bar and three counts, which a ~380px rail would squeeze —
               and it's what balances the two columns' heights. */}
-          <Panel label={t('home.recentProjects')} to="/testing">
-            {isLoading ? (
-              <CardGridSkeleton cards={2} />
-            ) : recent.length === 0 ? (
-              <EmptyPanel>{t('home.noProjects')}</EmptyPanel>
-            ) : (
-              <div className={CARD_GRID}>
-                {recent.map((p) => (
-                  <ProjectCard
-                    key={p.id}
-                    project={p}
-                    canWrite={false}
-                    canArchive={false}
-                    stats={statsById.get(p.id)}
-                  />
-                ))}
-              </div>
-            )}
-          </Panel>
+          {show.projects && (
+            <Panel label={t('home.recentProjects')} to="/testing">
+              {isLoading ? (
+                <CardGridSkeleton cards={2} />
+              ) : recent.length === 0 ? (
+                <EmptyPanel>{t('home.noProjects')}</EmptyPanel>
+              ) : (
+                <div className={CARD_GRID}>
+                  {recent.map((p) => (
+                    <ProjectCard
+                      key={p.id}
+                      project={p}
+                      canWrite={false}
+                      canArchive={false}
+                      stats={statsById.get(p.id)}
+                    />
+                  ))}
+                </div>
+              )}
+            </Panel>
+          )}
         </div>
 
         <div className="flex min-w-0 flex-col gap-6">
@@ -257,58 +272,68 @@ export function DashboardPage() {
             )}
           </Panel>
 
-          <Panel label={t('home.statRoadmaps')} to="/roadmaps">
-            {topRoadmaps.length === 0 ? (
-              <EmptyPanel>{t('roadmaps.empty')}</EmptyPanel>
-            ) : (
-              <div className={PANEL}>
-                {topRoadmaps.map((r) => (
-                  <Link key={r.id} to={`/roadmaps/${r.id}`} className={cn(ROW, 'flex-col gap-1.5')}>
-                    <span className="truncate text-sm font-medium">{r.title}</span>
-                    {r.items && r.items.length > 0 ? (
-                      <span className="flex flex-wrap gap-1.5">
-                        {ROADMAP_PHASES.map((ph) => {
-                          const n = r.items.filter((i) => i.phase === ph).length;
-                          return n > 0 ? (
-                            <span
-                              key={ph}
-                              className="rounded bg-muted px-1.5 py-0.5 text-[11px] text-muted-foreground"
-                            >
-                              {n} {ROADMAP_PHASE_LABEL[ph].toLowerCase()}
-                            </span>
-                          ) : null;
-                        })}
-                      </span>
-                    ) : (
-                      <span className="text-xs text-muted-foreground">
-                        {r.itemCount} {t('roadmaps.items')}
-                      </span>
-                    )}
-                  </Link>
-                ))}
-              </div>
-            )}
-          </Panel>
+          {show.roadmaps && (
+            <Panel label={t('home.statRoadmaps')} to="/roadmaps">
+              {topRoadmaps.length === 0 ? (
+                <EmptyPanel>{t('roadmaps.empty')}</EmptyPanel>
+              ) : (
+                <div className={PANEL}>
+                  {topRoadmaps.map((r) => (
+                    <Link
+                      key={r.id}
+                      to={`/roadmaps/${r.id}`}
+                      className={cn(ROW, 'flex-col gap-1.5')}
+                    >
+                      <span className="truncate text-sm font-medium">{r.title}</span>
+                      {r.items && r.items.length > 0 ? (
+                        <span className="flex flex-wrap gap-1.5">
+                          {ROADMAP_PHASES.map((ph) => {
+                            const n = r.items.filter((i) => i.phase === ph).length;
+                            return n > 0 ? (
+                              <span
+                                key={ph}
+                                className="rounded bg-muted px-1.5 py-0.5 text-[11px] text-muted-foreground"
+                              >
+                                {n} {ROADMAP_PHASE_LABEL[ph].toLowerCase()}
+                              </span>
+                            ) : null;
+                          })}
+                        </span>
+                      ) : (
+                        <span className="text-xs text-muted-foreground">
+                          {r.itemCount} {t('roadmaps.items')}
+                        </span>
+                      )}
+                    </Link>
+                  ))}
+                </div>
+              )}
+            </Panel>
+          )}
 
-          <Panel label={t('home.statMilestones')} to="/okrs">
-            {topOkrs.length === 0 ? (
-              <EmptyPanel>{t('milestones.empty')}</EmptyPanel>
-            ) : (
-              <div className={PANEL}>
-                {topOkrs.map((m) => (
-                  <Link key={m.id} to={`/okrs/${m.id}`} className={cn(ROW, 'flex-col gap-2')}>
-                    <span className="flex items-center gap-2">
-                      <span className="min-w-0 flex-1 truncate text-sm font-medium">{m.title}</span>
-                      <span className="shrink-0 text-[11px] tabular-nums text-muted-foreground">
-                        {Math.round(m.progress)}%
+          {show.okrs && (
+            <Panel label={t('home.statMilestones')} to="/okrs">
+              {topOkrs.length === 0 ? (
+                <EmptyPanel>{t('milestones.empty')}</EmptyPanel>
+              ) : (
+                <div className={PANEL}>
+                  {topOkrs.map((m) => (
+                    <Link key={m.id} to={`/okrs/${m.id}`} className={cn(ROW, 'flex-col gap-2')}>
+                      <span className="flex items-center gap-2">
+                        <span className="min-w-0 flex-1 truncate text-sm font-medium">
+                          {m.title}
+                        </span>
+                        <span className="shrink-0 text-[11px] tabular-nums text-muted-foreground">
+                          {Math.round(m.progress)}%
+                        </span>
                       </span>
-                    </span>
-                    <ProgressBar value={m.progress} className="h-1.5" />
-                  </Link>
-                ))}
-              </div>
-            )}
-          </Panel>
+                      <ProgressBar value={m.progress} className="h-1.5" />
+                    </Link>
+                  ))}
+                </div>
+              )}
+            </Panel>
+          )}
         </div>
       </div>
     </CenteredPageLayout>
@@ -316,15 +341,7 @@ export function DashboardPage() {
 }
 
 /** A titled block: the section label on the left, its "View all" on the right. */
-function Panel({
-  label,
-  to,
-  children,
-}: {
-  label: string;
-  to: string;
-  children: ReactNode;
-}) {
+function Panel({ label, to, children }: { label: string; to: string; children: ReactNode }) {
   return (
     <section className="flex min-w-0 flex-col">
       <div className="mb-3 flex items-center justify-between gap-3">

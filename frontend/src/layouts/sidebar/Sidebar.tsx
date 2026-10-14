@@ -11,6 +11,7 @@ import { useInbox } from '@/features/inbox/api';
 import { useFavourites } from '@/features/favourites/api';
 import { useSavedViews } from '@/features/saved-views/api';
 import { useTeams } from '@/features/teams/api';
+import { canReadTeamBoard } from '@/features/teams/teamAccess';
 import { CreateTeamDialog } from '@/features/teams/CreateTeamDialog';
 import { ProfileMenu } from '@/layouts/sidebar/ProfileMenu';
 import {
@@ -95,7 +96,8 @@ export function Sidebar({ mobileOpen, onCloseMobile }: SidebarProps) {
   const { data: savedViews } = useSavedViews();
   // Teams are dynamic (QC/Engineering are seeded); archived ones drop out.
   const { data: teams } = useTeams();
-  const activeTeams = (teams ?? []).filter((x) => !x.archived);
+  // A team whose issue type this role can't read has no board to offer it.
+  const activeTeams = (teams ?? []).filter((x) => !x.archived && canReadTeamBoard(x, has));
 
   const [creatingTeam, setCreatingTeam] = useState(false);
   const [collapsed, setCollapsed] = useState<boolean>(

@@ -146,20 +146,28 @@ export const NAV_AREAS: NavArea[] = [
             // also what `findNavItem` resolves for the breadcrumb.
             path: '/issues/me',
             labelKey: 'nav.tasks',
+            // Every row under it is a task list; a bug-only role has nothing here.
+            permissions: [Permission.ISSUE_READ_TASK],
             icon: 'user-check',
             children: [
               {
                 path: '/issues/me',
                 labelKey: 'nav.assignedToMe',
+                permissions: [Permission.ISSUE_READ_TASK],
                 icon: 'tasks',
                 avatar: true,
                 end: true,
               },
-              { path: '/issues/today', labelKey: 'nav.today', icon: 'calendar' },
-              { path: '/issues/personal', labelKey: 'nav.personalList', icon: 'user-list' },
+              { path: '/issues/today', labelKey: 'nav.today', icon: 'calendar', permissions: [Permission.ISSUE_READ_TASK] },
+              {
+                path: '/issues/personal',
+                labelKey: 'nav.personalList',
+                icon: 'user-list',
+                permissions: [Permission.ISSUE_READ_TASK],
+              },
             ],
           },
-          { path: '/my-team', labelKey: 'nav.myTeam', icon: 'people' },
+          { path: '/my-team', labelKey: 'nav.myTeam', icon: 'people', permissions: [Permission.TEAM_READ] },
         ],
         dividerAfter: true,
       },
@@ -173,8 +181,14 @@ export const NAV_AREAS: NavArea[] = [
         key: 'discovery.main',
         headingKey: 'navarea.discovery',
         items: [
-          { path: '/roadmaps', labelKey: 'nav.roadmaps', icon: 'roadmap', alsoAt: ['/okrs'] },
-          { path: '/docs', labelKey: 'nav.docs', icon: 'docs' },
+          {
+            path: '/roadmaps',
+            labelKey: 'nav.roadmaps',
+            icon: 'roadmap',
+            alsoAt: ['/okrs'],
+            permissions: [Permission.ROADMAP_READ],
+          },
+          { path: '/docs', labelKey: 'nav.docs', icon: 'docs', permissions: [Permission.DOC_READ] },
         ],
       },
       {
@@ -194,7 +208,15 @@ export const NAV_AREAS: NavArea[] = [
         // `NavSection.key`.
         key: 'delivery.work',
         headingKey: 'navgroup.teams',
-        items: [{ path: '/issues', labelKey: 'nav.allIssues', icon: 'checks', end: true }],
+        items: [
+          {
+            path: '/issues',
+            labelKey: 'nav.allIssues',
+            icon: 'checks',
+            end: true,
+            permissions: [Permission.ISSUE_READ_TASK, Permission.ISSUE_READ_BUG],
+          },
+        ],
         dynamic: 'teams',
       },
       {
@@ -213,10 +235,17 @@ export const NAV_AREAS: NavArea[] = [
         key: 'quality.main',
         headingKey: 'navarea.quality',
         items: [
-          { path: '/testing', labelKey: 'nav.projects', icon: 'projects' },
+          { path: '/testing', labelKey: 'nav.projects', icon: 'projects', permissions: [Permission.PROJECT_READ] },
           // The unified board narrowed to bugs. `search` is what keeps this row
           // and All Issues (same pathname) from both highlighting.
-          { path: '/issues', search: 'kind=bug', labelKey: 'nav.bugs', icon: 'bug', end: true },
+          {
+            path: '/issues',
+            search: 'kind=bug',
+            labelKey: 'nav.bugs',
+            icon: 'bug',
+            end: true,
+            permissions: [Permission.ISSUE_READ_BUG],
+          },
         ],
       },
     ],

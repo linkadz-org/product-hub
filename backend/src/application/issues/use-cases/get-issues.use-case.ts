@@ -87,6 +87,7 @@ export class GetIssuesUseCase
     const rollups = await this.issues.childRollups(
       tenantId,
       result.data.map((i) => i.id.toString()),
+      readableKinds,
     );
     return Result.ok({ ...result, rollups });
   }

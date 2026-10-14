@@ -1,4 +1,4 @@
-import { Fragment, useEffect, type ReactNode } from 'react';
+import { Fragment, useEffect, useMemo, type ReactNode } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
 import { CalendarDays, CalendarRange, LayoutGrid, List } from 'lucide-react';
@@ -102,6 +102,17 @@ export function applyKindViewParams(
   applyBoardView(params, view);
 }
 
+/**
+ * Which board to show. `?kind=` decides when the caller may read both kinds;
+ * otherwise the one kind they can read wins, so a task-only role never lands on
+ * a bug board its API answers with nothing (and the reverse).
+ */
+export function boardKind(kindParam: string | null, readable: readonly IssueKind[]): IssueKind {
+  const asked = kindParam === 'bug' ? IssueKind.BUG : IssueKind.TASK;
+  if (readable.length === 0 || readable.includes(asked)) return asked;
+  return readable[0];
+}
+
 /** The two kinds the board can show, in switch order. */
 const KIND_TABS = [
   { kind: IssueKind.TASK, icon: 'tasks', labelKey: 'issues.kindTasks' },
@@ -112,7 +123,17 @@ const KIND_TABS = [
  * statuses genuinely differ), so it lives in the toolbar and switches the whole
  * board's columns + cards. Active tab uses the brand fill; there's no toggle-group
  * primitive in the UI kit, so it's two buttons. */
-function KindSwitch({ value, onChange }: { value: IssueKind; onChange: (k: IssueKind) => void }) {
+function KindSwitch({
+  value,
+  onChange,
+  readable,
+}: {
+  value: IssueKind;
+  onChange: (k: IssueKind) => void;
+  /** The kinds this caller may read. One kind leaves nothing to switch to. */
+  readable: readonly IssueKind[];
+}) {
+  if (readable.length < 2) return null;
   return (
     <div className="inline-flex items-center gap-0.5 rounded-lg border border-border bg-muted/40 p-0.5">
       {KIND_TABS.map(({ kind, icon, labelKey }) => {
@@ -185,7 +206,16 @@ export function IssuesPage({ scope }: { scope: IssueScope }) {
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
 
-  const kind = params.get('kind') === 'bug' ? IssueKind.BUG : IssueKind.TASK;
+  // `issue.read.task` and `issue.read.bug` are separate permissions — the board
+  // and its switch only offer the kinds this role may read.
+  const readableKinds = useMemo(
+    () => [
+      ...(has(Permission.ISSUE_READ_TASK) ? [IssueKind.TASK] : []),
+      ...(has(Permission.ISSUE_READ_BUG) ? [IssueKind.BUG] : []),
+    ],
+    [has],
+  );
+  const kind = boardKind(params.get('kind'), readableKinds);
   const isBug = kind === IssueKind.BUG;
 
   // Both ride in the URL (`?f.<category>=` and `?q=`), like `view` and the sort
@@ -404,7 +434,7 @@ export function IssuesPage({ scope }: { scope: IssueScope }) {
       }}
       filters={
         <div className="flex items-center gap-2 sm:gap-3">
-          <KindSwitch value={kind} onChange={setKind} />
+          <KindSwitch value={kind} onChange={setKind} readable={readableKinds} />
           <FilterMenu size="default" categories={filterCategories} value={filters} onChange={setFilters} />
         </div>
       }
