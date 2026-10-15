@@ -567,6 +567,7 @@ describe('MCP issue reads narrow by the owner’s readable kinds', () => {
       { execute: getIssues } as never,
       { execute: async () => Result.ok([]) } as never,
       {} as never,
+      {} as never, // users — read only for an `assignee` filter
       resolverForPermissions([Permission.MCP_READ, Permission.ISSUE_READ_BUG]),
     );
 
