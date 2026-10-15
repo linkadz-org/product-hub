@@ -8,6 +8,7 @@ import {
   DocPageResponseDto,
   DocResponseDto,
 } from '@application/docs/dtos/doc.response.dto';
+import { SignFileLinksUseCase } from '@application/storage/use-cases/sign-file-links.use-case';
 
 interface PublicDocView {
   doc: DocResponseDto;
@@ -20,7 +21,10 @@ interface PublicDocView {
 @Public()
 @Controller('public/docs')
 export class PublicDocsController {
-  constructor(private readonly getPublic: GetPublicDocUseCase) {}
+  constructor(
+    private readonly getPublic: GetPublicDocUseCase,
+    private readonly fileLinks: SignFileLinksUseCase,
+  ) {}
 
   @Get(':token')
   @ApiOperation({ summary: 'Read-only doc by share token' })
@@ -28,9 +32,10 @@ export class PublicDocsController {
     const result = await this.getPublic.execute({ token });
     if (result.isFailure) throw new EntityNotFoundException(result.error as string);
     const { doc, pages } = result.getValue();
-    return {
+    // A share-link reader has no session, so files go out as signed bucket URLs.
+    return this.fileLinks.execute(doc.tenantId, {
       doc: DocMapper.toResponseDto(doc, pages),
       pages: pages.map((p) => DocMapper.toPageResponseDto(p)),
-    };
+    });
   }
 }

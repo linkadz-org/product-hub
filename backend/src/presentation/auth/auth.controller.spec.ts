@@ -1,7 +1,32 @@
 import { Permission } from '@core/interfaces';
 import { PermissionResolver } from '@application/permissions/permission-resolver.service';
 import { UserEntity } from '@application/users/domain/entities/user.entity';
+import { FILE_SESSION_COOKIE } from '@application/auth/file-session';
 import { AuthController } from './auth.controller';
+
+const TOKEN = `h.${Buffer.from(JSON.stringify({ exp: 2_000_000_000 })).toString('base64url')}.s`;
+
+/** A request as it arrives at the API, bearer token and all. */
+const bearerReq = () => ({
+  headers: { host: 'localhost:3000', authorization: `Bearer ${TOKEN}` },
+  protocol: 'http',
+  originalUrl: '/v1/auth/me',
+});
+
+/** Records what the handler did to the response. */
+const fakeRes = () => {
+  const res = {
+    set: [] as { name: string; value: string; options: Record<string, unknown> }[],
+    cleared: [] as { name: string; options: Record<string, unknown> }[],
+    cookie(name: string, value: string, options: Record<string, unknown>) {
+      res.set.push({ name, value, options });
+    },
+    clearCookie(name: string, options: Record<string, unknown>) {
+      res.cleared.push({ name, options });
+    },
+  };
+  return res;
+};
 
 /**
  * A real MongoDB is not reachable in this environment, so this drives the
@@ -65,7 +90,7 @@ describe('AuthController#me — permissions resolved through PermissionResolver'
       role: roleDoc('admin', ALL_PERMISSIONS),
     });
 
-    const result = await controller.me(auth);
+    const result = await controller.me(auth, bearerReq(), fakeRes() as any);
 
     expect(result.permissions.slice().sort()).toEqual([...ALL_PERMISSIONS].sort());
   });
@@ -77,7 +102,7 @@ describe('AuthController#me — permissions resolved through PermissionResolver'
       role: roleDoc('guest', [Permission.ISSUE_READ_TASK, Permission.ISSUE_READ_BUG]),
     });
 
-    const result = await controller.me(auth);
+    const result = await controller.me(auth, bearerReq(), fakeRes() as any);
 
     expect(result.permissions).toContain(Permission.ISSUE_READ_TASK);
     expect(result.permissions).not.toContain(Permission.ISSUE_DELETE);
@@ -91,7 +116,7 @@ describe('AuthController#me — permissions resolved through PermissionResolver'
       role: null,
     });
 
-    const result = await controller.me(auth);
+    const result = await controller.me(auth, bearerReq(), fakeRes() as any);
 
     expect(result.permissions).toEqual([]);
   });
@@ -103,7 +128,7 @@ describe('AuthController#me — permissions resolved through PermissionResolver'
       role: roleDoc('tester', [Permission.ISSUE_WRITE]),
     });
 
-    const result = await controller.me(auth);
+    const result = await controller.me(auth, bearerReq(), fakeRes() as any);
 
     expect(result.permissions).toEqual([Permission.ISSUE_WRITE]);
     expect(result.permissions).not.toEqual(['tester']);
@@ -121,7 +146,7 @@ describe('AuthController#me — permissions resolved through PermissionResolver'
       role: roleDoc('task-only', [Permission.ISSUE_READ_TASK], 'Task Only'),
     });
 
-    const result = await controller.me(auth);
+    const result = await controller.me(auth, bearerReq(), fakeRes() as any);
 
     expect(result.roleName).toBe('Task Only');
   });
@@ -133,8 +158,73 @@ describe('AuthController#me — permissions resolved through PermissionResolver'
       role: null,
     });
 
-    const result = await controller.me(auth);
+    const result = await controller.me(auth, bearerReq(), fakeRes() as any);
 
     expect(result.roleName).toBeNull();
   });
 });
+
+/**
+ * An `<img>` can't send the bearer header, so the token also rides as an
+ * HttpOnly cookie scoped to `/v1/files`. Every way into a session sets it, and
+ * logging out clears it — otherwise the browser keeps reading files after the
+ * person has signed out.
+ */
+describe('AuthController — the file session cookie', () => {
+  const user = {
+    id: { toString: () => 'u1' },
+    tenantId: 't1',
+    email: 'a@acme.co',
+    name: 'A',
+    role: 'admin',
+    avatarUrl: null,
+    lastActiveAt: null,
+    createdAt: new Date('2024-01-01'),
+    updatedAt: new Date('2024-01-01'),
+  } as unknown as UserEntity;
+  const ok = (value: unknown) => ({ execute: jest.fn().mockResolvedValue({ isFailure: false, getValue: () => value }) });
+  const resolver = new PermissionResolver(
+    { findRoleKey: async () => 'admin' } as any,
+    { findByKey: async () => ({ key: 'admin', name: 'Admin', permissions: [] }) } as any,
+  );
+  const controller = new AuthController(
+    ok({ token: TOKEN, user }) as any,
+    ok({ token: TOKEN, user }) as any,
+    ok(user) as any,
+    resolver,
+  );
+  const req = { headers: { host: 'localhost:3000' }, protocol: 'http', originalUrl: '/v1/auth/login' };
+
+  it('login sets it, scoped to the file route, with the token it returns', async () => {
+    const res = fakeRes();
+    await controller.login({ email: 'a@acme.co', password: 'x' } as any, req, res as any);
+    expect(res.set).toEqual([
+      expect.objectContaining({
+        name: FILE_SESSION_COOKIE,
+        value: TOKEN,
+        options: expect.objectContaining({ httpOnly: true, path: '/v1/files', sameSite: 'lax' }),
+      }),
+    ]);
+  });
+
+  it('register sets it too', async () => {
+    const res = fakeRes();
+    await controller.register({} as any, req, res as any);
+    expect(res.set[0]?.name).toBe(FILE_SESSION_COOKIE);
+  });
+
+  it('me refreshes it from the bearer token, so a session from before this release gets one', async () => {
+    const res = fakeRes();
+    await controller.me({ userId: 'u1', tenantId: 't1' } as any, bearerReq(), res as any);
+    expect(res.set[0]).toEqual(expect.objectContaining({ name: FILE_SESSION_COOKIE, value: TOKEN }));
+  });
+
+  it('logout clears it on the same path', () => {
+    const res = fakeRes();
+    controller.logout(req, res as any);
+    expect(res.cleared).toEqual([
+      { name: FILE_SESSION_COOKIE, options: expect.objectContaining({ path: '/v1/files' }) },
+    ]);
+  });
+});
+

@@ -1,3 +1,4 @@
+import { apiRootOf } from '@presentation/storage/api-root-url';
 import { Injectable } from '@nestjs/common';
 import { Permission } from '@core/interfaces';
 import { PermissionResolver } from '@application/permissions/permission-resolver.service';
@@ -280,7 +281,7 @@ export class McpServerFactory {
 
     this.registerListWorkspace(server, run);
     this.registerCreateUploadUrl(server, run, holder.apiUrl);
-    this.registerUploadFile(server, run);
+    this.registerUploadFile(server, run, apiRootOf(holder.apiUrl));
     this.registerSearchIssues(server, run);
     this.registerGetIssue(server, run);
     this.registerCreateIssue(server, run);
@@ -335,7 +336,7 @@ export class McpServerFactory {
    * takes. Saying so in the description matters, because an assistant that
    * uploads and stops has produced a file nobody will ever find.
    */
-  private registerUploadFile(server: McpServer, run: Run): void {
+  private registerUploadFile(server: McpServer, run: Run, apiBase: string): void {
     registerTool<McpUploadFileDto>(
       server,
       'upload_file',
@@ -366,7 +367,7 @@ export class McpServerFactory {
       },
       (dto) =>
         run<McpUploadedFileDto>(
-          (actor) => gated(actor, Permission.UPLOAD_CREATE, this.permissions, () => this.uploadFile.execute({ actor, dto })),
+          (actor) => gated(actor, Permission.UPLOAD_CREATE, this.permissions, () => this.uploadFile.execute({ actor, dto, apiBase })),
           (f) =>
             `Uploaded ${f.name} (${describeSize(f.size)}) → ${f.url}\n\n` +
             'Not attached to anything yet — pass this to update_issue `attachments` or add_comment ' +

@@ -3,6 +3,7 @@ import { IAppSettingsRepository } from '@application/app-settings/repositories/a
 import { defaultStorageConfig } from '@application/app-settings/domain/storage.types';
 import { IStorageService } from '../storage.port';
 import { MULTIPART_THRESHOLD_BYTES, UploadCandidate, resolveUpload } from './upload-policy';
+import { appFileUrl } from '../domain/file-url';
 
 /**
  * A signed upload the browser can spend, flat for the API response.
@@ -72,7 +73,12 @@ export class CreateUploadUrlUseCase {
     @Inject(IStorageService) private readonly storage: IStorageService,
   ) {}
 
-  async execute(tenantId: string, file: UploadCandidate): Promise<PresignedUploadResult> {
+  /** `apiBase` is this API's root as the caller reached it (`https://host/v1`). */
+  async execute(
+    tenantId: string,
+    apiBase: string,
+    file: UploadCandidate,
+  ): Promise<PresignedUploadResult> {
     const settings = await this.settingsRepo.findByTenant(tenantId);
     const config = settings?.storage ?? defaultStorageConfig();
     const classified = resolveUpload(config, file);
@@ -95,7 +101,7 @@ export class CreateUploadUrlUseCase {
         return {
           ...verdict,
           uploadUrl: '',
-          url: multipart.url,
+          url: appFileUrl(apiBase, multipart.key),
           headers: {},
           expiresInSeconds: multipart.expiresInSeconds,
           uploadId: multipart.uploadId,
@@ -113,7 +119,7 @@ export class CreateUploadUrlUseCase {
       // stands, the bytes just take the slower road. Answering that here rather
       // than with an error keeps one call shape for the client.
       uploadUrl: signed?.uploadUrl ?? '',
-      url: signed?.url ?? '',
+      url: signed ? appFileUrl(apiBase, signed.key) : '',
       headers: signed?.headers ?? {},
       expiresInSeconds: signed?.expiresInSeconds ?? 0,
       uploadId: '',

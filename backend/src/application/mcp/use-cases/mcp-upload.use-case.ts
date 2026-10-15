@@ -41,16 +41,23 @@ const BASE64 = /^[A-Za-z0-9+/\s]*={0,2}$/;
  */
 @Injectable()
 export class McpUploadFileUseCase
-  implements IUsecaseExecute<{ actor: McpActor; dto: McpUploadFileDto }, Result<McpUploadedFileDto>>
+  implements
+    IUsecaseExecute<
+      { actor: McpActor; dto: McpUploadFileDto; apiBase: string },
+      Result<McpUploadedFileDto>
+    >
 {
   constructor(private readonly uploadMedia: UploadMediaUseCase) {}
 
   async execute({
     actor,
     dto,
+    apiBase,
   }: {
     actor: McpActor;
     dto: McpUploadFileDto;
+    /** This API's root as the client reached it — the stored URL hangs off it. */
+    apiBase: string;
   }): Promise<Result<McpUploadedFileDto>> {
     const decoded = decodeBase64(dto.data);
     if (decoded.isFailure) return Result.fail(decoded.error as string);
@@ -69,7 +76,7 @@ export class McpUploadFileUseCase
     }
 
     try {
-      const stored = await this.uploadMedia.execute(actor.tenantId, {
+      const stored = await this.uploadMedia.execute(actor.tenantId, apiBase, {
         buffer,
         contentType,
         originalName: dto.name,

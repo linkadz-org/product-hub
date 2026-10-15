@@ -1,3 +1,4 @@
+import { ApplicationStorageModule } from '@application/storage/storage.module';
 import { Module } from '@nestjs/common';
 import { ApplicationApiKeysModule } from '@application/api-keys/api-keys.module';
 import { ApplicationReportsModule } from '@application/reports/reports.module';
@@ -24,6 +25,7 @@ import { PublicDocsController } from './public-docs.controller';
     ApplicationTeamsModule,
     ApplicationIssuesModule,
     ApplicationActivityModule,
+    ApplicationStorageModule,
   ],
   controllers: [
     PublicTestcasesController,

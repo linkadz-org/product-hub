@@ -3,6 +3,7 @@ import {
   Body,
   Controller,
   Post,
+  Req,
   UploadedFile,
   UseInterceptors,
 } from '@nestjs/common';
@@ -30,6 +31,8 @@ import {
   MultipartRefDto,
 } from '@application/storage/dtos/uploads.dtos';
 import { UpdateStorageDto } from '@application/app-settings/dtos/app-settings.dtos';
+import { UrlBearingRequest } from '@presentation/mcp/mcp-request-url';
+import { apiRootUrl } from './api-root-url';
 
 @ApiTags('Uploads')
 @ApiBearerAuth('JWT-auth')
@@ -56,9 +59,10 @@ export class UploadsController {
   })
   async presign(
     @AuthUser() auth: JwtPayload,
+    @Req() req: UrlBearingRequest,
     @Body() dto: CreateUploadUrlDto,
   ): Promise<PresignedUploadResult> {
-    return this.createUploadUrl.execute(auth.tenantId, {
+    return this.createUploadUrl.execute(auth.tenantId, apiRootUrl(req), {
       originalName: dto.name,
       contentType: dto.contentType ?? '',
       size: dto.size,
@@ -72,10 +76,12 @@ export class UploadsController {
   @ApiOperation({ summary: 'Join the uploaded parts into the finished file' })
   async completeMultipart(
     @AuthUser() auth: JwtPayload,
+    @Req() req: UrlBearingRequest,
     @Body() dto: CompleteUploadDto,
   ): Promise<FinishedUploadResult> {
     return this.finishUpload.complete(
       auth.tenantId,
+      apiRootUrl(req),
       { key: dto.key, uploadId: dto.uploadId },
       dto.etags,
     );
@@ -111,10 +117,11 @@ export class UploadsController {
   @ApiOperation({ summary: 'Upload an image or short video through the API (fallback)' })
   async upload(
     @AuthUser() auth: JwtPayload,
+    @Req() req: UrlBearingRequest,
     @UploadedFile() file?: Express.Multer.File,
   ): Promise<UploadedMediaResult> {
     if (!file) throw new BadRequestException('No file provided (form field "file").');
-    return this.uploadMedia.execute(auth.tenantId, {
+    return this.uploadMedia.execute(auth.tenantId, apiRootUrl(req), {
       buffer: file.buffer,
       contentType: file.mimetype,
       originalName: file.originalname,

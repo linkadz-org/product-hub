@@ -185,6 +185,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }
 
   function logout() {
+    // Drops the file-session cookie, so this browser stops reading the
+    // workspace's files too. Best-effort: signing out never waits on it.
+    api.post('/auth/logout').catch(() => undefined);
     sessionRef.current += 1;
     setToken(null);
     setUser(null);

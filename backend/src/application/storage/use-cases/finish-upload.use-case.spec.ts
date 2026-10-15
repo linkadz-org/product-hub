@@ -4,6 +4,7 @@ import { FinishUploadUseCase } from './finish-upload.use-case';
 import type { CloudStorageConfig } from '@application/app-settings/domain/storage.types';
 import type { MultipartRef } from '../storage.port';
 
+const API = 'https://app.acme.co/v1';
 const REF: MultipartRef = { key: 'uploads/2026-09-18/abc-clip.mp4', uploadId: 'upload-1' };
 
 class FakeSettings {
@@ -18,7 +19,7 @@ class FakeStorage {
   aborted?: MultipartRef;
   async completeMultipartUpload(config: CloudStorageConfig, ref: MultipartRef, etags: string[]) {
     this.completed = { ref, etags, bucket: config.s3Bucket };
-    return { url: `https://ph-media.s3.amazonaws.com/${ref.key}`, key: ref.key };
+    return { key: ref.key };
   }
   async abortMultipartUpload(_config: CloudStorageConfig, ref: MultipartRef) {
     this.aborted = ref;
@@ -39,22 +40,21 @@ function makeUseCase() {
 describe('FinishUploadUseCase', () => {
   it('joins the parts in the order they were given and answers with the public URL', async () => {
     const { useCase, storage } = makeUseCase();
-    const result = await useCase.complete('t1', REF, ['"a1"', '"b2"', '"c3"']);
+    const result = await useCase.complete('t1', API, REF, ['"a1"', '"b2"', '"c3"']);
     expect(storage.completed?.etags).toEqual(['"a1"', '"b2"', '"c3"']);
     expect(storage.completed?.ref).toEqual(REF);
-    expect(result.url).toContain(REF.key);
-    expect(result.url).not.toContain('X-Amz-Signature');
+    expect(result.url).toBe(`${API}/files/${REF.key}`);
   });
 
   it('reads the bucket from the tenant, never from the request', async () => {
     const { useCase, storage } = makeUseCase();
-    await useCase.complete('t1', REF, ['"a1"']);
+    await useCase.complete('t1', API, REF, ['"a1"']);
     expect(storage.completed?.bucket).toBe('ph-media');
   });
 
   it('refuses to join a part that never uploaded, rather than store a file with a hole', async () => {
     const { useCase, storage } = makeUseCase();
-    await expect(useCase.complete('t1', REF, ['"a1"', '', '"c3"'])).rejects.toBeInstanceOf(
+    await expect(useCase.complete('t1', API, REF, ['"a1"', '', '"c3"'])).rejects.toBeInstanceOf(
       BadRequestException,
     );
     expect(storage.completed).toBeUndefined();
@@ -62,7 +62,7 @@ describe('FinishUploadUseCase', () => {
 
   it('refuses an empty part list', async () => {
     const { useCase } = makeUseCase();
-    await expect(useCase.complete('t1', REF, [])).rejects.toBeInstanceOf(BadRequestException);
+    await expect(useCase.complete('t1', API, REF, [])).rejects.toBeInstanceOf(BadRequestException);
   });
 
   it('bins an upload that will not finish, so its parts stop being billed', async () => {

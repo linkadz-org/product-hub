@@ -105,6 +105,8 @@ describe('POST mcp/uploads/ticket/:ticket', () => {
     await expect(res.json()).resolves.toEqual(stored);
     expect(uploadMedia.execute).toHaveBeenCalledWith(
       't1',
+      // The API root the client reached — the stored file URL hangs off it.
+      expect.stringMatching(/^http:\/\/127\.0\.0\.1:\d+$/),
       expect.objectContaining({ contentType: 'image/png', originalName: 'shot.png' }),
     );
   });
@@ -115,7 +117,7 @@ describe('POST mcp/uploads/ticket/:ticket', () => {
 
     await post(await ticketUrl(), form);
 
-    const [, file] = uploadMedia.execute.mock.calls[0] as [string, { buffer: Buffer }];
+    const [, , file] = uploadMedia.execute.mock.calls[0] as [string, string, { buffer: Buffer }];
     expect(Buffer.compare(file.buffer, PNG)).toBe(0);
   });
 

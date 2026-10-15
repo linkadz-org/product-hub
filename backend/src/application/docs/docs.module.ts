@@ -1,3 +1,4 @@
+import { ApplicationStorageModule } from '@application/storage/storage.module';
 import { Module } from '@nestjs/common';
 import { InfrastructureDocsModule } from '@infrastructure/docs/docs.module';
 // Deleting a doc / page takes its comment threads with it.
@@ -52,7 +53,12 @@ const useCases = [
 ];
 
 @Module({
-  imports: [InfrastructureDocsModule, InfrastructureActivityModule, ApplicationAuditLogModule],
+  imports: [
+    InfrastructureDocsModule,
+    InfrastructureActivityModule,
+    ApplicationAuditLogModule,
+    ApplicationStorageModule,
+  ],
   providers: [...useCases],
   exports: [...useCases],
 })

@@ -17,6 +17,8 @@ import { IssueEntity } from '@application/issues/domain/entities/issue.entity';
 import { IssueKind } from '@application/issues/domain/enums/issue.enums';
 import { GetIssueUseCase } from '@application/issues/use-cases/get-issue.use-case';
 import { GetIssueCommentsUseCase } from '@application/activity/use-cases';
+import { SignFileLinksUseCase } from '@application/storage/use-cases/sign-file-links.use-case';
+import { StorageProvider } from '@application/app-settings/domain/storage.types';
 import { PublicTeamsController } from './public-teams.controller';
 
 const TENANT = 't1';
@@ -57,6 +59,10 @@ function controller(issue: IssueEntity, comments: unknown[]): PublicTeamsControl
     new GetIssueUseCase(issues as never),
     new GetIssueCommentsUseCase({ findByIssue: async () => comments } as never, issues as never),
     null as never,
+    new SignFileLinksUseCase(
+      { findByTenant: async () => ({ storage: { provider: StorageProvider.S3 } }) } as never,
+      { readUrl: async (_c: unknown, key: string) => `https://bucket/${key}?sig=1` } as never,
+    ),
   );
 }
 
@@ -93,5 +99,19 @@ describe('GET /public/teams/:token/items/:itemId/comments', () => {
 
     const err = await c.comments('tok', issue.id.toString()).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(EntityNotFoundException);
+  });
+
+  // The bucket is private and a share-link reader has no session: a stored
+  // `/v1/files/<key>` would answer them 401, so it goes out signed instead.
+  it('hands out comment images as signed bucket URLs', async () => {
+    const issue = card();
+    const key = 'uploads/2026-10-01/7f3a0c1e-1b2c-4d5e-8f90-a1b2c3d4e5f6-shot.png';
+    const appUrl = `https://app.acme.co/v1/files/${key}`;
+    const c = controller(issue, [
+      { id: 'c1', body: `<p>see</p><img src="${appUrl}">`, images: [appUrl] },
+    ]);
+    const [comment] = await c.comments('tok', 'TSK-1');
+    expect(comment.body).toBe(`<p>see</p><img src="https://bucket/${key}?sig=1">`);
+    expect(comment.images).toEqual([`https://bucket/${key}?sig=1`]);
   });
 });

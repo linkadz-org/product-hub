@@ -83,6 +83,7 @@ export const EXPECTED_VERDICTS: Row[] = [
   { method: 'delete', path: '/v1/api-keys/:id', expect: { admin: 'allow', product: 'allow', tester: 'deny', developer: 'allow', guest: 'deny' } }, // ApiKeysController.remove (admin,developer,product)
   { method: 'post', path: '/v1/auth/login', expect: { admin: 'allow', product: 'allow', tester: 'allow', developer: 'allow', guest: 'allow' } }, // AuthController.login (public)
   { method: 'get', path: '/v1/auth/me', expect: { admin: 'allow', product: 'allow', tester: 'allow', developer: 'allow', guest: 'allow' } }, // AuthController.me (ungated)
+  { method: 'post', path: '/v1/auth/logout', expect: { admin: 'allow', product: 'allow', tester: 'allow', developer: 'allow', guest: 'allow' } }, // AuthController.logout (public — only clears the file cookie)
   { method: 'post', path: '/v1/auth/register', expect: { admin: 'allow', product: 'allow', tester: 'allow', developer: 'allow', guest: 'allow' } }, // AuthController.register (public)
   { method: 'get', path: '/v1/code-links', expect: { admin: 'allow', product: 'allow', tester: 'allow', developer: 'allow', guest: 'allow' } }, // CodeLinksController.list (ungated)
   { method: 'delete', path: '/v1/code-links/github', expect: { admin: 'allow', product: 'deny', tester: 'deny', developer: 'deny', guest: 'deny' } }, // CodeLinksController.disconnectGitHub (admin)
@@ -279,6 +280,8 @@ export const EXPECTED_VERDICTS: Row[] = [
   // The direct-to-storage halves of the same upload, from main: gated on
   // upload.create like POST /uploads, which every seeded role holds.
   { method: 'post', path: '/v1/uploads/presign', expect: { admin: 'allow', product: 'allow', tester: 'allow', developer: 'allow', guest: 'allow' } }, // UploadsController.presign (ungated on main)
+  { method: 'get', path: '/v1/files/uploads/:day/:name', expect: { admin: 'allow', product: 'allow', tester: 'allow', developer: 'allow', guest: 'allow' } }, // FilesController.read (any member — the bucket went private)
+  { method: 'get', path: '/v1/files/uploads/:name', expect: { admin: 'allow', product: 'allow', tester: 'allow', developer: 'allow', guest: 'allow' } }, // FilesController.readLegacy (same, pre-day-folder keys)
   { method: 'post', path: '/v1/uploads/multipart/complete', expect: { admin: 'allow', product: 'allow', tester: 'allow', developer: 'allow', guest: 'allow' } }, // UploadsController.completeMultipart (ungated on main)
   { method: 'post', path: '/v1/uploads/multipart/abort', expect: { admin: 'allow', product: 'allow', tester: 'allow', developer: 'allow', guest: 'allow' } }, // UploadsController.abortMultipart (ungated on main)
   { method: 'post', path: '/v1/uploads/test-connection', expect: { admin: 'allow', product: 'deny', tester: 'deny', developer: 'deny', guest: 'deny' } }, // UploadsController.testConnection (admin)

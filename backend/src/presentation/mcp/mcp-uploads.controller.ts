@@ -3,6 +3,7 @@ import {
   Controller,
   Param,
   Post,
+  Req,
   UploadedFiles,
   UseInterceptors,
 } from '@nestjs/common';
@@ -15,6 +16,8 @@ import {
   MCP_UPLOAD_TICKET_MAX_BYTES,
   McpRedeemUploadTicketUseCase,
 } from '@application/mcp/use-cases';
+import { UrlBearingRequest } from '@presentation/mcp/mcp-request-url';
+import { apiRootUrl } from '@presentation/storage/api-root-url';
 
 /**
  * Where an upload ticket is spent — the only MCP route with no `x-api-key`.
@@ -49,6 +52,7 @@ export class McpUploadsController {
   @ApiOperation({ summary: 'Spend an upload ticket — multipart `file`, no auth header' })
   async upload(
     @Param('ticket') ticket: string,
+    @Req() req: UrlBearingRequest,
     @UploadedFiles() files?: Express.Multer.File[],
   ): Promise<McpUploadedFileDto> {
     // Named so the fix is obvious from the reply: `-F "file=@…"`, not `-d`.
@@ -65,6 +69,7 @@ export class McpUploadsController {
 
     const result = await this.redeem.execute({
       ticket,
+      apiBase: apiRootUrl(req),
       file: {
         buffer: file.buffer,
         contentType: file.mimetype,

@@ -5,6 +5,7 @@ import { JwtPayload, Role } from '@core/interfaces';
 import { ITenantRepository } from '@application/tenants/repositories/tenant.repository';
 import { IPermissionUserPort, PERMISSION_USER_PORT } from '@application/permissions/permission-user.port';
 import { jwtConstants } from '../constants';
+import { fileSessionToken } from '../file-session';
 
 /** How long a tenant's status — and a user's role — is trusted before it's re-read. */
 const STATUS_TTL_MS = 30_000;
@@ -25,7 +26,12 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
     @Inject(PERMISSION_USER_PORT) private readonly users: IPermissionUserPort,
   ) {
     super({
-      jwtFromRequest: ExtractJwt.fromAuthHeaderAsBearerToken(),
+      // The bearer header, or — on a file read only — the session cookie an
+      // `<img>` tag carries for it (see `file-session.ts`).
+      jwtFromRequest: ExtractJwt.fromExtractors([
+        ExtractJwt.fromAuthHeaderAsBearerToken(),
+        (req) => fileSessionToken(req),
+      ]),
       ignoreExpiration: false,
       secretOrKey: jwtConstants.secret,
     });

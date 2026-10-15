@@ -126,7 +126,10 @@ export class McpCreateUploadUrlUseCase
 @Injectable()
 export class McpRedeemUploadTicketUseCase
   implements
-    IUsecaseExecute<{ ticket: string; file: McpTicketFile }, Result<McpUploadedFileDto>>
+    IUsecaseExecute<
+      { ticket: string; file: McpTicketFile; apiBase: string },
+      Result<McpUploadedFileDto>
+    >
 {
   constructor(
     private readonly jwt: JwtService,
@@ -136,9 +139,12 @@ export class McpRedeemUploadTicketUseCase
   async execute({
     ticket,
     file,
+    apiBase,
   }: {
     ticket: string;
     file: McpTicketFile;
+    /** This API's root as the client reached it — the stored URL hangs off it. */
+    apiBase: string;
   }): Promise<Result<McpUploadedFileDto>> {
     let payload: McpUploadTicketPayload;
     try {
@@ -173,7 +179,7 @@ export class McpRedeemUploadTicketUseCase
     }
 
     try {
-      const stored = await this.uploadMedia.execute(payload.tnt, {
+      const stored = await this.uploadMedia.execute(payload.tnt, apiBase, {
         buffer: file.buffer,
         contentType,
         originalName: file.originalName,

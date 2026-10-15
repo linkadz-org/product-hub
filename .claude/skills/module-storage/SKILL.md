@@ -25,6 +25,16 @@ file and answers with the route it takes; the client reads the answer rather tha
 The frontend also falls back to `POST /uploads` at runtime when a direct upload never leaves the
 browser (bucket CORS), and when `/uploads/presign` 404s (an API mid-rolling-deploy).
 
+## Files are private — read this too
+The bucket is private. Every stored file is referenced by an **app URL**,
+`<api>/v1/files/<key>` (`application/storage/domain/file-url.ts`), never a bucket URL:
+the upload use-cases take an `apiBase` (from `presentation/storage/api-root-url.ts`) and
+the port returns only a `key`. `FilesController` checks the session (bearer, or the
+HttpOnly `ph_files` cookie an `<img>` sends — `application/auth/file-session.ts`) and
+302s to a 15-minute signed GET (`IStorageService.readUrl`). Public share endpoints and
+the PDF export pass their output through `SignFileLinksUseCase` instead. Runbook and
+migration (`npm run migrate:file-urls`): `docs/04-private-file-storage.md`.
+
 ## Where it lives
 - Backend:
   - Controller: `uploads.controller.ts` — `UploadsController` (`POST /uploads/presign`, `POST /uploads/multipart/complete`, `POST /uploads/multipart/abort`, `POST /uploads`, `POST /uploads/test-connection`)

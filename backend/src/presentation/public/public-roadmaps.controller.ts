@@ -6,6 +6,7 @@ import { GetPublicRoadmapUseCase } from '@application/roadmaps/use-cases/roadmap
 import { GetRoadmapProgressUseCase } from '@application/roadmaps/use-cases/roadmap-progress.use-case';
 import { RoadmapMapper } from '@application/roadmaps/mappers';
 import { RoadmapResponseDto } from '@application/roadmaps/dtos/roadmap.response.dto';
+import { SignFileLinksUseCase } from '@application/storage/use-cases/sign-file-links.use-case';
 
 interface PublicRoadmapView {
   roadmap: RoadmapResponseDto;
@@ -20,6 +21,7 @@ export class PublicRoadmapsController {
   constructor(
     private readonly getPublic: GetPublicRoadmapUseCase,
     private readonly getProgress: GetRoadmapProgressUseCase,
+    private readonly fileLinks: SignFileLinksUseCase,
   ) {}
 
   @Get(':token')
@@ -35,6 +37,9 @@ export class PublicRoadmapsController {
       tenantId: roadmap.tenantId,
       items: roadmap.items,
     });
-    return { roadmap: RoadmapMapper.toResponseDto(roadmap, progress) };
+    // A share-link reader has no session, so files go out as signed bucket URLs.
+    return this.fileLinks.execute(roadmap.tenantId, {
+      roadmap: RoadmapMapper.toResponseDto(roadmap, progress),
+    });
   }
 }

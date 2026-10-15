@@ -9,6 +9,9 @@ import {
 import type { CloudStorageConfig } from '@application/app-settings/domain/storage.types';
 import type { PresignInput } from '../storage.port';
 
+const API = 'https://app.acme.co/v1';
+const SINGLE_KEY = 'uploads/2026-09-18/abc-shot.png';
+
 function configured(overrides: Partial<CloudStorageConfig> = {}): CloudStorageConfig {
   return {
     ...defaultStorageConfig(),
@@ -40,8 +43,8 @@ class FakeStorage {
     this.signed = input;
     if (!this.canSign) return null;
     return {
-      uploadUrl: `https://ph-media.s3.amazonaws.com/uploads/x?X-Amz-Signature=abc`,
-      url: `https://ph-media.s3.amazonaws.com/uploads/x`,
+      uploadUrl: `https://ph-media.s3.amazonaws.com/${SINGLE_KEY}?X-Amz-Signature=abc`,
+      key: SINGLE_KEY,
       headers: { 'Content-Type': input.contentType },
       expiresInSeconds: 3600,
     };
@@ -54,7 +57,6 @@ class FakeStorage {
     return {
       uploadId: 'upload-1',
       key: 'uploads/2026-09-18/abc-clip.mp4',
-      url: 'https://ph-media.s3.amazonaws.com/uploads/2026-09-18/abc-clip.mp4',
       partSize,
       partUrls: Array.from({ length: count }, (_, i) => `https://ph-media/part/${i + 1}?sig=x`),
       expiresInSeconds: 3600,
@@ -62,7 +64,7 @@ class FakeStorage {
   }
   async upload(_config: CloudStorageConfig, file: { contentType: string }) {
     this.uploaded = file;
-    return { url: 'https://ph-media.s3.amazonaws.com/uploads/x', key: 'uploads/x' };
+    return { key: SINGLE_KEY };
   }
   async testConnection() {}
 }
@@ -76,21 +78,22 @@ function makeUseCase(config: CloudStorageConfig) {
 describe('CreateUploadUrlUseCase', () => {
   it('signs the URL for the size the browser declared, so S3 can enforce it', async () => {
     const { useCase, storage } = makeUseCase(configured());
-    const result = await useCase.execute('t1', {
+    const result = await useCase.execute('t1', API, {
       originalName: 'clip.mp4',
       contentType: 'video/mp4',
       size: 5_000_000,
     });
     expect(storage.signed?.size).toBe(5_000_000);
     expect(result.uploadUrl).toContain('X-Amz-Signature');
-    expect(result.url).not.toContain('X-Amz-Signature');
+    // Stored as an app URL — the bucket is private, so its own address is useless.
+    expect(result.url).toBe(`${API}/files/${SINGLE_KEY}`);
     expect(result.headers['Content-Type']).toBe('video/mp4');
   });
 
   it('refuses an over-cap file before a byte is sent', async () => {
     const { useCase, storage } = makeUseCase(configured({ maxVideoMb: 30 }));
     await expect(
-      useCase.execute('t1', {
+      useCase.execute('t1', API, {
         originalName: 'clip.mp4',
         contentType: 'video/mp4',
         size: 40 * 1024 * 1024,
@@ -102,21 +105,21 @@ describe('CreateUploadUrlUseCase', () => {
   it('refuses a type that is not accepted', async () => {
     const { useCase } = makeUseCase(configured());
     await expect(
-      useCase.execute('t1', { originalName: 'payload.exe', contentType: '', size: 10 }),
+      useCase.execute('t1', API, { originalName: 'payload.exe', contentType: '', size: 10 }),
     ).rejects.toBeInstanceOf(BadRequestException);
   });
 
   it('refuses when the tenant has no storage set up', async () => {
     const { useCase } = makeUseCase(defaultStorageConfig());
     await expect(
-      useCase.execute('t1', { originalName: 'a.png', contentType: 'image/png', size: 10 }),
+      useCase.execute('t1', API, { originalName: 'a.png', contentType: 'image/png', size: 10 }),
     ).rejects.toThrow(/Settings → Storage/);
   });
 
   it('signs the classified type, not the one the browser claimed', async () => {
     const { useCase, storage } = makeUseCase(configured());
     // A drag-and-drop with no type at all: the extension is the only witness.
-    const result = await useCase.execute('t1', {
+    const result = await useCase.execute('t1', API, {
       originalName: 'spec.pdf',
       contentType: '',
       size: 1_000,
@@ -130,7 +133,7 @@ describe('CreateUploadUrlUseCase', () => {
       configured({ provider: StorageProvider.AZURE, azureContainer: 'media' }),
     );
     storage.canSign = false;
-    const result = await useCase.execute('t1', {
+    const result = await useCase.execute('t1', API, {
       originalName: 'shot.png',
       contentType: 'image/png',
       size: 1_000,
@@ -142,7 +145,7 @@ describe('CreateUploadUrlUseCase', () => {
 
   it('sends a small file as one PUT — parts would only add round trips', async () => {
     const { useCase, storage } = makeUseCase(configured());
-    const result = await useCase.execute('t1', {
+    const result = await useCase.execute('t1', API, {
       originalName: 'shot.png',
       contentType: 'image/png',
       size: MULTIPART_THRESHOLD_BYTES - 1,
@@ -156,7 +159,7 @@ describe('CreateUploadUrlUseCase', () => {
   it('sends a large file in parts, one signed URL each, so a drop costs one part', async () => {
     const { useCase, storage } = makeUseCase(configured({ maxVideoMb: 30 }));
     const size = 26 * 1024 * 1024;
-    const result = await useCase.execute('t1', {
+    const result = await useCase.execute('t1', API, {
       originalName: 'clip.mp4',
       contentType: 'video/mp4',
       size,
@@ -167,14 +170,14 @@ describe('CreateUploadUrlUseCase', () => {
     expect(result.partUrls).toHaveLength(Math.ceil(size / MULTIPART_PART_SIZE_BYTES));
     // There is nothing to PUT the whole file to — the parts are the upload.
     expect(result.uploadUrl).toBe('');
-    // And the durable URL is still signature-free.
-    expect(result.url).not.toContain('X-Amz-Signature');
+    // And the durable URL is the app's, for the key the parts are joined under.
+    expect(result.url).toBe(`${API}/files/uploads/2026-09-18/abc-clip.mp4`);
   });
 
   it('still refuses an over-cap file before opening a multipart upload', async () => {
     const { useCase, storage } = makeUseCase(configured({ maxVideoMb: 20 }));
     await expect(
-      useCase.execute('t1', {
+      useCase.execute('t1', API, {
         originalName: 'clip.mp4',
         contentType: 'video/mp4',
         size: 40 * 1024 * 1024,
@@ -187,7 +190,7 @@ describe('CreateUploadUrlUseCase', () => {
   it('falls back to a single PUT when the provider has no multipart', async () => {
     const { useCase, storage } = makeUseCase(configured({ maxVideoMb: 30 }));
     storage.canMultipart = false;
-    const result = await useCase.execute('t1', {
+    const result = await useCase.execute('t1', API, {
       originalName: 'clip.mp4',
       contentType: 'video/mp4',
       size: 26 * 1024 * 1024,
@@ -202,7 +205,7 @@ describe('CreateUploadUrlUseCase', () => {
   it('applies the document cap to a document, not the image one', async () => {
     const { useCase } = makeUseCase(configured({ maxImageMb: 1, maxDocMb: 25 }));
     await expect(
-      useCase.execute('t1', {
+      useCase.execute('t1', API, {
         originalName: 'deck.pptx',
         contentType: 'application/octet-stream',
         size: 5 * 1024 * 1024,
@@ -217,7 +220,7 @@ describe('UploadMediaUseCase (the fallback door)', () => {
     const storage = new FakeStorage();
     const useCase = new UploadMediaUseCase(new FakeSettings(config) as never, storage as never);
     await expect(
-      useCase.execute('t1', {
+      useCase.execute('t1', API, {
         buffer: Buffer.alloc(0),
         originalName: 'big.png',
         contentType: 'image/png',
@@ -226,12 +229,24 @@ describe('UploadMediaUseCase (the fallback door)', () => {
     ).rejects.toBeInstanceOf(PayloadTooLargeException);
 
     // And stores under the classified type, same as the signature is built for.
-    await useCase.execute('t1', {
+    await useCase.execute('t1', API, {
       buffer: Buffer.alloc(0),
       originalName: 'spec.pdf',
       contentType: 'text/html',
       size: 10,
     });
     expect(storage.uploaded?.contentType).toBe('application/pdf');
+  });
+
+  it('answers with the app URL for the stored key', async () => {
+    const storage = new FakeStorage();
+    const useCase = new UploadMediaUseCase(new FakeSettings(configured()) as never, storage as never);
+    const result = await useCase.execute('t1', API, {
+      buffer: Buffer.alloc(0),
+      originalName: 'shot.png',
+      contentType: 'image/png',
+      size: 10,
+    });
+    expect(result.url).toBe(`${API}/files/${SINGLE_KEY}`);
   });
 });

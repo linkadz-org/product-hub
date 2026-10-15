@@ -24,6 +24,10 @@ export function setToken(token: string | null): void {
 export const api = axios.create({
   baseURL: env.apiUrl,
   paramsSerializer: { indexes: null },
+  // Lets the API set the file-session cookie when it lives on another origin
+  // (port 3000 vs 3001 in dev). Stored files are `<img src="/v1/files/…">`, which
+  // can't carry the bearer token, so they authenticate with that cookie instead.
+  withCredentials: true,
 });
 
 // Attach the bearer token on every request.

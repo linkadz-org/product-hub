@@ -89,6 +89,7 @@ import {
   McpCreateUploadUrlUseCase,
 } from '@application/mcp/use-cases';
 import { ApiAuth, ApiKeyGuard } from '@presentation/api-keys/api-key.guard';
+import { apiRootUrl } from '@presentation/storage/api-root-url';
 import { requestBaseUrl } from './mcp-request-url';
 import {
   assertMayDelete,
@@ -241,7 +242,7 @@ export class McpController {
   ): Promise<McpUploadedFileDto> {
     const actor = actorOf(req);
     await guardWrite(actor, Permission.UPLOAD_CREATE, this.permissions);
-    const result = await this.uploadFile.execute({ actor, dto });
+    const result = await this.uploadFile.execute({ actor, dto, apiBase: apiRootUrl(req) });
     if (result.isFailure) throw new ValidationException(result.error as string);
     return result.getValue();
   }

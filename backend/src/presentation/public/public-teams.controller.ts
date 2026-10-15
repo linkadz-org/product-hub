@@ -19,6 +19,7 @@ import { ALL_ISSUE_KINDS } from '@application/issues/domain/issue-read-access';
 import { GetIssueCommentsUseCase } from '@application/activity/use-cases';
 import { CommentMapper } from '@application/activity/mappers/comment.mapper';
 import { CommentResponseDto } from '@application/activity/dtos/comment.response.dto';
+import { SignFileLinksUseCase } from '@application/storage/use-cases/sign-file-links.use-case';
 
 interface PublicTeamBoardView {
   team: TeamResponseDto;
@@ -44,6 +45,7 @@ export class PublicTeamsController {
     private readonly getIssue: GetIssueUseCase,
     private readonly getIssueComments: GetIssueCommentsUseCase,
     private readonly prefixLock: ResolveTeamPrefixLockUseCase,
+    private readonly fileLinks: SignFileLinksUseCase,
   ) {}
 
   @Get(':token')
@@ -72,11 +74,12 @@ export class PublicTeamsController {
     // truth rather than default to `false` — an absent answer is fine, a wrong
     // one is not, and `tenantId` is right here to resolve it properly.
     const refPrefixLocked = await this.prefixLock.one(tenantId, team);
-    return {
+    // A share-link reader has no session, so files go out as signed bucket URLs.
+    return this.fileLinks.execute(tenantId, {
       team: TeamMapper.toResponseDto(team, refPrefixLocked),
       issueType: team.issueType,
       items,
-    };
+    });
   }
 
   @Get(':token/items/:itemId/comments')
@@ -124,6 +127,6 @@ export class PublicTeamsController {
     // route. The same `isFailure` check IssueLinksController and
     // IssueActivityController carry.
     if (comments.isFailure) throw gone();
-    return CommentMapper.toResponseDtoArray(comments.getValue());
+    return this.fileLinks.execute(tenantId, CommentMapper.toResponseDtoArray(comments.getValue()));
   }
 }
