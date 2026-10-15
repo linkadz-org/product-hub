@@ -53,7 +53,11 @@ const people = [
 ];
 
 describe('McpAddCommentUseCase', () => {
-  const build = (ownerRole = 'tester', createdBody = 'Looks broken') => {
+  const build = (
+    ownerRole = 'tester',
+    createdBody = 'Looks broken',
+    permissions: Permission[] = [Permission.ISSUE_READ_BUG, Permission.USER_READ],
+  ) => {
     const createdComment = {
       id: { toString: () => 'comment-1' },
       authorName: 'Ada',
@@ -74,6 +78,7 @@ describe('McpAddCommentUseCase', () => {
       issues as never,
       users as never,
       events as never,
+      resolverWith(...permissions),
     );
     return { useCase, createComment, issues, events };
   };
@@ -156,6 +161,20 @@ describe('McpAddCommentUseCase', () => {
     expect(result.isFailure).toBe(true);
     expect(result.error).toContain('Nobody');
     expect(result.error).toContain('Jane Doe');
+    expect(createComment.execute).not.toHaveBeenCalled();
+  });
+
+  it('names nobody when the owner may not read people', async () => {
+    const { useCase, createComment } = build('tester', 'Looks broken', [Permission.ISSUE_READ_BUG]);
+
+    const result = await useCase.execute({
+      actor,
+      dto: { issue: REF, body: 'hi @Nobody', mentions: ['Nobody'] },
+    });
+
+    expect(result.isFailure).toBe(true);
+    expect(result.error).toContain('Nobody');
+    expect(result.error).not.toContain('Jane Doe');
     expect(createComment.execute).not.toHaveBeenCalled();
   });
 });

@@ -39,7 +39,13 @@ describe('McpSearchIssuesUseCase', () => {
     new UniqueEntityID('team-1'),
   ).getValue();
 
-  function setup(users = [person]) {
+  const DIRECTORY_READER = [
+    Permission.ISSUE_READ_TASK,
+    Permission.ISSUE_READ_BUG,
+    Permission.USER_READ,
+  ];
+
+  function setup(users = [person], permissions: Permission[] = DIRECTORY_READER) {
     const getTeams = {
       execute: jest.fn().mockResolvedValue(Result.ok([team])),
     };
@@ -69,10 +75,7 @@ describe('McpSearchIssuesUseCase', () => {
       new PermissionResolver(
         { findRoleKey: async () => 'custom' } as never,
         {
-          findByKey: async () => ({
-            key: 'custom',
-            permissions: [Permission.ISSUE_READ_TASK, Permission.ISSUE_READ_BUG],
-          }),
+          findByKey: async () => ({ key: 'custom', permissions }),
         } as never,
       ),
     );
@@ -113,6 +116,16 @@ describe('McpSearchIssuesUseCase', () => {
     expect(result.error).toContain('Unknown assignee "Janet"');
     expect(result.error).toContain('Jane Doe');
     expect(getIssues.execute).not.toHaveBeenCalled();
+  });
+
+  it('does not list the workspace to an owner who may not read people', async () => {
+    const { useCase } = setup([person], [Permission.ISSUE_READ_TASK, Permission.ISSUE_READ_BUG]);
+
+    const result = await useCase.execute({ actor, dto: { assignee: 'Janet' } });
+
+    expect(result.isFailure).toBe(true);
+    expect(result.error).toContain('Unknown assignee "Janet"');
+    expect(result.error).not.toContain('Jane Doe');
   });
 
   it('leaves owner filtering unset when no assignee is requested', async () => {

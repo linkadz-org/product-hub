@@ -83,6 +83,7 @@ import {
   resolveStatus,
   resolveTeam,
   teamChoices,
+  unknownPerson,
   RELATION_TYPE_CHOICES,
 } from '../domain/mcp-resolve';
 import {
@@ -216,6 +217,10 @@ export const mcpActorName = (actor: McpActor, user: UserEntity | null): string =
 /** Everyone in the workspace, for name-based assignee resolution. A tenant's
  *  user list is small; one page of 100 covers it without a second round-trip. */
 const ALL_USERS = { page: 1, limit: 100 } as QueryUserDto;
+
+/** Whether a failed name lookup may list the workspace back — see `unknownPerson`. */
+const mayReadPeople = async (permissions: PermissionResolver, actor: McpActor): Promise<boolean> =>
+  (await permissions.permissionsFor(actor.tenantId, actor.userId)).has(Permission.USER_READ);
 
 /** Cap on subtasks/comments read inline, so one over-large issue can't flood the
  *  assistant's context. Beyond this a client pages with search_issues/list_comments. */
@@ -374,10 +379,11 @@ export class McpCreateIssueUseCase
         const person = resolvePerson(people.data, name);
         if (!person) {
           return Result.fail(
-            didYouMean(
+            unknownPerson(
               'assignee',
               name,
-              people.data.map((u) => u.name),
+              people.data,
+              await mayReadPeople(this.permissions, actor),
             ),
           );
         }
@@ -654,10 +660,11 @@ export class McpUpdateIssueUseCase
           const person = resolvePerson(people.data, name);
           if (!person) {
             return Result.fail(
-              didYouMean(
+              unknownPerson(
                 'assignee',
                 name,
-                people.data.map((u) => u.name),
+                people.data,
+                await mayReadPeople(this.permissions, actor),
               ),
             );
           }
@@ -1027,6 +1034,9 @@ export class McpAddCommentUseCase
     @Inject(IIssueRepository) private readonly issues: IIssueRepository,
     @Inject(IUserRepository) private readonly users: IUserRepository,
     @Inject(IMcpEventRepository) private readonly events: IMcpEventRepository,
+    // Required, never `@Optional()`: an optional dependency on an
+    // authorization check is fail-open.
+    private readonly permissions: PermissionResolver,
   ) {}
 
   async execute({
@@ -1045,7 +1055,11 @@ export class McpAddCommentUseCase
     // Names/emails → userIds before they reach the DTO, so the @mention webhook
     // pings the right people.
     const people = await this.users.findByTenant(actor.tenantId, ALL_USERS);
-    const mentions = resolveMentions(people.data, dto.mentions);
+    const mentions = resolveMentions(
+      people.data,
+      dto.mentions,
+      await mayReadPeople(this.permissions, actor),
+    );
     if (mentions.isFailure) return Result.fail(mentions.error as string);
 
     const created = await this.createComment.execute({
@@ -1090,6 +1104,9 @@ export class McpUpdateCommentUseCase
     @Inject(IIssueRepository) private readonly issues: IIssueRepository,
     @Inject(IUserRepository) private readonly users: IUserRepository,
     @Inject(IMcpEventRepository) private readonly events: IMcpEventRepository,
+    // Required, never `@Optional()`: an optional dependency on an
+    // authorization check is fail-open.
+    private readonly permissions: PermissionResolver,
   ) {}
 
   async execute({
@@ -1107,7 +1124,11 @@ export class McpUpdateCommentUseCase
     let mentions: string[] | undefined;
     if (dto.mentions !== undefined) {
       const people = await this.users.findByTenant(actor.tenantId, ALL_USERS);
-      const resolved = resolveMentions(people.data, dto.mentions);
+      const resolved = resolveMentions(
+        people.data,
+        dto.mentions,
+        await mayReadPeople(this.permissions, actor),
+      );
       if (resolved.isFailure) return Result.fail(resolved.error as string);
       mentions = resolved.getValue();
     }
@@ -1548,10 +1569,11 @@ export class McpSearchIssuesUseCase
       const person = resolvePerson(people.data, dto.assignee);
       if (!person) {
         return Result.fail(
-          didYouMean(
+          unknownPerson(
             'assignee',
             dto.assignee,
-            people.data.map((user) => user.name),
+            people.data,
+            await mayReadPeople(this.permissions, actor),
           ),
         );
       }

@@ -136,6 +136,14 @@ one without the other. That shapes several routes:
 Pinned by `backend/src/presentation/issues/issue-kind-write-reads.spec.ts` and
 `backend/src/application/mcp/use-cases/mcp-delete-issue-kind-reads.spec.ts`.
 
+**Over MCP, the user directory stays behind `user.read`.** `list_workspace`
+omits its people block for an owner without it, and a name that matches nobody
+(an `assignee` on create/update/search, a comment `mention`) answers
+`Unknown assignee "X"` *without* the "Available: …" list such an owner would
+otherwise get — a deliberate typo must not read the directory back. A name the
+caller already knows still resolves. Pinned by
+`backend/src/application/mcp/domain/mcp-resolve.spec.ts`.
+
 > **Worth knowing:** all five seeded roles hold *both* reads, and the Roles
 > screen grants them together on one rung. So "sees tasks but not bugs" is a
 > configuration only the API can currently produce. The enforcement exists
