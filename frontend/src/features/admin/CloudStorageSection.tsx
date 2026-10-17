@@ -164,14 +164,11 @@ export function CloudStorageSection() {
                     placeholder="https://s3.example.com"
                   />
                 </Field>
-                <Field label={t('settings.storageS3PublicUrl')} htmlFor="st-pub">
-                  <Input
-                    id="st-pub"
-                    value={form.s3PublicBaseUrl ?? ''}
-                    onChange={(e) => set({ s3PublicBaseUrl: e.target.value })}
-                    placeholder="https://cdn.example.com"
-                  />
-                </Field>
+                {/* No CDN / public base URL field any more: files are read through
+                    the app (`/v1/files/…`, which signs a short-lived bucket URL), so
+                    a public address is never used. A saved value is kept as-is — the
+                    file-URL migration reads it to find old links. */}
+                <p className="text-xs text-muted-foreground sm:col-span-2">{t('settings.storagePrivateHint')}</p>
               </div>
             )}
 

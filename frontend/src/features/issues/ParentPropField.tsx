@@ -1,8 +1,9 @@
-import { CornerLeftUp, X } from 'lucide-react';
+import { CornerLeftUp, Lock, X } from 'lucide-react';
 import { t } from '@/i18n';
 import { cn } from '@/lib/utils';
 import { PropField } from './IssueDetail';
 import { useParentPicker } from './useParentPicker';
+import { parentFieldState } from './parentField';
 
 interface ParentPropFieldProps {
   /** The issue whose parent this is — the one being re-parented. */
@@ -38,7 +39,13 @@ export function ParentPropField({
 }: ParentPropFieldProps) {
   const { openPicker, dialog, setParent, pending } = useParentPicker(issueId);
 
-  const label = parentShortId ? `${parentShortId} · ${parentTitle}` : '';
+  const state = parentFieldState({ parentId, parentShortId, canWrite });
+  const label =
+    state.kind === 'shown'
+      ? `${parentShortId} · ${parentTitle}`
+      : state.kind === 'hidden'
+        ? t('issues.parentHidden')
+        : '';
 
   return (
     <>
@@ -46,26 +53,24 @@ export function ParentPropField({
         <div className="flex items-center gap-1">
           <button
             type="button"
-            onClick={() => canWrite && openPicker()}
-            disabled={!canWrite}
+            onClick={() => state.editable && openPicker()}
+            disabled={!state.editable}
             className={cn(
               'flex min-h-9 min-w-0 flex-1 items-center gap-2 rounded-md px-3 text-left text-sm transition-colors',
-              canWrite && 'border border-input bg-transparent hover:bg-accent',
-              !label && 'text-muted-foreground',
+              state.editable && 'border border-input bg-transparent hover:bg-accent',
+              state.kind !== 'shown' && 'text-muted-foreground',
             )}
-            title={label || t('issues.parentSet')}
+            title={state.kind === 'hidden' ? t('issues.parentHiddenHint') : label || t('issues.parentSet')}
           >
             <span className="grid size-4 shrink-0 place-items-center text-muted-foreground/70">
-              <CornerLeftUp className="size-4" />
+              {state.kind === 'hidden' ? <Lock className="size-4" /> : <CornerLeftUp className="size-4" />}
             </span>
             <span className="min-w-0 flex-1 truncate">
-              {/* A parent that exists but can't be read comes back with an empty
-                  shortId — say "set one", not a blank row that looks broken. */}
               {label || (canWrite ? t('issues.parentSet') : t('subtasks.parentNone'))}
             </span>
           </button>
 
-          {canWrite && parentId && (
+          {state.clearable && (
             <button
               type="button"
               onClick={() => setParent('')}
