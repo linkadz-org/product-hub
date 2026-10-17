@@ -57,8 +57,21 @@ export interface CollabSession {
   status: CollabStatus;
   /** True once the first sync has landed — before it, the page is still empty. */
   synced: boolean;
+  /**
+   * The server says this connection may no longer write — the role lost
+   * `doc.write` while the page was open. It drops whatever is typed from then
+   * on, so the page has to stop offering to edit.
+   */
+  readOnly: boolean;
   me: { userId: string; name: string; color: string; avatarUrl?: string | null };
 }
+
+/** Hocuspocus's `authorizedScope`: `'read-write'` or `'readonly'`. */
+export const isReadOnlyScope = (scope: string | undefined): boolean => scope === 'readonly';
+
+/** The close reason the collab server sends when a role loses `doc.write`
+ *  mid-session (`collab/src/server.ts`, `WRITE_REVOKED`). */
+export const isWriteRevoked = (reason: string | undefined): boolean => reason === 'write-revoked';
 
 const HSL = /hsl\(\s*([\d.]+)[\s,]+([\d.]+)%[\s,]+([\d.]+)%/i;
 
@@ -155,6 +168,7 @@ export function useCollabSession({
   const [peers, setPeers] = useState<CollabPeer[]>([]);
   const [status, setStatus] = useState<CollabStatus>('connecting');
   const [synced, setSynced] = useState(false);
+  const [readOnly, setReadOnly] = useState(false);
 
   const me = useMemo(
     () =>
@@ -190,6 +204,7 @@ export function useCollabSession({
     const awareness = new Awareness(doc);
     setStatus('connecting');
     setSynced(false);
+    setReadOnly(false);
 
     const provider = new HocuspocusProvider({
       url,
@@ -202,6 +217,13 @@ export function useCollabSession({
       // The server refuses a room that belongs to another workspace, and refuses
       // an expired token. Neither is retryable, so say so instead of spinning.
       onAuthenticationFailed: () => setStatus('denied'),
+      // A writer's page connects "read-write". The collab server re-checks the
+      // role on every message; when `doc.write` is gone it closes this
+      // document's channel with `write-revoked` and drops what was typed.
+      onAuthenticated: ({ scope }) => setReadOnly(isReadOnlyScope(scope)),
+      onClose: ({ event }) => {
+        if (isWriteRevoked(event?.reason)) setReadOnly(true);
+      },
     });
 
     // Publish who we are. This is the whole of "somebody can see me here": the
@@ -231,6 +253,7 @@ export function useCollabSession({
       peers: [],
       status: 'connecting',
       synced: false,
+      readOnly: false,
       me: meRef.current!,
     });
 
@@ -254,7 +277,7 @@ export function useCollabSession({
   }, [session, me]);
 
   return useMemo(
-    () => (session && me ? { ...session, peers, status, synced, me } : null),
-    [session, peers, status, synced, me],
+    () => (session && me ? { ...session, peers, status, synced, readOnly, me } : null),
+    [session, peers, status, synced, readOnly, me],
   );
 }

@@ -122,6 +122,17 @@ export function createPermissionReader(
 }
 
 /** May this caller open a doc page at all? */
+/**
+ * The user lookup every permission read starts from. Same rule as the API's
+ * `PermissionUserAdapter`: a suspended account (`isActive: false`) has no role,
+ * so it resolves to no permissions and cannot open — or keep writing to — a
+ * doc page. `$ne: false`, never `true`: users written before the field existed
+ * carry none and must still match.
+ */
+export function activeUserFilter(tenantId: string, userId: string) {
+  return { _id: userId, tenantId, isActive: { $ne: false } } as const;
+}
+
 export function mayReadDocs(perms: ReadonlySet<string>): boolean {
   return perms.has(Permission.DOC_READ);
 }

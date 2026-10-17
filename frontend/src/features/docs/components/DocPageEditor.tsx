@@ -52,6 +52,7 @@ import {
 import { DocLinkDialog } from './DocLinkDialog';
 import { DocPageStyles } from './DocPageStyles';
 import { DocVersionHistory } from './DocVersionHistory';
+import { toast } from 'sonner';
 
 interface DocPageEditorProps {
   page: DocPageDto;
@@ -150,7 +151,7 @@ export function DocPageEditor({
   // Every signed-in role except Guest may comment, mirroring the backend's
   // @Roles on those routes — a developer can't edit a doc's body but can
   // absolutely argue with it.
-  const { user, canEditDelivery: canComment } = useAuth();
+  const { user, canEditDelivery: canComment, refreshPermissions } = useAuth();
 
   // ── Live collaboration ────────────────────────────────────────────────────
   /**
@@ -177,6 +178,18 @@ export function DocPageEditor({
    * moment is an edit to an empty document that then merges with the real one.
    */
   const collabReady = !!collab && collab.synced;
+  /**
+   * The server told the open socket it may no longer write (the role lost
+   * `doc.write` while this page was open). Re-read the caller's permissions so
+   * `canWrite` — and with it this whole page — turns read-only, and say why,
+   * rather than leave an editor up that silently stops saving.
+   */
+  const writeRevoked = !!collab?.readOnly;
+  useEffect(() => {
+    if (!writeRevoked) return;
+    toast.warning(t('docs.collab.writeRevoked'));
+    void refreshPermissions();
+  }, [writeRevoked, refreshPermissions]);
   const { data: comments } = useDocComments(page.docId, page.id);
   /** The box the highlights are measured and painted in. */
   const [box, setBox] = useState<HTMLDivElement | null>(null);

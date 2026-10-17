@@ -24,6 +24,9 @@ export interface AuthState {
    *  the handful of `has()` calls the app makes most; anything new should call
    *  `has()` with the permission it actually needs. */
   has: (permission: Permission) => boolean;
+  /** Re-read `/auth/me` — for a screen that learns mid-session that the
+   *  caller's role changed (the realtime editor being told it is read-only). */
+  refreshPermissions: () => Promise<void>;
   /** Create/edit a roadmap's items. Reads `roadmap.write`, of which it is now
    *  an exact synonym — Docs, OKRs and Projects used to ride along on it and
    *  now read `doc.write` / `okr.write` / `project.write` themselves. */
@@ -213,6 +216,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         login,
         register,
         logout,
+        refreshPermissions: () => loadPermissions().catch(() => undefined),
         updateUser: setUser,
       }}
     >

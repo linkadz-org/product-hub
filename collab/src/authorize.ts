@@ -36,3 +36,21 @@ export function authorizeConnection(
   }
   return { ...token, canWrite: mayWriteDocs(perms) };
 }
+
+/**
+ * The same decision, re-taken for a socket that is already open, on every
+ * message it sends. A socket outlives the permissions it was opened with:
+ * without this, revoking `doc.write` or suspending the account left an open
+ * editor writing — and `mirror.ts` saving it — until the person reconnected.
+ *
+ * Lost `doc.write` → the connection turns read-only (it still sees others'
+ * edits). Lost `doc.read` → throws, and the server closes the socket.
+ * Permissions come from the same 30-second cache the connect check uses, so a
+ * revocation bites within that window, the same as on the API.
+ */
+export function recheckConnection(
+  context: TokenPayload,
+  perms: ReadonlySet<string>,
+): { readOnly: boolean } {
+  return { readOnly: !authorizeConnection(context, perms).canWrite };
+}

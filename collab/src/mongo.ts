@@ -7,7 +7,7 @@ import {
 } from './constants.js';
 import { env } from './env.js';
 import { log } from './log.js';
-import type { PermissionSource } from './permissions.js';
+import { activeUserFilter, type PermissionSource } from './permissions.js';
 
 /**
  * The slice of the API's `docpages` document this service touches. Deliberately
@@ -91,7 +91,9 @@ export const roles = (db: Db): Collection<RoleRow> => db.collection<RoleRow>(ROL
 export function mongoPermissionSource(db: Db): PermissionSource {
   return {
     async findRoleKey(tenantId, userId) {
-      const doc = await users(db).findOne({ _id: userId, tenantId }, { projection: { role: 1 } });
+      const doc = await users(db).findOne(activeUserFilter(tenantId, userId), {
+        projection: { role: 1 },
+      });
       return doc?.role ?? null;
     },
     async findPermissions(tenantId, roleKey) {

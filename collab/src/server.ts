@@ -1,4 +1,8 @@
-import { Server, type onAuthenticatePayload } from '@hocuspocus/server';
+import {
+  Server,
+  type beforeHandleMessagePayload,
+  type onAuthenticatePayload,
+} from '@hocuspocus/server';
 import type { Db } from 'mongodb';
 import {
   assertRoomBelongsToToken,
@@ -6,7 +10,7 @@ import {
   verifyToken,
   type CollabContext,
 } from './auth.js';
-import { authorizeConnection } from './authorize.js';
+import { authorizeConnection, recheckConnection } from './authorize.js';
 import { env } from './env.js';
 import { http } from './http.js';
 import { log, reason } from './log.js';
@@ -30,6 +34,9 @@ export interface ServerOptions {
  * in-process — the alternative is a test that only exercises a copy of the
  * wiring, which is exactly the wiring most likely to be wrong.
  */
+/** Close frame for a socket that just lost `doc.write` — the client reconnects. */
+const WRITE_REVOKED = { code: 4003, reason: 'write-revoked' };
+
 export function createCollabServer(db: Db, options: ServerOptions = {}): Server<CollabContext> {
   const { port = env.port, closeMongoOnDestroy = true } = options;
   // One reader per server, so its 30s cache is shared by every connection
@@ -78,6 +85,34 @@ export function createCollabServer(db: Db, options: ServerOptions = {}): Server<
         // Throwing closes the socket. Log it — from the client this looks like
         // an editor that silently never connects.
         log.warn('authentication rejected', { room: documentName, error: reason(error) });
+        throw error;
+      }
+    },
+
+    /**
+     * Re-authorize every inbound message, not just the handshake — see
+     * `recheckConnection`. Throwing closes the socket; flipping `readOnly` makes
+     * Hocuspocus drop this connection's document updates from here on.
+     */
+    async beforeHandleMessage({ connection, context }: beforeHandleMessagePayload<CollabContext>) {
+      const perms = await readPermissions(context.tenantId, context.userId);
+      try {
+        const { readOnly } = recheckConnection(context, perms);
+        if (readOnly && !connection.readOnly) {
+          // Drop this message's update, then close this document's channel
+          // with a reason the web app reads (`isWriteRevoked`): it re-reads the
+          // caller's permissions and turns the page read-only, instead of
+          // leaving an editor up that silently stops saving.
+          connection.readOnly = true;
+          log.info('write access revoked — closing as read-only', {
+            user: context.email || context.userId,
+          });
+          connection.close(WRITE_REVOKED);
+          return;
+        }
+        connection.readOnly = readOnly;
+      } catch (error) {
+        log.warn('access revoked — closing', { user: context.email || context.userId, error: reason(error) });
         throw error;
       }
     },

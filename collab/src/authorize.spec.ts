@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { authorizeConnection, DocAccessDenied } from './authorize.js';
+import { authorizeConnection, DocAccessDenied, recheckConnection } from './authorize.js';
 import { Permission } from './permission.js';
 
 const token = {
@@ -55,5 +55,28 @@ describe('authorizeConnection', () => {
       () => authorizeConnection(token, new Set([Permission.DOC_WRITE])),
       /doc\.read/,
     );
+  });
+});
+
+/**
+ * A socket outlives the permissions it was opened with. Before this, revoking
+ * `doc.write` — or suspending the account — left an open editor writing, and
+ * `mirror.ts` saved what it wrote, until the person happened to reconnect.
+ */
+describe('recheckConnection — every message, against current permissions', () => {
+  const ctx = { ...token, canWrite: true };
+
+  it('keeps a writer writing', () => {
+    assert.deepEqual(recheckConnection(ctx, new Set([Permission.DOC_READ, Permission.DOC_WRITE])), {
+      readOnly: false,
+    });
+  });
+
+  it('drops a writer whose doc.write was revoked to read-only', () => {
+    assert.deepEqual(recheckConnection(ctx, new Set([Permission.DOC_READ])), { readOnly: true });
+  });
+
+  it('closes a socket whose owner can no longer read — suspended, or the role is gone', () => {
+    assert.throws(() => recheckConnection(ctx, new Set()), DocAccessDenied);
   });
 });

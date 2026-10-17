@@ -527,6 +527,7 @@ export const ko: Record<I18nKey, string> = {
   'docs.collab.editing': '접속 중',
   'docs.collab.live': '실시간',
   'docs.collab.liveHint': '변경 사항은 자동으로 저장되며 입력하는 즉시 모두에게 보입니다.',
+  'docs.collab.writeRevoked': '역할이 변경되어 이 페이지를 더 이상 편집할 수 없습니다. 읽기 전용으로 전환되었습니다.',
   'docs.collapseRail': '페이지 숨기기',
   'docs.expandRail': '페이지 보기',
   'docs.pagesLabel': '페이지',
