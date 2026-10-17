@@ -267,17 +267,30 @@ role names, which stopped matching the API when routes moved to permissions;
 the permission catalogue is now copied into it verbatim under
 `npm run sync -- --check`.
 
+**An open socket is re-checked on every message**, not only at the handshake
+(`recheckConnection`, `beforeHandleMessage` in `collab/src/server.ts`). Before
+this, revoking `doc.write` or suspending the account left an open editor
+writing — and `mirror.ts` saving it — until the person reconnected. Now a lost
+`doc.write` drops the update and closes the page's channel as `write-revoked`
+(the web app re-reads `/auth/me` and turns the page read-only with a notice),
+and a lost `doc.read` closes it outright. Collab's role lookup also skips
+suspended users (`activeUserFilter`), as the API's always has. Both read the
+same 30-second cache, so a revocation bites within that window.
+
 ---
 
 ## 9. Blind spots in the model
 
-Neither is a bug in the permission system; both are things it structurally
-cannot express, and worth knowing before relying on it.
+Neither is a bug in the permission system; both were things it structurally
+could not express. Both are now closed as far as the app can close them.
 
-- **Uploaded files have no permission.** An attachment URL is
-  `uploads/<date>/<uuid-v4>-<name>`, unsigned and permanent. It is unguessable,
-  but whoever holds the URL can read the file, forever — so `issue.read.bug`
-  protects a bug's record and not the screenshot inside it.
+- **Uploaded files — closed to workspace members.** A file is stored as
+  `<api>/v1/files/<key>` and only answers a signed-in member who still holds
+  some permission (it redirects to a 15-minute signed bucket URL); share links
+  and the PDF export carry signed URLs instead. It is still not per-object:
+  any member can open any file of the workspace whose link they have, so
+  `issue.read.bug` protects a bug's record and not, strictly, its screenshot.
+  See `docs/04-private-file-storage.md`.
 - **Outbound chat notifications — closed by an audience role.** A Lark or
   Telegram channel's membership is invisible to the app, so each webhook names
   a role that stands for the people in it (Settings → Webhooks → *Who is in
