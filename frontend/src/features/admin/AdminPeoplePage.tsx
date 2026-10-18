@@ -21,7 +21,13 @@ import { t } from '@/i18n';
 import { PageHeader } from '@/layouts/headers/PageHeader';
 import { Permission, ROLE_LABEL, Role } from '@/types/enums';
 import { roleOptionsFor } from '@/lib/roleLabel';
-import { useDeleteUser, useSetUserActive, useUpdateUser, useUsers } from '@/features/users/api';
+import {
+  personErrorMessage,
+  useDeleteUser,
+  useSetUserActive,
+  useUpdateUser,
+  useUsers,
+} from '@/features/users/api';
 import { useRoles } from '@/features/roles/api';
 import { InvitePersonDialog } from '@/features/users/InvitePersonDialog';
 import { CenteredPageLayout } from '@/layouts/shared';
@@ -210,11 +216,7 @@ export function AdminPeoplePage() {
                                       // "that is the last person who can reach
                                       // Settings" is not something to swallow.
                                       onError: (error: unknown) =>
-                                        toast.error(
-                                          error instanceof Error
-                                            ? error.message
-                                            : t('people.suspendFailed'),
-                                        ),
+                                        toast.error(personErrorMessage(error, 'people.suspendFailed')),
                                     },
                                   );
                                 },

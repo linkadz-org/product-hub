@@ -58,6 +58,7 @@ export function BulkActionBar({
   visibleIds,
   columns,
   cycles,
+  canDelete,
 }: {
   selection: IssueSelection;
   /** Ids currently shown — the selection is clamped to these so a filter change
@@ -66,6 +67,9 @@ export function BulkActionBar({
   columns: TeamStatusConfig[];
   /** Cycle targets (open cycles + "No cycle"); omit/empty on non-cycle teams. */
   cycles?: BulkOption[];
+  /** Whether the caller may delete this board's kind (`mayDeleteIssue`). The
+   *  Delete button is left out otherwise, rather than failing per row. */
+  canDelete: boolean;
 }) {
   const bulk = useBulkIssueAction();
   const ids = useMemo(
@@ -150,16 +154,18 @@ export function BulkActionBar({
           }
         />
 
-        <Button
-          variant="ghost"
-          size="sm"
-          className="shrink-0 text-destructive hover:bg-destructive/10 hover:text-destructive"
-          disabled={busy}
-          onClick={() => apply({ type: 'delete' })}
-        >
-          <Trash2 />
-          <span className="hidden sm:inline">{t('common.delete')}</span>
-        </Button>
+        {canDelete && (
+          <Button
+            variant="ghost"
+            size="sm"
+            className="shrink-0 text-destructive hover:bg-destructive/10 hover:text-destructive"
+            disabled={busy}
+            onClick={() => apply({ type: 'delete' })}
+          >
+            <Trash2 />
+            <span className="hidden sm:inline">{t('common.delete')}</span>
+          </Button>
+        )}
 
         <Divider />
         <Button

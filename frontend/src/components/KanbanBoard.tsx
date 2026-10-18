@@ -270,10 +270,13 @@ export function KanbanCardToolbar({
   removeLabel,
 }: {
   onEdit?: () => void;
-  onRemove: () => void;
+  /** Absent when the caller may not delete this card — no button, rather than
+   *  one that does nothing. */
+  onRemove?: () => void;
   editLabel: string;
   removeLabel: string;
 }) {
+  if (!onEdit && !onRemove) return null;
   return (
     <>
       {onEdit && (
@@ -290,24 +293,26 @@ export function KanbanCardToolbar({
           >
             <Pencil className="size-3.5" />
           </button>
-          <span className="h-4 w-px bg-border" aria-hidden />
+          {onRemove && <span className="h-4 w-px bg-border" aria-hidden />}
         </>
       )}
-      <button
-        type="button"
-        aria-label={removeLabel}
-        title={removeLabel}
-        className={cn(
-          'grid size-7 place-items-center text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive',
-          onEdit ? 'rounded-r-md' : 'rounded-md',
-        )}
-        onClick={(e) => {
-          e.stopPropagation();
-          onRemove();
-        }}
-      >
-        <Trash2 className="size-3.5" />
-      </button>
+      {onRemove && (
+        <button
+          type="button"
+          aria-label={removeLabel}
+          title={removeLabel}
+          className={cn(
+            'grid size-7 place-items-center text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive',
+            onEdit ? 'rounded-r-md' : 'rounded-md',
+          )}
+          onClick={(e) => {
+            e.stopPropagation();
+            onRemove();
+          }}
+        >
+          <Trash2 className="size-3.5" />
+        </button>
+      )}
     </>
   );
 }

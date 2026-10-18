@@ -29,6 +29,7 @@ import { issueSharedFilterParams, issueSharedFilters } from '@/features/issues/i
 import { t } from '@/i18n';
 import { cn } from '@/lib/utils';
 import { useAuth } from '@/lib/auth';
+import { mayDeleteIssue } from '@/features/issues/deleteGate';
 import { useProjects } from '@/features/projects/api';
 import { useRoadmaps } from '@/features/roadmaps/api';
 import { useUsers } from '@/features/users/api';
@@ -539,10 +540,14 @@ export function IssuesPage({ scope }: { scope: IssueScope }) {
                     editLabel={t('common.edit')}
                     removeLabel={t('common.delete')}
                     onEdit={() => openIssue(it)}
-                    onRemove={() => {
-                      if (confirm(isBug ? t('bugs.confirmDelete') : t('tasks.confirmDelete')))
-                        remove.mutate(it.id);
-                    }}
+                    onRemove={
+                      mayDeleteIssue(has, it.kind)
+                        ? () => {
+                            if (confirm(isBug ? t('bugs.confirmDelete') : t('tasks.confirmDelete')))
+                              remove.mutate(it.id);
+                          }
+                        : undefined
+                    }
                   />
                 )
               : undefined

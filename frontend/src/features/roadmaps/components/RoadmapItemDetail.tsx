@@ -117,11 +117,14 @@ export function RoadmapItemDetail({
   menuTarget = 'header',
   dense = false,
 }: RoadmapItemDetailProps) {
-  const { user, has, canEditDelivery: canWrite } = useAuth();
-  // Assignees are one field of the item like any other, so they ride the same
-  // `roadmap.write` the API puts on the update route — not `team.manage`, which
-  // left a roadmap.write role able to edit everything here *except* assignees.
-  const canEditItem = has(Permission.ROADMAP_WRITE);
+  const { user, has, canEditDelivery } = useAuth();
+  // Every field here saves through `PUT /roadmaps/:id/items`, which is
+  // `roadmap.write` — assignees, title, status, the description and deleting
+  // the item alike. This used to read `issue.write`, so a seeded Developer saw
+  // every field editable and got "couldn't move that card" on each save, while
+  // a roadmap-only role found the item read-only (QA 18/10, R12).
+  const canWrite = has(Permission.ROADMAP_WRITE);
+  const canEditItem = canWrite;
   const canModerate = has(Permission.COMMENT_MODERATE);
 
   const { data: roadmap, isLoading } = useRoadmap(roadmapId);
@@ -129,10 +132,10 @@ export function RoadmapItemDetail({
   const linkIssues = useLinkIssuesByRef();
   // People list feeds both the assignee picker and comment @-mentions, so fetch
   // it for anyone who can write here (not just those who can manage assignees).
-  const { data: usersData } = useUsers({ limit: 100 }, canWrite);
+  const { data: usersData } = useUsers({ limit: 100 }, has(Permission.USER_READ));
   const users = usersData?.items ?? [];
   // Milestones feed the OKR picker (link this item to an objective / key result).
-  const { data: milestones } = useMilestones();
+  const { data: milestones } = useMilestones(has(Permission.OKR_READ));
   const { crumbActions } = usePageChrome();
 
   const items = roadmap?.items ?? [];
@@ -416,7 +419,8 @@ export function RoadmapItemDetail({
           )}
         </PropField>
 
-        <SprintField roadmapId={roadmap.id} itemId={item.id} canWrite={canWrite} />
+        {/* The sprint is set on the item's linked *tasks*, an issue write. */}
+        <SprintField roadmapId={roadmap.id} itemId={item.id} canWrite={canEditDelivery} />
 
         {/* Read-only, and deliberately so: this used to be a slider you dragged,
             which meant the number said whatever someone last set it to while the
@@ -666,7 +670,7 @@ export function RoadmapItemDetail({
           <CommentThread
             source={{ kind: 'roadmapItem', roadmapId: roadmap.id, id: item.id }}
             users={users}
-            canWrite={canWrite}
+            canWrite={has(Permission.COMMENT_WRITE)}
             canModerate={canModerate}
             currentUserId={user?.id}
           />

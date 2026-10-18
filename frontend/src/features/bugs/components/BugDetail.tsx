@@ -11,6 +11,7 @@ import {
   User,
 } from 'lucide-react';
 import { useAuth } from '@/lib/auth';
+import { mayDeleteIssue } from '@/features/issues/deleteGate';
 import {
   DateRangePicker,
   DotLabel,
@@ -75,7 +76,8 @@ export function BugDetail({ bugId, onDeleted, menuTarget = 'header', dense = fal
   // Three separate powers that used to share one `team.manage` alias: moderating
   // the thread, deleting the bug, and setting its assignees.
   const canModerate = has(Permission.COMMENT_MODERATE);
-  const canDelete = has(Permission.ISSUE_DELETE_BUG);
+  // The route needs `issue.delete` too, not only `issue.delete.bug`.
+  const canDelete = mayDeleteIssue(has, IssueKind.BUG);
 
   const { data: bug, isLoading } = useBug(bugId);
   const update = useUpdateBug();

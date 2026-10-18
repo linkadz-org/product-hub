@@ -666,6 +666,7 @@ export const ko: Record<I18nKey, string> = {
   'roadmaps.untitled': '제목 없음',
   'roadmaps.delete': '로드맵 삭제',
   'roadmaps.confirmDelete': '이 로드맵을 삭제할까요?',
+  'roadmaps.saveFailed': '로드맵을 저장하지 못해 변경 내용을 되돌렸습니다.',
   'roadmaps.confirmDeleteItem': '이 항목을 제거할까요?',
   'roadmaps.itemTitle': '제목',
   'roadmaps.itemTitlePlaceholder': '제목 없는 백로그 항목',
@@ -782,6 +783,7 @@ export const ko: Record<I18nKey, string> = {
   'issues.parentSet': '상위 지정',
   'issues.parentPick': '상위 이슈 선택',
   'issues.parentClear': '상위 해제',
+  'issues.deleteFailed': '삭제하지 못했습니다.',
   'issues.parentHidden': '볼 수 없는 항목의 하위',
   'issues.parentHiddenHint': '상위 항목을 볼 수 있는 권한이 없어 여기서 변경할 수 없습니다.',
   'issues.add': '이슈 추가',
@@ -1127,6 +1129,13 @@ export const ko: Record<I18nKey, string> = {
   'roles.error.ROLE_OUT_OF_REACH':
     '이 역할에는 내가 가지지 않은 권한이 있어 변경할 수 없습니다. 해당 권한을 가진 사람에게 요청하세요.',
 
+  'people.error.outOfReach': '이 사람의 역할에는 내가 가지지 않은 권한이 있어 계정을 변경할 수 없습니다. 해당 권한을 가진 사람에게 요청하세요.',
+  'people.error.escalation': '이 역할에는 내가 가지지 않은 권한이 있어 다른 사람에게 부여할 수 없습니다. 내 권한 범위 안의 역할을 선택하세요.',
+  'people.error.selfRole': '자신의 역할은 변경할 수 없습니다. 다른 관리자에게 요청하세요.',
+  'people.updateFailed': '구성원을 변경하지 못했습니다.',
+  'people.deleteFailed': '구성원을 삭제하지 못했습니다.',
+  'people.resetFailed': '비밀번호를 재설정하지 못했습니다.',
+  'people.inviteFailed': '구성원을 추가하지 못했습니다.',
   'nav.people': '구성원',
   'nav.settings': '설정',
 

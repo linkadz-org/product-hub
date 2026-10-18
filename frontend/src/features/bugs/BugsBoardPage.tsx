@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { Activity, CalendarDays, CalendarRange, LayoutGrid, List } from 'lucide-react';
 import { useAuth } from '@/lib/auth';
+import { mayDeleteIssue } from '@/features/issues/deleteGate';
 import { Button, Checkbox } from '@/components/ui';
 import { AssigneeBadge } from '@/components/AssigneeBadge';
 import { BoardSkeleton, CalendarSkeleton, ListSkeleton, TimelineSkeleton } from '@/components/Skeletons';
@@ -231,6 +232,7 @@ export function BugsBoardPage({ teamId, teamName, titleIcon, shareTeam }: BugsBo
   // Bulk multi-select — List view, team boards only (see MyTasksPage for the note).
   const selection = useIssueSelection();
   const bulkEnabled = !!teamId && canWrite;
+  const canDeleteBug = mayDeleteIssue(has, IssueKind.BUG);
   const cyclesEnabled = !!shareTeam?.cyclesEnabled;
   const { data: cyclesData } = useCycles(cyclesEnabled ? teamId : undefined);
   const cycleOptions = cyclesEnabled ? buildCycleOptions(cyclesData) : undefined;
@@ -460,9 +462,13 @@ export function BugsBoardPage({ teamId, teamName, titleIcon, shareTeam }: BugsBo
                     editLabel={t('common.edit')}
                     removeLabel={t('common.delete')}
                     onEdit={() => navigate(`/issues/${bug.shortId || bug.id}`)}
-                    onRemove={() => {
-                      if (confirm(t('bugs.confirmDelete'))) remove.mutate(bug.id);
-                    }}
+                    onRemove={
+                      canDeleteBug
+                        ? () => {
+                            if (confirm(t('bugs.confirmDelete'))) remove.mutate(bug.id);
+                          }
+                        : undefined
+                    }
                   />
                 )
               : undefined
@@ -511,6 +517,7 @@ export function BugsBoardPage({ teamId, teamName, titleIcon, shareTeam }: BugsBo
           visibleIds={bugs.map((b) => b.id)}
           columns={columns}
           cycles={cycleOptions}
+          canDelete={canDeleteBug}
         />
       )}
 

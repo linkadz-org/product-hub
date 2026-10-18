@@ -75,8 +75,10 @@ export function useReplaceRoadmapItems() {
     },
     onError: (err, { id }, ctx) => {
       if (ctx?.prev) qc.setQueryData(['roadmap', id], ctx.prev);
-      // Say why — an unexplained snap-back just reads as a broken board.
-      toast.error(t('boards.moveFailed'), { description: err.message });
+      // Say why — an unexplained snap-back just reads as a broken board. Not
+      // "couldn't move that card": the same write saves an edit from the item
+      // page and a delete, so the message names the save, not the drag.
+      toast.error(t('roadmaps.saveFailed'), { description: err.message });
     },
     // Resync either way — the server recomputes riceScore/itemCount.
     onSettled: invalidate,

@@ -690,6 +690,7 @@ export const en = {
   'roadmaps.untitled': 'Untitled',
   'roadmaps.delete': 'Delete roadmap',
   'roadmaps.confirmDelete': 'Delete this roadmap?',
+  'roadmaps.saveFailed': 'Couldn’t save the roadmap — your change was undone.',
   'roadmaps.confirmDeleteItem': 'Remove this item?',
   'roadmaps.itemTitle': 'Title',
   'roadmaps.itemTitlePlaceholder': 'Untitled backlog item',
@@ -833,6 +834,7 @@ export const en = {
   'issues.parentSet': 'Set parent',
   'issues.parentPick': 'Choose a parent issue',
   'issues.parentClear': 'Remove parent',
+  'issues.deleteFailed': 'Couldn’t delete it.',
   'issues.parentHidden': 'Under an item you can’t view',
   'issues.parentHiddenHint': 'Its parent is something your role isn’t allowed to see, so it can’t be changed here.',
   'issues.add': 'Add issue',
@@ -1193,6 +1195,13 @@ export const en = {
   'roles.error.ROLE_OUT_OF_REACH':
     'This role has permissions you do not hold, so you cannot change it. Ask someone who holds them to make this change.',
 
+  'people.error.outOfReach': 'This person’s role has permissions you don’t hold, so you can’t change their account. Ask someone who holds them.',
+  'people.error.escalation': 'That role has permissions you don’t hold, so you can’t give it to anyone. Pick a role within your own access.',
+  'people.error.selfRole': 'You can’t change your own role. Ask another admin to do it.',
+  'people.updateFailed': 'Couldn’t update this person.',
+  'people.deleteFailed': 'Couldn’t remove this person.',
+  'people.resetFailed': 'Couldn’t reset the password.',
+  'people.inviteFailed': 'Couldn’t add this person.',
   'nav.people': 'People',
   'nav.settings': 'Settings',
 

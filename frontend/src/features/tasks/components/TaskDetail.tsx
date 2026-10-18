@@ -46,6 +46,7 @@ import { ParentPropField } from '@/features/issues/ParentPropField';
 import { BacklogItemPropField } from '@/features/issues/BacklogItemPropField';
 import { SubtaskSection } from './SubtaskSection';
 import { Permission } from '@/types/enums';
+import { mayDeleteIssue } from '@/features/issues/deleteGate';
 
 /** Local calendar day (`YYYY-MM-DD`) — string-compared to the end date so
  * timezones never shift the overdue boundary. */
@@ -224,16 +225,21 @@ export function TaskDetail({ taskId, onDeleted, menuTarget = 'header', dense = f
         canWrite
           ? [
               markAsItem,
-              {
-                label: t('common.delete'),
-                danger: true,
-                closeOnSelect: true,
-                icon: <Trash2 className="size-4" />,
-                onClick: () => {
-                  if (confirm(t('tasks.confirmDelete')))
-                    remove.mutate(task.id, { onSuccess: onDeleted });
-                },
-              },
+              // Delete needs `issue.delete`, not just `issue.write` (R13).
+              ...(mayDeleteIssue(has, IssueKind.TASK)
+                ? [
+                    {
+                      label: t('common.delete'),
+                      danger: true,
+                      closeOnSelect: true,
+                      icon: <Trash2 className="size-4" />,
+                      onClick: () => {
+                        if (confirm(t('tasks.confirmDelete')))
+                          remove.mutate(task.id, { onSuccess: onDeleted });
+                      },
+                    },
+                  ]
+                : []),
             ]
           : []
       }

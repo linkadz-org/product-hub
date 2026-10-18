@@ -34,6 +34,7 @@ import { issueSharedFilterParams, issueSharedFilters } from '@/features/issues/i
 import { t } from '@/i18n';
 import { cn } from '@/lib/utils';
 import { useAuth } from '@/lib/auth';
+import { mayDeleteIssue } from '@/features/issues/deleteGate';
 import { useUsers } from '@/features/users/api';
 import { useProjects } from '@/features/projects/api';
 import { useRoadmaps } from '@/features/roadmaps/api';
@@ -217,6 +218,7 @@ export function MyTasksPage({ teamId, teamName, titleIcon, shareTeam }: MyTasksP
   // inert (no checkboxes rendered) until `bulkEnabled`, so other boards are unchanged.
   const selection = useIssueSelection();
   const bulkEnabled = !!teamId && canWrite;
+  const canDeleteTask = mayDeleteIssue(has, IssueKind.TASK);
   const cyclesEnabled = !!shareTeam?.cyclesEnabled;
   const { data: cyclesData } = useCycles(cyclesEnabled ? teamId : undefined);
   const cycleOptions = cyclesEnabled ? buildCycleOptions(cyclesData) : undefined;
@@ -392,9 +394,13 @@ export function MyTasksPage({ teamId, teamName, titleIcon, shareTeam }: MyTasksP
                     editLabel={t('common.edit')}
                     removeLabel={t('common.delete')}
                     onEdit={() => navigate(`/issues/${task.shortId || task.id}`)}
-                    onRemove={() => {
-                      if (confirm(t('tasks.confirmDelete'))) remove.mutate(task.id);
-                    }}
+                    onRemove={
+                      canDeleteTask
+                        ? () => {
+                            if (confirm(t('tasks.confirmDelete'))) remove.mutate(task.id);
+                          }
+                        : undefined
+                    }
                   />
                 )
               : undefined
@@ -441,6 +447,7 @@ export function MyTasksPage({ teamId, teamName, titleIcon, shareTeam }: MyTasksP
           visibleIds={visibleTasks.map((tk) => tk.id)}
           columns={columns}
           cycles={cycleOptions}
+          canDelete={canDeleteTask}
         />
       )}
     </IssueBoardLayout>

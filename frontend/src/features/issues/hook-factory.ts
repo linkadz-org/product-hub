@@ -167,6 +167,9 @@ export function makeIssueHooks<
     return useMutation({
       mutationFn: (id: string) => apiDelete<{ ok: true }>(`/issues/${id}`),
       onSuccess: invalidate,
+      // A refused delete used to vanish without a word — the card just stayed
+      // put (QA 18/10, R13). Say it, with the server's reason.
+      onError: (err: Error) => toast.error(t('issues.deleteFailed'), { description: err.message }),
     });
   }
 
