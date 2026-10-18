@@ -90,9 +90,20 @@ export class UpdateIssueUseCase
       issue.setAssignees(resolved.getValue());
     }
 
+    // Moving an issue *off* a parent the caller may not read rewrites that
+    // hidden issue's sub-task list, and answering differently for it than for
+    // a ghost parent tells the caller it exists. The page already locks the
+    // field (`parentFieldState`); this is the same rule for the API.
+    if (dto.parentId !== undefined && issue.parentId && dto.parentId !== issue.parentId) {
+      const current = await this.issues.findById(issue.parentId);
+      if (current && current.tenantId === tenantId && !mayReadIssueOfKind(readableKinds, current.kind)) {
+        return Result.fail('Parent issue not found');
+      }
+    }
+
     if (dto.parentId !== undefined && dto.parentId !== '' && dto.parentId !== issue.parentId) {
       const ok = await this.parentIsSafe(
-        { tenantId, requesterId, isAdmin },
+        { tenantId, requesterId, isAdmin, readableKinds },
         issue.id.toString(),
         dto.parentId,
       );
@@ -164,11 +175,22 @@ export class UpdateIssueUseCase
    * tree (1–2 reads in practice), not the size of the subtree.
    */
   private async parentIsSafe(
-    scope: { tenantId: string; requesterId: string; isAdmin: boolean },
+    scope: {
+      tenantId: string;
+      requesterId: string;
+      isAdmin: boolean;
+      readableKinds: readonly IssueKind[];
+    },
     childId: string,
     parentId: string,
   ): Promise<Result<void>> {
     if (parentId === childId) return Result.fail('An issue cannot be its own parent');
+    // The new parent itself must be of a kind the caller may read; otherwise a
+    // success here confirms a hidden bug exists, and files work under it.
+    const parent = await this.issues.findById(parentId);
+    if (parent && !mayReadIssueOfKind(scope.readableKinds, parent.kind)) {
+      return Result.fail('Parent issue not found');
+    }
 
     const seen = new Set<string>([childId]);
     let cursor: string | undefined = parentId;

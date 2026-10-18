@@ -59,7 +59,10 @@ describe('SetUserActiveUseCase', () => {
         return u;
       }),
     };
-    const roles = { findByTenant: jest.fn(async () => ROLES) };
+    const roles = {
+      findByTenant: jest.fn(async () => ROLES),
+      findByKey: jest.fn(async (_t: string, key: string) => ROLES.find((r) => r.key === key) ?? null),
+    };
     const permissionUsers = {
       findRoleKey: jest.fn(async () => 'admin'),
       countByRoleKey: jest.fn(async (_t: string, key: string) =>
@@ -70,7 +73,12 @@ describe('SetUserActiveUseCase', () => {
       ),
       reassignRole: jest.fn(async () => undefined),
     };
-    const resolver = { invalidateUser: jest.fn(), invalidateTenant: jest.fn() };
+    // An actor holding every permission; reach has its own spec (user-reach.spec.ts).
+    const resolver = {
+      invalidateUser: jest.fn(),
+      invalidateTenant: jest.fn(),
+      permissionsFor: jest.fn(async () => new Set(Object.values(Permission))),
+    };
     const activity = { execute: jest.fn(async () => undefined) };
     const subject = new SetUserActiveUseCase(
       users as never,

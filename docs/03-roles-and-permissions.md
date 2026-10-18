@@ -133,8 +133,20 @@ one without the other. That shapes several routes:
   keeping the count authoritative, so it still explains itself without naming
   a bug to someone who may not read bugs.
 
-Pinned by `backend/src/presentation/issues/issue-kind-write-reads.spec.ts` and
-`backend/src/application/mcp/use-cases/mcp-delete-issue-kind-reads.spec.ts`.
+- **Everything that writes *into* an issue** follows it too: commenting, editing
+  or moderating a comment, linking, choosing a parent (on create, on update, and
+  moving off a current parent), and `DELETE /issues/:id`. An unreadable kind
+  answers exactly like a missing issue, over HTTP and MCP alike — before QA
+  18/10 each of these succeeded on a hidden bug, and the 201-versus-404 told a
+  "tasks only" role which bug refs were real. The comment use-cases resolve the
+  author's kinds themselves, so no caller can forget the check.
+- **History doesn't outlive access.** `GET /mcp/events` keeps rows about issues
+  the reader can't see (so the page and count stay honest) but blanks their
+  ref, title, label and link.
+
+Pinned by `backend/src/presentation/issues/issue-kind-write-reads.spec.ts`,
+`backend/src/application/mcp/use-cases/mcp-delete-issue-kind-reads.spec.ts` and
+`backend/src/application/issues/use-cases/kind-write-guards.spec.ts`.
 
 **Over MCP, the user directory stays behind `user.read`.** `list_workspace`
 omits its people block for an owner without it, and a name that matches nobody
@@ -189,6 +201,16 @@ real admin — now lacking what they used to hold — could not put it back: the
 workspace was recoverable only by running `migrate:default-roles:apply` on the
 server. Rejection code `ROLE_OUT_OF_REACH`. The Roles screen disables Edit,
 Duplicate and Delete on such a role and says why.
+
+**The same reach applies to people** (`assertPersonWithinReach`). Resetting
+someone's password, suspending, reactivating or deleting them needs their
+current role within your reach, and adding a person is granting their role, so
+it obeys the grant rule (`ROLE_ESCALATION`) — including the default role when
+none is named. Until QA 18/10 only *moving* someone was checked: `user.manage`
+alone could create an admin account, or reset an admin's password and sign in
+as them. Nobody changes their own role either (`ROLE_SELF_CHANGE`), even with
+another admin present. People shows each refusal in words
+(`personErrorMessage`) rather than the server's list of permission keys.
 
 **The workspace cannot lock itself out of its own settings.** Editing a role,
 deleting one, moving a user to another role and suspending a user all run

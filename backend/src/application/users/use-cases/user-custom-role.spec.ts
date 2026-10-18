@@ -125,9 +125,11 @@ describe('assigning a custom role to a user', () => {
     resolver = {
       invalidateUser: jest.fn(),
       invalidateTenant: jest.fn(),
+      // An actor holding every permission; reach has its own spec.
+      permissionsFor: jest.fn(async () => new Set(Object.values(Permission))),
     } as unknown as jest.Mocked<PermissionResolver>;
 
-    createUserUseCase = new CreateUserUseCase(users, password, roles);
+    createUserUseCase = new CreateUserUseCase(users, password, roles, resolver);
     // `users.store` is the same Map `IUserRepository` reads/writes, so the
     // port's counts stay accurate as tests reassign roles.
     updateUserUseCase = new UpdateUserUseCase(
@@ -169,7 +171,11 @@ describe('assigning a custom role to a user', () => {
   });
 
   async function createUser(tenantId: string, dto: Partial<CreateUserDto>) {
-    const result = await createUserUseCase.execute({ tenantId, dto: dto as CreateUserDto });
+    const result = await createUserUseCase.execute({
+      tenantId,
+      dto: dto as CreateUserDto,
+      actorUserId: 'admin-holder',
+    });
     if (result.isFailure) throw toRejection(result.error as string);
     return result.getValue();
   }

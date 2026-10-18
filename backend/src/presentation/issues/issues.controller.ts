@@ -243,6 +243,7 @@ export class IssuesController {
       requesterId: auth.userId,
       requesterName: auth.name,
       isAdmin: await this.canReachAnyPersonalIssue(auth),
+      readableKinds: await this.readableKinds(auth),
       // Deleting a bug is its own permission: `issue.delete` alone covers
       // tasks and is seeded to tester and developer too, so it cannot express
       // this. Tasks stay deletable by the broader board-write roles (their

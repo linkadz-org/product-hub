@@ -14,6 +14,7 @@
  * the real `PermissionResolver` (so revoking a role shrinks a live key).
  */
 import { Result } from '@shared/logic/result';
+import { Permission } from '@core/interfaces';
 import { PermissionResolver } from '@application/permissions/permission-resolver.service';
 import { DEFAULT_ROLES } from '@application/roles/domain/default-roles';
 import { ApiKeyScope } from '@application/api-keys/domain/api-key.enums';
@@ -27,10 +28,18 @@ function resolverFor(roleKey: string): PermissionResolver {
     { findRoleKey: async () => roleKey } as never,
     {
       findByKey: async (_tenantId: string, key: string) =>
-        DEFAULT_ROLES.find((r) => r.key === key) ?? null,
+        DEFAULT_ROLES.find((r) => r.key === key) ?? (key === NO_LINKS.key ? NO_LINKS : null),
     } as never,
   );
 }
+
+/** A live custom role that reads issues over MCP but holds no `issuelink.write`.
+ *  (An *unknown* key would resolve to nothing at all, which now answers "no
+ *  longer has access" — a different refusal from the one under test.) */
+const NO_LINKS = {
+  key: 'no-links',
+  permissions: [Permission.MCP_READ, Permission.ISSUE_READ_TASK, Permission.ISSUE_READ_BUG, Permission.TEAM_READ],
+};
 
 const actorAt = (scope: ApiKeyScope): McpActor => ({
   tenantId: 't1',

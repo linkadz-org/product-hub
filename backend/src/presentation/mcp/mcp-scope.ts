@@ -60,14 +60,25 @@ export function assertCanDelete(actor: KeyActor): Result<void> {
  * "needs doc.write" relays something an admin can act on in Settings; a bare
  * "forbidden" sends it round the loop guessing at arguments.
  */
+/**
+ * A key whose owner resolves to *no* permissions — suspended, removed, or on
+ * a role that was deleted. Telling the assistant "needs mcp.read" there sent
+ * an admin looking for a missing permission on an account that is switched
+ * off (QA 18/10, R11).
+ */
+export const KEY_OWNER_NO_ACCESS =
+  "This key's owner no longer has access to this workspace (suspended, removed, " +
+  'or their role was deleted). Ask a workspace admin.';
+
 export async function assertHasPermission(
   actor: KeyActor,
   permission: Permission,
   permissions: PermissionResolver,
 ): Promise<Result<void>> {
-  const allowed = await permissions.can(actor.tenantId, actor.userId, permission);
-  return allowed
-    ? Result.ok()
+  if (await permissions.can(actor.tenantId, actor.userId, permission)) return Result.ok();
+  const held = await permissions.permissionsFor(actor.tenantId, actor.userId);
+  return held.size === 0
+    ? Result.fail(KEY_OWNER_NO_ACCESS)
     : Result.fail(
         `This key's owner does not have "${permission}", which this action requires — ` +
           'the API refuses it for the same reason. Ask a workspace admin to grant it.',
@@ -133,6 +144,7 @@ export async function assertHasAnyPermission(
   permissions: PermissionResolver,
 ): Promise<Result<void>> {
   const held = await permissions.permissionsFor(actor.tenantId, actor.userId);
+  if (held.size === 0) return Result.fail(KEY_OWNER_NO_ACCESS);
   return anyOf.some((p) => held.has(p))
     ? Result.ok()
     : Result.fail(

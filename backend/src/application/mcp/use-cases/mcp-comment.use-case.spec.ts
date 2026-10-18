@@ -222,6 +222,7 @@ describe('McpDeleteCommentUseCase', () => {
       issues as never,
       users as never,
       events as never,
+      { permissionsFor: jest.fn().mockResolvedValue(new Set(Object.values(Permission))) } as never,
     );
     return { useCase, deleteComment };
   };

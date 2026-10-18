@@ -4,7 +4,7 @@ import { Result } from '@shared/logic/result';
 import { IPermissionUserPort, PERMISSION_USER_PORT } from '@application/permissions/permission-user.port';
 import { IRoleRepository, ROLE_REPOSITORY } from '@application/roles/repositories/role.repository';
 import { ROLE_LAST_ADMIN_ON_DELETE } from '@application/roles/domain/role-error-codes';
-import { hasSurvivingAdmin } from '@application/roles/use-cases/role.use-cases';
+import { assertPersonWithinReach, hasSurvivingAdmin } from '@application/roles/use-cases/role.use-cases';
 import { PermissionResolver } from '@application/permissions/permission-resolver.service';
 import { AuditActor, AuditEntity } from '@application/audit-log/domain/enums/audit.enums';
 import { RecordActivityUseCase } from '@application/audit-log/use-cases/record-activity.use-case';
@@ -68,6 +68,11 @@ export class SetUserActiveUseCase
     }
 
     if (user.isActive === active) return Result.ok(user);
+
+    // Suspending or reactivating someone stronger than you is out of reach
+    // either way: one removes an admin, the other restores one you could never
+    // have appointed. Throws `RoleUseCaseError`.
+    await assertPersonWithinReach(tenantId, actingUserId, user.role, this.roles, this.resolver);
 
     // Only suspension can cause a lockout; reactivating adds a holder. Same
     // simulate-then-check shape as `DeleteUserUseCase`: this user's role loses

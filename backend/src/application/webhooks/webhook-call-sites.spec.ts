@@ -52,6 +52,8 @@ describe('issue comment mention', () => {
       comments,
       { findById: async () => issue } as never,
       notifier,
+      // The author may read every kind; the kind rule has its own spec.
+      { permissionsFor: async () => new Set(Object.values(Permission)) } as never,
     );
     await uc.execute({
       tenantId: TENANT,

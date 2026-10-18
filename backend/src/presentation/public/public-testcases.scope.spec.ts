@@ -24,7 +24,11 @@ describe('PublicTestcasesController — API-key write gates', () => {
 
   function controller(opts: { holdsWrite: boolean }) {
     const setResult = { execute: jest.fn().mockResolvedValue(Result.ok(REPORT)) };
-    const permissions = { can: jest.fn().mockResolvedValue(opts.holdsWrite) };
+    const permissions = {
+      can: jest.fn().mockResolvedValue(opts.holdsWrite),
+      // An active owner on a role that simply lacks report.write.
+      permissionsFor: jest.fn().mockResolvedValue(new Set(['report.read'])),
+    };
     return {
       subject: new PublicTestcasesController(setResult as any, permissions as any),
       setResult,

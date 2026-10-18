@@ -384,6 +384,7 @@ export const CAPABILITIES: Capability[] = [
       const uc = new UpdateIssueCommentUseCase(
         commentRepo(commentByOther({ issueId: 'i1' })) as never,
         resolverFor(role),
+        { findById: async () => ({ tenantId: TENANT, kind: 'task' }) } as never,
       );
       const r = await uc.execute({
         tenantId: TENANT,
@@ -404,6 +405,7 @@ export const CAPABILITIES: Capability[] = [
       const uc = new DeleteIssueCommentUseCase(
         commentRepo(commentByOther({ issueId: 'i1' })) as never,
         resolverFor(role),
+        { findById: async () => ({ tenantId: TENANT, kind: 'task' }) } as never,
       );
       const r = await uc.execute({
         tenantId: TENANT,
@@ -597,6 +599,7 @@ export const CAPABILITIES: Capability[] = [
           },
         } as never,
         resolverFor(role),
+        { findByRef: async () => null } as never,
       );
       await uc.execute({
         tenantId: TENANT,

@@ -22,7 +22,7 @@ function adminRole(tenantId: string, key = 'admin'): RoleEntity {
 function roleRepo(roles: RoleEntity[]): jest.Mocked<IRoleRepository> {
   return {
     findByTenant: jest.fn(async (tenantId: string) => roles.filter((r) => r.tenantId === tenantId)),
-    findByKey: jest.fn(),
+    findByKey: jest.fn(async (_t: string, key: string) => roles.find((r) => r.key === key) ?? null),
     save: jest.fn(),
     delete: jest.fn(),
   } as unknown as jest.Mocked<IRoleRepository>;
@@ -36,6 +36,9 @@ function permissionUsersPort(counts: Record<string, number>): jest.Mocked<IPermi
     reassignRole: jest.fn(),
   };
 }
+
+/** An actor holding every permission; reach has its own spec (user-reach.spec.ts). */
+const allPermissions = { permissionsFor: jest.fn(async () => new Set(Object.values(Permission))) } as never;
 
 function userRepo(entity: UserEntity): jest.Mocked<IUserRepository> {
   return {
@@ -55,6 +58,7 @@ describe('DeleteUserUseCase — last-admin invariant', () => {
       userRepo(target),
       roleRepo([adminRole('t1')]),
       permissionUsersPort({ admin: 1 }),
+      allPermissions,
     );
 
     const result = await useCase.execute({ id: 'u-target', tenantId: 't1', actingUserId: 'u-actor' });
@@ -73,6 +77,7 @@ describe('DeleteUserUseCase — last-admin invariant', () => {
       userRepo(target),
       roleRepo([adminRole('t1')]),
       permissionUsersPort({ admin: 2 }),
+      allPermissions,
     );
 
     const result = await useCase.execute({ id: 'u-target', tenantId: 't1', actingUserId: 'u-actor' });
@@ -87,7 +92,7 @@ describe('DeleteUserUseCase — last-admin invariant', () => {
     ).getValue();
     const roles = roleRepo([adminRole('t1')]);
 
-    const useCase = new DeleteUserUseCase(userRepo(target), roles, permissionUsersPort({ admin: 1 }));
+    const useCase = new DeleteUserUseCase(userRepo(target), roles, permissionUsersPort({ admin: 1 }), allPermissions);
 
     const result = await useCase.execute({ id: 'u1', tenantId: 't1', actingUserId: 'u1' });
 

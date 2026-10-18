@@ -6,7 +6,13 @@ import { AuditActor, AuditEntity } from '@application/audit-log/domain/enums/aud
 import { RecordActivityUseCase } from '@application/audit-log/use-cases/record-activity.use-case';
 import { IPermissionUserPort, PERMISSION_USER_PORT } from '@application/permissions/permission-user.port';
 import { IRoleRepository, ROLE_REPOSITORY } from '@application/roles/repositories/role.repository';
-import { ROLE_NOT_FOUND, ROLE_LAST_ADMIN_ON_UPDATE } from '@application/roles/domain/role-error-codes';
+import {
+  ROLE_ERRORS,
+  ROLE_LAST_ADMIN_ON_UPDATE,
+  ROLE_NOT_FOUND,
+  ROLE_SELF_CHANGE_MESSAGE,
+  RoleUseCaseError,
+} from '@application/roles/domain/role-error-codes';
 import {
   assertNoEscalation,
   assertWithinReach,
@@ -74,6 +80,12 @@ export class UpdateUserUseCase
       // this user leaves `oldKey` and lands on `dto.role` — before asking the
       // shared invariant whether anyone could still reach Settings.
       const oldKey = user.role;
+      // The People page locks your own role; the API has to as well. With a
+      // second admin present the last-admin check below would let an admin
+      // demote themselves by accident, and nobody means to.
+      if (oldKey !== dto.role && actor?.id === id) {
+        throw new RoleUseCaseError(ROLE_ERRORS.SELF_CHANGE, ROLE_SELF_CHANGE_MESSAGE);
+      }
       if (oldKey !== dto.role && actor) {
         // Moving someone is changing their access in both directions: off a
         // role you must be able to reach, onto one you could have granted.

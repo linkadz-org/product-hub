@@ -413,7 +413,11 @@ export class McpCreateIssueUseCase
     let parentId = '';
     if (dto.parent) {
       const parent = await resolveIssueRef(this.issues, actor.tenantId, dto.parent);
-      if (!parent) return Result.fail(`Parent issue "${dto.parent}" not found`);
+      // Kind-checked, in the words a ghost ref gets: a parent the key's owner
+      // can't read is one it can neither file under nor confirm exists.
+      if (!parent || !mayReadIssueOfKind(await actorReadableKinds(this.permissions, actor), parent.kind)) {
+        return Result.fail(`Parent issue "${dto.parent}" not found`);
+      }
       parentId = parent.id.toString();
     }
 
@@ -712,7 +716,11 @@ export class McpUpdateIssueUseCase
         update.parentId = '';
       } else {
         const parent = await resolveIssueRef(this.issues, actor.tenantId, dto.parent);
-        if (!parent) return Result.fail(`Parent issue "${dto.parent}" not found`);
+        // Kind-checked, in the words a ghost ref gets: a parent the key's owner
+      // can't read is one it can neither file under nor confirm exists.
+      if (!parent || !mayReadIssueOfKind(await actorReadableKinds(this.permissions, actor), parent.kind)) {
+        return Result.fail(`Parent issue "${dto.parent}" not found`);
+      }
         update.parentId = parent.id.toString();
       }
     }
@@ -943,6 +951,7 @@ export class McpDeleteIssueUseCase
       // The key OWNER's name — see `mcpActorName`.
       requesterName: mcpActorName(actor, actorUser),
       actorType: AuditActor.API,
+      readableKinds,
       isAdmin,
       canDeleteBug,
     });
@@ -1050,7 +1059,11 @@ export class McpAddCommentUseCase
 
     // The comment use-case takes the issue's uuid, so resolve the ref first.
     const issue = await resolveIssueRef(this.issues, actor.tenantId, dto.issue);
-    if (!issue) return Result.fail(`Issue "${dto.issue}" not found`);
+    // A comment is a write to the thread, and the thread is a window onto the
+    // issue: an unreadable kind answers exactly like a ref matching nothing.
+    if (!issue || !mayReadIssueOfKind(await actorReadableKinds(this.permissions, actor), issue.kind)) {
+      return Result.fail(`Issue "${dto.issue}" not found`);
+    }
 
     // Names/emails → userIds before they reach the DTO, so the @mention webhook
     // pings the right people.
@@ -1117,7 +1130,11 @@ export class McpUpdateCommentUseCase
     dto: McpUpdateCommentDto;
   }): Promise<Result<McpCommentResultDto>> {
     const issue = await resolveIssueRef(this.issues, actor.tenantId, dto.issue);
-    if (!issue) return Result.fail(`Issue "${dto.issue}" not found`);
+    // A comment is a write to the thread, and the thread is a window onto the
+    // issue: an unreadable kind answers exactly like a ref matching nothing.
+    if (!issue || !mayReadIssueOfKind(await actorReadableKinds(this.permissions, actor), issue.kind)) {
+      return Result.fail(`Issue "${dto.issue}" not found`);
+    }
 
     // mentions REPLACES the set; only resolve when the caller sent the field so an
     // omitted `mentions` leaves the existing ones untouched.
@@ -1176,6 +1193,9 @@ export class McpDeleteCommentUseCase
     @Inject(IIssueRepository) private readonly issues: IIssueRepository,
     @Inject(IUserRepository) private readonly users: IUserRepository,
     @Inject(IMcpEventRepository) private readonly events: IMcpEventRepository,
+    // Required, never `@Optional()`: an optional dependency on an
+    // authorization check is fail-open.
+    private readonly permissions: PermissionResolver,
   ) {}
 
   async execute({
@@ -1186,7 +1206,11 @@ export class McpDeleteCommentUseCase
     dto: McpDeleteCommentDto;
   }): Promise<Result<McpDeletedCommentResponseDto>> {
     const issue = await resolveIssueRef(this.issues, actor.tenantId, dto.issue);
-    if (!issue) return Result.fail(`Issue "${dto.issue}" not found`);
+    // A comment is a write to the thread, and the thread is a window onto the
+    // issue: an unreadable kind answers exactly like a ref matching nothing.
+    if (!issue || !mayReadIssueOfKind(await actorReadableKinds(this.permissions, actor), issue.kind)) {
+      return Result.fail(`Issue "${dto.issue}" not found`);
+    }
 
     const result = await this.deleteComment.execute({
       tenantId: actor.tenantId,
@@ -1585,7 +1609,11 @@ export class McpSearchIssuesUseCase
     let parentId: string[] | undefined;
     if (dto.parent) {
       const parent = await resolveIssueRef(this.issues, actor.tenantId, dto.parent);
-      if (!parent) return Result.fail(`Parent issue "${dto.parent}" not found`);
+      // Kind-checked, in the words a ghost ref gets: a parent the key's owner
+      // can't read is one it can neither file under nor confirm exists.
+      if (!parent || !mayReadIssueOfKind(await actorReadableKinds(this.permissions, actor), parent.kind)) {
+        return Result.fail(`Parent issue "${dto.parent}" not found`);
+      }
       parentId = [parent.id.toString()];
     }
 
@@ -1736,11 +1764,10 @@ export class McpLinkIssuesUseCase
       tenantId: actor.tenantId,
       requesterId: actor.userId,
       isAdmin,
-      // Both kinds, deliberately. `link_issues` is a **write**, gated on
-      // `issuelink.write` — the permission `POST /issue-links` declares,
-      // which does not narrow its two ends by read kind either. Task 11b
-      // narrows the read tools; matching HTTP here means not narrowing.
-      readableKinds: ALL_ISSUE_KINDS,
+      // Narrowed to what the key's owner may read, like `POST /issue-links`
+      // now is: linking to a hidden bug both wrote into it and, by succeeding,
+      // confirmed the ref — and the history row carried its title.
+      readableKinds: await actorReadableKinds(this.permissions, actor),
     });
     if (fromR.isFailure) return Result.fail(`Issue "${dto.from}" not found`);
     const { issue: from } = fromR.getValue();
@@ -1749,11 +1776,10 @@ export class McpLinkIssuesUseCase
       tenantId: actor.tenantId,
       requesterId: actor.userId,
       isAdmin,
-      // Both kinds, deliberately. `link_issues` is a **write**, gated on
-      // `issuelink.write` — the permission `POST /issue-links` declares,
-      // which does not narrow its two ends by read kind either. Task 11b
-      // narrows the read tools; matching HTTP here means not narrowing.
-      readableKinds: ALL_ISSUE_KINDS,
+      // Narrowed to what the key's owner may read, like `POST /issue-links`
+      // now is: linking to a hidden bug both wrote into it and, by succeeding,
+      // confirmed the ref — and the history row carried its title.
+      readableKinds: await actorReadableKinds(this.permissions, actor),
     });
     if (toR.isFailure) return Result.fail(`Issue "${dto.to}" not found`);
     const { issue: to } = toR.getValue();
@@ -1910,6 +1936,7 @@ export class GetMcpEventsUseCase
     // Required, never `@Optional()`: an optional dependency on an
     // authorization check is fail-open.
     private readonly permissions: PermissionResolver,
+    @Inject(IIssueRepository) private readonly issues: IIssueRepository,
   ) {}
 
   async execute({
@@ -1926,8 +1953,74 @@ export class GetMcpEventsUseCase
     // scoping in `api-key.use-cases.ts`. Deliberately not `MCP_READ`, which
     // product and developer also hold.
     const auditAll = await this.permissions.can(tenantId, userId, Permission.ACCESS_AUDIT_ALL);
-    return Result.ok(await this.events.findByTenant(tenantId, query, auditAll ? undefined : userId));
+    const page = await this.events.findByTenant(tenantId, query, auditAll ? undefined : userId);
+    const readable = readableIssueKinds(await this.permissions.permissionsFor(tenantId, userId));
+    if (readable.length === ALL_ISSUE_KINDS.length) return Result.ok(page);
+    return Result.ok({ ...page, data: await this.redactUnreadable(tenantId, page.data, readable) });
   }
+
+  /**
+   * History rows outlive the access that produced them: an event names the
+   * issue it touched (title, a "QC-5 relates to ENG-1" label, a link), and a
+   * reader who can't see that issue's kind — someone whose role lost bug
+   * access, or an auditor scoped to tasks — still got the title (QA 18/10, R6).
+   * Such rows stay in the list, so the page and its count stay honest, but say
+   * nothing about the hidden issue.
+   */
+  private async redactUnreadable(
+    tenantId: string,
+    events: McpEventEntity[],
+    readable: readonly IssueKind[],
+  ): Promise<McpEventEntity[]> {
+    const issueish = new Set<McpEntity>([McpEntity.TASK, McpEntity.BUG, McpEntity.COMMENT, McpEntity.LINK]);
+    const kindOf = new Map<string, string | null>();
+    const lookup = async (ref: string) => {
+      if (!kindOf.has(ref)) kindOf.set(ref, (await this.issues.findByRef(tenantId, ref))?.kind ?? null);
+      return kindOf.get(ref);
+    };
+    const out: McpEventEntity[] = [];
+    for (const event of events) {
+      if (!issueish.has(event.entity)) {
+        out.push(event);
+        continue;
+      }
+      const refs = new Set([event.entityRef, ...(event.contextLabel.match(ISSUE_REF_PATTERN) ?? [])]);
+      let hidden = event.entity === McpEntity.BUG ? !readable.includes(IssueKind.BUG) : false;
+      for (const ref of refs) {
+        if (!ref || hidden) continue;
+        const kind = await lookup(ref);
+        if (kind !== null && kind !== undefined && !mayReadIssueOfKind(readable, kind)) hidden = true;
+      }
+      out.push(hidden ? redactedEvent(event) : event);
+    }
+    return out;
+  }
+}
+
+/** Issue refs as they appear in an event's context label (`QC-5`, `ENG-12`). */
+const ISSUE_REF_PATTERN = /\b[A-Z][A-Z0-9]*-[0-9A-Z]+\b/g;
+
+/** The same row, minus everything that names the hidden issue. */
+function redactedEvent(event: McpEventEntity): McpEventEntity {
+  return McpEventEntity.create(
+    {
+      tenantId: event.tenantId,
+      keyId: event.keyId,
+      keyName: event.keyName,
+      userId: event.userId,
+      userName: event.userName,
+      clientName: event.clientName,
+      tool: event.tool,
+      entity: event.entity,
+      entityId: event.entityId,
+      entityRef: '',
+      entityTitle: '',
+      contextLabel: '',
+      link: '',
+      createdAt: event.createdAt,
+    },
+    event.id,
+  ).getValue();
 }
 
 /** One comment line for a listing/detail reply — body flattened and excerpted. */

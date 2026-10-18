@@ -147,7 +147,9 @@ export class UsersController {
     @AuthUser() auth: JwtPayload,
     @Body() dto: CreateUserDto,
   ): Promise<UserResponseDto> {
-    const result = await this.createUser.execute({ tenantId: auth.tenantId, dto });
+    const result = await this.refuseOutOfReach(() =>
+      this.createUser.execute({ tenantId: auth.tenantId, dto, actorUserId: auth.userId }),
+    );
     if (result.isFailure) {
       const msg = result.error as string;
       // A rejected role key is a 400 on the offending field — the user itself
@@ -180,22 +182,15 @@ export class UsersController {
     @Param('id') id: string,
     @Body() dto: UpdateUserDto,
   ): Promise<UserResponseDto> {
-    let result: Awaited<ReturnType<UpdateUserUseCase['execute']>>;
-    try {
-      result = await this.updateUser.execute({
+    const result = await this.refuseOutOfReach(() =>
+      this.updateUser.execute({
         id,
         tenantId: auth.tenantId,
         dto,
         // A role change is recorded as access history; the row needs a person.
         actor: { id: auth.userId, name: auth.name },
-      });
-    } catch (error) {
-      // Assigning a role outside the caller's reach (see `assertWithinReach`).
-      if (error instanceof RoleUseCaseError) {
-        throw new BadRequestException({ message: error.message, code: error.code });
-      }
-      throw error;
-    }
+      }),
+    );
     if (result.isFailure) {
       const msg = result.error as string;
       // Only a missing user is a 404. A rejected role key, or a role change
@@ -221,11 +216,9 @@ export class UsersController {
     @Param('id') id: string,
     @Body() dto: ResetPasswordDto,
   ): Promise<{ ok: true }> {
-    const result = await this.resetUserPassword.execute({
-      id,
-      tenantId: auth.tenantId,
-      dto,
-    });
+    const result = await this.refuseOutOfReach(() =>
+      this.resetUserPassword.execute({ id, tenantId: auth.tenantId, dto, actorUserId: auth.userId }),
+    );
     if (result.isFailure) throw new EntityNotFoundException(result.error as string);
     return { ok: true };
   }
@@ -246,13 +239,15 @@ export class UsersController {
     @Param('id') id: string,
     @Body() dto: SetUserActiveDto,
   ): Promise<UserResponseDto> {
-    const result = await this.setUserActive.execute({
-      id,
-      tenantId: auth.tenantId,
-      active: dto.active,
-      actingUserId: auth.userId,
-      actor: { id: auth.userId, name: auth.name },
-    });
+    const result = await this.refuseOutOfReach(() =>
+      this.setUserActive.execute({
+        id,
+        tenantId: auth.tenantId,
+        active: dto.active,
+        actingUserId: auth.userId,
+        actor: { id: auth.userId, name: auth.name },
+      }),
+    );
     if (result.isFailure) {
       const msg = result.error as string;
       if (msg === 'User not found') throw new EntityNotFoundException(msg);
@@ -269,11 +264,9 @@ export class UsersController {
     @AuthUser() auth: JwtPayload,
     @Param('id') id: string,
   ): Promise<{ ok: true }> {
-    const result = await this.deleteUser.execute({
-      id,
-      tenantId: auth.tenantId,
-      actingUserId: auth.userId,
-    });
+    const result = await this.refuseOutOfReach(() =>
+      this.deleteUser.execute({ id, tenantId: auth.tenantId, actingUserId: auth.userId }),
+    );
     if (result.isFailure) {
       const msg = result.error as string;
       // Same R10 case as `update` above, on the delete path: removing this
@@ -284,5 +277,21 @@ export class UsersController {
       throw new EntityNotFoundException(msg);
     }
     return { ok: true };
+  }
+
+  /**
+   * Every write here can be refused by the reach rule — granting a role you
+   * couldn't, or acting on someone whose role out-ranks yours (see
+   * `assertPersonWithinReach`). That is a 400 with its code, never a 500.
+   */
+  private async refuseOutOfReach<T>(run: () => Promise<T>): Promise<T> {
+    try {
+      return await run();
+    } catch (error) {
+      if (error instanceof RoleUseCaseError) {
+        throw new BadRequestException({ message: error.message, code: error.code });
+      }
+      throw error;
+    }
   }
 }

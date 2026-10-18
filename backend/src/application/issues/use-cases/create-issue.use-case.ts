@@ -62,6 +62,16 @@ export class CreateIssueUseCase
     const isBug = kind === IssueKind.BUG;
     if (!mayReadIssueOfKind(readableKinds, kind)) return Result.fail(ISSUE_KIND_NOT_READABLE);
 
+    // A new sub-task's parent must be one the caller may read: filing under a
+    // hidden bug both writes into it and, by succeeding, confirms it exists.
+    // Same wording for missing, other-tenant and unreadable.
+    if (dto.parentId) {
+      const parent = await this.issues.findById(dto.parentId);
+      if (!parent || parent.tenantId !== tenantId || !mayReadIssueOfKind(readableKinds, parent.kind)) {
+        return Result.fail('Parent issue not found');
+      }
+    }
+
     // `assigneeIds` is the list; `assigneeId` is the one-person shorthand still
     // used by quick-add, MCP and the bulk bar.
     const wanted = dto.assigneeIds ?? (dto.assigneeId ? [dto.assigneeId] : []);

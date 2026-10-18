@@ -29,6 +29,9 @@ function resolverFor(roleKey: string): PermissionResolver {
   );
 }
 
+/** The thread's issue — a task, which every seeded role here may read. */
+const issues = { findById: async () => ({ tenantId: TENANT, kind: 'task' }) } as never;
+
 function commentByOther(): CommentEntity {
   return CommentEntity.create({
     tenantId: TENANT,
@@ -60,7 +63,7 @@ function repo(comment: CommentEntity) {
 describe('Issue comment moderation (comment.moderate, not the JWT role)', () => {
   describe('UpdateIssueCommentUseCase', () => {
     it('lets a moderator (seeded product) edit somebody else’s comment', async () => {
-      const uc = new UpdateIssueCommentUseCase(repo(commentByOther()), resolverFor('product'));
+      const uc = new UpdateIssueCommentUseCase(repo(commentByOther()), resolverFor('product'), issues);
       const r = await uc.execute({
         tenantId: TENANT,
         issueId: 'i1',
@@ -72,7 +75,7 @@ describe('Issue comment moderation (comment.moderate, not the JWT role)', () => 
     });
 
     it('refuses a non-moderator (seeded developer) editing somebody else’s comment', async () => {
-      const uc = new UpdateIssueCommentUseCase(repo(commentByOther()), resolverFor('developer'));
+      const uc = new UpdateIssueCommentUseCase(repo(commentByOther()), resolverFor('developer'), issues);
       const r = await uc.execute({
         tenantId: TENANT,
         issueId: 'i1',
@@ -85,7 +88,7 @@ describe('Issue comment moderation (comment.moderate, not the JWT role)', () => 
     });
 
     it('lets the author edit their own comment without any permission', async () => {
-      const uc = new UpdateIssueCommentUseCase(repo(commentByMe()), resolverFor('guest'));
+      const uc = new UpdateIssueCommentUseCase(repo(commentByMe()), resolverFor('guest'), issues);
       const r = await uc.execute({
         tenantId: TENANT,
         issueId: 'i1',
@@ -97,7 +100,7 @@ describe('Issue comment moderation (comment.moderate, not the JWT role)', () => 
     });
 
     it('fails closed when the caller’s role no longer exists', async () => {
-      const uc = new UpdateIssueCommentUseCase(repo(commentByOther()), resolverFor('deleted-role'));
+      const uc = new UpdateIssueCommentUseCase(repo(commentByOther()), resolverFor('deleted-role'), issues);
       const r = await uc.execute({
         tenantId: TENANT,
         issueId: 'i1',
@@ -111,7 +114,7 @@ describe('Issue comment moderation (comment.moderate, not the JWT role)', () => 
 
   describe('DeleteIssueCommentUseCase', () => {
     it('lets a moderator (seeded admin) delete somebody else’s comment', async () => {
-      const uc = new DeleteIssueCommentUseCase(repo(commentByOther()), resolverFor('admin'));
+      const uc = new DeleteIssueCommentUseCase(repo(commentByOther()), resolverFor('admin'), issues);
       const r = await uc.execute({
         tenantId: TENANT,
         issueId: 'i1',
@@ -122,7 +125,7 @@ describe('Issue comment moderation (comment.moderate, not the JWT role)', () => 
     });
 
     it('refuses a non-moderator (seeded tester) deleting somebody else’s comment', async () => {
-      const uc = new DeleteIssueCommentUseCase(repo(commentByOther()), resolverFor('tester'));
+      const uc = new DeleteIssueCommentUseCase(repo(commentByOther()), resolverFor('tester'), issues);
       const r = await uc.execute({
         tenantId: TENANT,
         issueId: 'i1',
@@ -134,7 +137,7 @@ describe('Issue comment moderation (comment.moderate, not the JWT role)', () => 
     });
 
     it('lets the author delete their own comment without any permission', async () => {
-      const uc = new DeleteIssueCommentUseCase(repo(commentByMe()), resolverFor('guest'));
+      const uc = new DeleteIssueCommentUseCase(repo(commentByMe()), resolverFor('guest'), issues);
       const r = await uc.execute({
         tenantId: TENANT,
         issueId: 'i1',

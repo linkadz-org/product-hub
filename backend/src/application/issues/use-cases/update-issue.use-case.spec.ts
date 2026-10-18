@@ -117,8 +117,37 @@ describe('UpdateIssueUseCase parent guard', () => {
 
     expect(result.isSuccess).toBe(true);
     expect(child.parentId).toBe('');
-    // Only the issue itself was read — '' can't create a loop.
-    expect(issues.findById).toHaveBeenCalledTimes(1);
+    // The issue, and the parent it leaves (to check the caller may read it) —
+    // '' can't create a loop, so nothing is walked.
+    expect(issues.findById).toHaveBeenCalledTimes(2);
+  });
+
+  // QA 18/10 (R8): a role that can't read bugs re-parented tasks onto and off
+  // hidden bugs through the API, and the success told it the bug was real.
+  const tasksOnly = { ...scope, readableKinds: [IssueKind.TASK] };
+
+  it('refuses nesting under a parent of a kind the caller may not read', async () => {
+    const child = withId(makeIssue(), 'child');
+    const bug = withId(makeIssue({ kind: IssueKind.BUG }), 'bug');
+    const { useCase } = build({ child, bug });
+
+    const result = await useCase.execute({ id: 'child', ...tasksOnly, dto: { parentId: 'bug' } });
+
+    expect(result.isFailure).toBe(true);
+    expect(result.error).toBe('Parent issue not found');
+    expect(child.parentId).toBe('');
+  });
+
+  it('refuses detaching from a parent the caller may not read', async () => {
+    const child = withId(makeIssue({ parentId: 'bug' }), 'child');
+    const bug = withId(makeIssue({ kind: IssueKind.BUG }), 'bug');
+    const { useCase } = build({ child, bug });
+
+    const result = await useCase.execute({ id: 'child', ...tasksOnly, dto: { parentId: '' } });
+
+    expect(result.isFailure).toBe(true);
+    expect(result.error).toBe('Parent issue not found');
+    expect(child.parentId).toBe('bug');
   });
 
   it('survives a loop that already exists above the target', async () => {

@@ -4,7 +4,8 @@ import { Result } from '@shared/logic/result';
 import { IPermissionUserPort, PERMISSION_USER_PORT } from '@application/permissions/permission-user.port';
 import { IRoleRepository, ROLE_REPOSITORY } from '@application/roles/repositories/role.repository';
 import { ROLE_LAST_ADMIN_ON_DELETE } from '@application/roles/domain/role-error-codes';
-import { hasSurvivingAdmin } from '@application/roles/use-cases/role.use-cases';
+import { PermissionResolver } from '@application/permissions/permission-resolver.service';
+import { assertPersonWithinReach, hasSurvivingAdmin } from '@application/roles/use-cases/role.use-cases';
 import { IUserRepository } from '../repositories/user.repository';
 
 export interface DeleteUserRequest {
@@ -22,6 +23,7 @@ export class DeleteUserUseCase
     @Inject(IUserRepository) private readonly users: IUserRepository,
     @Inject(ROLE_REPOSITORY) private readonly roles: IRoleRepository,
     @Inject(PERMISSION_USER_PORT) private readonly permissionUsers: IPermissionUserPort,
+    private readonly resolver: PermissionResolver,
   ) {}
 
   async execute({
@@ -36,6 +38,9 @@ export class DeleteUserUseCase
     if (!user || user.tenantId !== tenantId) {
       return Result.fail('User not found');
     }
+    // Same reach rule as reset/suspend: deleting someone stronger than you is
+    // the bluntest way to remove them. Throws `RoleUseCaseError`.
+    await assertPersonWithinReach(tenantId, actingUserId, user.role, this.roles, this.resolver);
 
     // Self-deletion is already blocked above, but the acting user need not
     // hold `settings.manage` themselves (a custom role can grant

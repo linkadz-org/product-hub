@@ -7,6 +7,7 @@ import {
   ROLE_IN_USE_MESSAGE,
   ROLE_KEY_TAKEN_MESSAGE,
   roleEscalationMessage,
+  personOutOfReachMessage,
   roleOutOfReachMessage,
   ROLE_LAST_ADMIN_ON_DELETE,
   ROLE_LAST_ADMIN_ON_UPDATE,
@@ -121,6 +122,31 @@ export async function assertWithinReach(
   const missing = rolePermissions.filter((p) => !held.has(p as Permission));
   if (missing.length > 0) {
     throw new RoleUseCaseError(ROLE_ERRORS.OUT_OF_REACH, roleOutOfReachMessage(missing));
+  }
+}
+
+/**
+ * The reach rule, applied to a *person* rather than a role: you may only reset
+ * the password of, suspend, reactivate or delete someone whose current role
+ * sits within your own permissions.
+ *
+ * Without it, `user.manage` alone was a key to every account above it — reset
+ * an admin's password and sign in as them, or suspend every other admin — no
+ * matter how carefully the role holding it had been scoped. A role key that no
+ * longer exists holds nothing, so its holder is in anyone's reach.
+ */
+export async function assertPersonWithinReach(
+  tenantId: string,
+  actorUserId: string,
+  targetRoleKey: string,
+  roles: IRoleRepository,
+  resolver: PermissionResolver,
+): Promise<void> {
+  const role = await roles.findByKey(tenantId, targetRoleKey);
+  const held = await resolver.permissionsFor(tenantId, actorUserId);
+  const missing = (role?.permissions ?? []).filter((p) => !held.has(p as Permission));
+  if (missing.length > 0) {
+    throw new RoleUseCaseError(ROLE_ERRORS.OUT_OF_REACH, personOutOfReachMessage(missing));
   }
 }
 

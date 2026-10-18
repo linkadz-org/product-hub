@@ -22,6 +22,7 @@ export const RoleErrorCode = {
   UNKNOWN_PERMISSION: 'UNKNOWN_PERMISSION',
   ESCALATION: 'ROLE_ESCALATION',
   OUT_OF_REACH: 'ROLE_OUT_OF_REACH',
+  SELF_CHANGE: 'ROLE_SELF_CHANGE',
 } as const;
 
 export type RoleErrorCodeValue = (typeof RoleErrorCode)[keyof typeof RoleErrorCode];
@@ -55,6 +56,8 @@ export const ROLE_REPLACEMENT_NOT_FOUND_MESSAGE = "The replacement role wasn't f
 export const ROLE_SELF_REPLACEMENT_MESSAGE =
   'A role cannot be its own replacement. Choose a different role to move its members to.';
 export const ROLE_KEY_TAKEN_MESSAGE = 'A role with this key already exists.';
+export const ROLE_SELF_CHANGE_MESSAGE =
+  'You cannot change your own role. Ask another admin to make this change.';
 
 /**
  * Nobody may grant a permission they do not hold themselves.
@@ -155,4 +158,8 @@ export function toRoleUseCaseError(error: unknown): RoleUseCaseError {
  */
 export const roleOutOfReachMessage = (missing: readonly string[]): string =>
   `You cannot change a role that holds permissions you do not hold yourself: ${missing.join(', ')}. ` +
+  'Ask someone who holds them to make this change.';
+
+export const personOutOfReachMessage = (missing: readonly string[]): string =>
+  `You cannot manage someone whose role holds permissions you do not hold yourself: ${missing.join(', ')}. ` +
   'Ask someone who holds them to make this change.';
