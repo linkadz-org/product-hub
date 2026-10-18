@@ -10,7 +10,12 @@ import {
   verifyToken,
   type CollabContext,
 } from './auth.js';
-import { authorizeConnection, recheckConnection } from './authorize.js';
+import {
+  authorizeConnection,
+  closeErrorFor,
+  recheckConnection,
+  WRITE_REVOKED,
+} from './authorize.js';
 import { env } from './env.js';
 import { http } from './http.js';
 import { log, reason } from './log.js';
@@ -34,9 +39,6 @@ export interface ServerOptions {
  * in-process — the alternative is a test that only exercises a copy of the
  * wiring, which is exactly the wiring most likely to be wrong.
  */
-/** Close frame for a socket that just lost `doc.write` — the client reconnects. */
-const WRITE_REVOKED = { code: 4003, reason: 'write-revoked' };
-
 export function createCollabServer(db: Db, options: ServerOptions = {}): Server<CollabContext> {
   const { port = env.port, closeMongoOnDestroy = true } = options;
   // One reader per server, so its 30s cache is shared by every connection
@@ -113,7 +115,7 @@ export function createCollabServer(db: Db, options: ServerOptions = {}): Server<
         connection.readOnly = readOnly;
       } catch (error) {
         log.warn('access revoked — closing', { user: context.email || context.userId, error: reason(error) });
-        throw error;
+        throw closeErrorFor(error);
       }
     },
 

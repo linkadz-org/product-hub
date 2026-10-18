@@ -19,7 +19,8 @@
 // catalogue flows into it automatically) rather than hand-copied as a flat list
 // that would quietly drift.
 import { describe, expect, it } from 'vitest';
-import { deriveGates } from './auth';
+import { deriveGates, endsSession } from './auth';
+import { ApiError } from './api';
 import { Permission, Role } from '@/types/enums';
 
 const ALL_PERMISSIONS = Object.values(Permission);
@@ -203,4 +204,15 @@ describe('deriveGates — the five seeded roles are unchanged', () => {
       expect(booleansOf(deriveGates(SEEDED[role]))).toEqual(legacyGates(role));
     });
   }
+});
+
+describe('endsSession', () => {
+  // A permission refresh that 401s means the account went away mid-session
+  // (suspended while a doc was open): sign out, don't sit there tokenless.
+  it('treats only a 401 as the end of the session', () => {
+    expect(endsSession(new ApiError('gone', undefined, 401))).toBe(true);
+    expect(endsSession(new ApiError('nope', 'PERMISSION_DENIED', 403))).toBe(false);
+    expect(endsSession(new ApiError('offline'))).toBe(false);
+    expect(endsSession(new Error('boom'))).toBe(false);
+  });
 });

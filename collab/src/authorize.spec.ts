@@ -1,6 +1,12 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { authorizeConnection, DocAccessDenied, recheckConnection } from './authorize.js';
+import {
+  ACCESS_REVOKED,
+  authorizeConnection,
+  closeErrorFor,
+  DocAccessDenied,
+  recheckConnection,
+} from './authorize.js';
 import { Permission } from './permission.js';
 
 const token = {
@@ -78,5 +84,25 @@ describe('recheckConnection — every message, against current permissions', () 
 
   it('closes a socket whose owner can no longer read — suspended, or the role is gone', () => {
     assert.throws(() => recheckConnection(ctx, new Set()), DocAccessDenied);
+  });
+});
+
+describe('closeErrorFor — the frame a revoked channel closes with', () => {
+  it('names a lost doc.read, so the page can stop offering to edit', () => {
+    let thrown: unknown;
+    try {
+      recheckConnection(token, new Set());
+    } catch (error) {
+      thrown = closeErrorFor(error);
+    }
+    assert.ok(thrown instanceof DocAccessDenied);
+    assert.equal((thrown as { code?: number }).code, ACCESS_REVOKED.code);
+    assert.equal((thrown as { reason?: string }).reason, 'access-revoked');
+  });
+
+  it('leaves any other failure on the default close', () => {
+    const fault = new Error('mongo down');
+    assert.equal(closeErrorFor(fault), fault);
+    assert.equal('reason' in fault, false);
   });
 });

@@ -54,3 +54,22 @@ export function recheckConnection(
 ): { readOnly: boolean } {
   return { readOnly: !authorizeConnection(context, perms).canWrite };
 }
+
+/**
+ * Close frames for a channel that lost its rights mid-session. The web app
+ * reads them by `reason` (`useCollabSession.ts`), so these strings are a
+ * contract with it, not log text.
+ */
+export const WRITE_REVOKED = { code: 4003, reason: 'write-revoked' } as const;
+export const ACCESS_REVOKED = { code: 4403, reason: 'access-revoked' } as const;
+
+/**
+ * What `beforeHandleMessage` rethrows. Hocuspocus closes the channel with the
+ * thrown error's own `code`/`reason`, and falls back to 4205 "Reset Connection"
+ * — which a page can't tell apart from a network blip, so it kept showing
+ * "Live" and taking keystrokes that were already being dropped. A lost
+ * `doc.read` says so; anything else (a database fault) keeps the default.
+ */
+export function closeErrorFor(error: unknown): unknown {
+  return error instanceof DocAccessDenied ? Object.assign(error, ACCESS_REVOKED) : error;
+}

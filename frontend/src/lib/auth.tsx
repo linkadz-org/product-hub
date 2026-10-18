@@ -6,7 +6,7 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import { api, setToken } from './api';
+import { api, ApiError, setToken } from './api';
 import type { AuthResponse, MeDto, UserDto } from '@/types/dto';
 import { Permission } from '@/types/enums';
 import { t } from '@/i18n';
@@ -216,7 +216,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         login,
         register,
         logout,
-        refreshPermissions: () => loadPermissions().catch(() => undefined),
+        // A 401 here is the account itself going away — suspended mid-session,
+        // which is exactly when the collab page calls this. The interceptor has
+        // already dropped the token; signing out too is what takes the person
+        // to the login screen instead of leaving a signed-in-looking app that
+        // 401s on every click.
+        refreshPermissions: () =>
+          loadPermissions().catch((error: unknown) => {
+            if (endsSession(error)) logout();
+          }),
         updateUser: setUser,
       }}
     >
@@ -224,6 +232,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     </AuthContext.Provider>
   );
 }
+
+/** A failed request that means the session itself is over, not a blip. */
+export const endsSession = (error: unknown): boolean =>
+  error instanceof ApiError && error.status === 401;
 
 export function useAuth(): AuthState {
   const ctx = useContext(AuthContext);

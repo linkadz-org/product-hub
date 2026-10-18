@@ -273,7 +273,13 @@ this, revoking `doc.write` or suspending the account left an open editor
 writing — and `mirror.ts` saving it — until the person reconnected. Now a lost
 `doc.write` drops the update and closes the page's channel as `write-revoked`
 (the web app re-reads `/auth/me` and turns the page read-only with a notice),
-and a lost `doc.read` closes it outright. Collab's role lookup also skips
+and a lost `doc.read` closes it as `access-revoked` (`ACCESS_REVOKED` in
+`collab/src/authorize.ts`; without a named reason Hocuspocus closes with
+"Reset Connection", and the page kept showing "Live" over a dead channel). On
+either reason the editor comes down at once and the page body is re-read from
+the server — twice, the second after the 2s store debounce — so words typed
+before the cut, all of them saved, never look lost. A suspended account's
+`/auth/me` then answers 401 and the app signs out. Collab's role lookup also skips
 suspended users (`activeUserFilter`), as the API's always has. Both read the
 same 30-second cache, so a revocation bites within that window.
 

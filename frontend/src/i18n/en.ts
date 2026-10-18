@@ -546,6 +546,7 @@ export const en = {
   'docs.collab.live': 'Live',
   'docs.collab.liveHint': 'Changes save themselves and everyone sees them as you type.',
   'docs.collab.writeRevoked': 'Your role can no longer edit this page, so it is now read-only.',
+  'docs.collab.accessRevoked': 'You no longer have access to this page, so changes are no longer saved.',
   'docs.collapseRail': 'Hide pages',
   'docs.expandRail': 'Show pages',
   'docs.pagesLabel': 'Pages',

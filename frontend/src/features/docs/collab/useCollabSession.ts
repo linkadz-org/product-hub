@@ -63,6 +63,12 @@ export interface CollabSession {
    * on, so the page has to stop offering to edit.
    */
   readOnly: boolean;
+  /**
+   * The server closed this page's channel because its owner may no longer read
+   * docs — suspended, or the role lost `doc.read`. Nothing typed from here on
+   * reaches anyone, so the page has to stop looking live.
+   */
+  accessRevoked: boolean;
   me: { userId: string; name: string; color: string; avatarUrl?: string | null };
 }
 
@@ -72,6 +78,11 @@ export const isReadOnlyScope = (scope: string | undefined): boolean => scope ===
 /** The close reason the collab server sends when a role loses `doc.write`
  *  mid-session (`collab/src/server.ts`, `WRITE_REVOKED`). */
 export const isWriteRevoked = (reason: string | undefined): boolean => reason === 'write-revoked';
+
+/** The close reason for a connection whose owner lost `doc.read` mid-session
+ *  (`collab/src/authorize.ts`, `ACCESS_REVOKED`). */
+export const isAccessRevoked = (reason: string | undefined): boolean =>
+  reason === 'access-revoked';
 
 const HSL = /hsl\(\s*([\d.]+)[\s,]+([\d.]+)%[\s,]+([\d.]+)%/i;
 
@@ -169,6 +180,7 @@ export function useCollabSession({
   const [status, setStatus] = useState<CollabStatus>('connecting');
   const [synced, setSynced] = useState(false);
   const [readOnly, setReadOnly] = useState(false);
+  const [accessRevoked, setAccessRevoked] = useState(false);
 
   const me = useMemo(
     () =>
@@ -205,6 +217,7 @@ export function useCollabSession({
     setStatus('connecting');
     setSynced(false);
     setReadOnly(false);
+    setAccessRevoked(false);
 
     const provider = new HocuspocusProvider({
       url,
@@ -221,8 +234,16 @@ export function useCollabSession({
       // role on every message; when `doc.write` is gone it closes this
       // document's channel with `write-revoked` and drops what was typed.
       onAuthenticated: ({ scope }) => setReadOnly(isReadOnlyScope(scope)),
+      // When `doc.read` is gone too (suspended, or the role changed) the server
+      // closes the channel with `access-revoked`. The socket itself stays open,
+      // so `onStatus` would go on saying "connected" over a page that no longer
+      // syncs — this is the only signal there is.
       onClose: ({ event }) => {
         if (isWriteRevoked(event?.reason)) setReadOnly(true);
+        if (isAccessRevoked(event?.reason)) {
+          setAccessRevoked(true);
+          setStatus('denied');
+        }
       },
     });
 
@@ -254,6 +275,7 @@ export function useCollabSession({
       status: 'connecting',
       synced: false,
       readOnly: false,
+      accessRevoked: false,
       me: meRef.current!,
     });
 
@@ -277,7 +299,8 @@ export function useCollabSession({
   }, [session, me]);
 
   return useMemo(
-    () => (session && me ? { ...session, peers, status, synced, readOnly, me } : null),
-    [session, peers, status, synced, readOnly, me],
+    () =>
+      session && me ? { ...session, peers, status, synced, readOnly, accessRevoked, me } : null,
+    [session, peers, status, synced, readOnly, accessRevoked, me],
   );
 }
