@@ -4,8 +4,10 @@ import {
   anyTeamChoices,
   hierarchyRole,
   RELATION_TYPE_CHOICES,
+  resolveMentions,
   resolveRelationType,
   resolveTeamAnyKind,
+  unknownPerson,
 } from './mcp-resolve';
 
 const team = (id: string, name: string, issueType: TeamIssueType, archived = false) =>
@@ -72,5 +74,43 @@ describe('hierarchyRole', () => {
     expect(hierarchyRole('blocks')).toBeNull();
     expect(hierarchyRole('xyzzy')).toBeNull();
     expect(hierarchyRole(undefined)).toBeNull();
+  });
+});
+
+/**
+ * A wrong name must not become a way to read the user directory. `list_workspace`
+ * already withholds people from a key whose owner lacks `user.read`; a failed
+ * name lookup answering "Available: <everyone>" would hand the same list back.
+ */
+describe('a failed person lookup lists names only to a directory reader', () => {
+  const people = [
+    { id: { toString: () => 'u-jane' }, name: 'Jane Doe', email: 'jane@acme.co' },
+    { id: { toString: () => 'u-aaron' }, name: 'Aaron Smith', email: 'aaron@acme.co' },
+  ] as never[];
+
+  it('lists the people to an owner holding user.read', () => {
+    const msg = unknownPerson('assignee', 'Nobody', people, true);
+    expect(msg).toContain('Unknown assignee "Nobody"');
+    expect(msg).toContain('Jane Doe');
+  });
+
+  it('names nobody to an owner without user.read', () => {
+    const msg = unknownPerson('assignee', 'Nobody', people, false);
+    expect(msg).toContain('Unknown assignee "Nobody"');
+    expect(msg).not.toContain('Jane');
+    expect(msg).not.toContain('Aaron');
+  });
+
+  it('applies the same rule to mentions', () => {
+    const hidden = resolveMentions(people, ['Nobody'], false);
+    expect(hidden.isFailure).toBe(true);
+    expect(hidden.error).not.toContain('Jane');
+
+    const shown = resolveMentions(people, ['Nobody'], true);
+    expect(shown.error).toContain('Jane Doe');
+  });
+
+  it('still resolves a name the caller already knows', () => {
+    expect(resolveMentions(people, ['jane@acme.co'], false).getValue()).toEqual(['u-jane']);
   });
 });

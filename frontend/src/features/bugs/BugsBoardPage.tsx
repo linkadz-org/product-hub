@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { Activity, CalendarDays, CalendarRange, LayoutGrid, List } from 'lucide-react';
 import { useAuth } from '@/lib/auth';
+import { mayDeleteIssue } from '@/features/issues/deleteGate';
 import { Button, Checkbox } from '@/components/ui';
 import { AssigneeBadge } from '@/components/AssigneeBadge';
 import { BoardSkeleton, CalendarSkeleton, ListSkeleton, TimelineSkeleton } from '@/components/Skeletons';
@@ -40,6 +41,7 @@ import {
   BugStatus,
   IssueKind,
   TeamIssueType,
+  Permission,
 } from '@/types/enums';
 import type { TaskLabelConfig } from '@/types/enums';
 import type { BugDto, CycleDto, TeamDto } from '@/types/dto';
@@ -129,7 +131,7 @@ interface BugsBoardPageProps {
 }
 
 export function BugsBoardPage({ teamId, teamName, titleIcon, shareTeam }: BugsBoardPageProps = {}) {
-  const { user, canEditDelivery: canWrite, canManageDelivery } = useAuth();
+  const { user, has, canEditDelivery: canWrite, canManageDelivery, canCreateBug } = useAuth();
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
   const projectId = params.get('projectId') || undefined;
@@ -202,7 +204,10 @@ export function BugsBoardPage({ teamId, teamName, titleIcon, shareTeam }: BugsBo
   const labelsFor = useTeamLabelsLookup();
 
   // People + projects are only needed to label the filter options.
-  const { data: usersData } = useUsers({ limit: 100 }, canManageDelivery);
+  // The people list is GET /v1/users, which is @Requires(USER_READ) — not
+  // user.read.detail (that is GET /users/:id) and not team.manage, which used
+  // to leave the assignee picker and filter empty for tester and developer.
+  const { data: usersData } = useUsers({ limit: 100 }, has(Permission.USER_READ));
   const { data: projectsData } = useProjects({ limit: 100 });
 
   // `?sv=<id>` names a saved view to open — same contract as the workspace
@@ -227,6 +232,7 @@ export function BugsBoardPage({ teamId, teamName, titleIcon, shareTeam }: BugsBo
   // Bulk multi-select — List view, team boards only (see MyTasksPage for the note).
   const selection = useIssueSelection();
   const bulkEnabled = !!teamId && canWrite;
+  const canDeleteBug = mayDeleteIssue(has, IssueKind.BUG);
   const cyclesEnabled = !!shareTeam?.cyclesEnabled;
   const { data: cyclesData } = useCycles(cyclesEnabled ? teamId : undefined);
   const cycleOptions = cyclesEnabled ? buildCycleOptions(cyclesData) : undefined;
@@ -382,9 +388,9 @@ export function BugsBoardPage({ teamId, teamName, titleIcon, shareTeam }: BugsBo
         ],
       }}
       actions={
-        (canWrite && !teamId) || (shareTeam && canManageDelivery) ? (
+        (canCreateBug && !teamId) || (shareTeam && canManageDelivery) ? (
           <div className="flex items-center gap-2">
-            {canWrite && !teamId && (
+            {canCreateBug && !teamId && (
               <Button onClick={() => navigate(newBugHref())}>+ {t('bugs.new')}</Button>
             )}
             {shareTeam && canManageDelivery && <TeamShareMenu team={shareTeam} />}
@@ -412,7 +418,7 @@ export function BugsBoardPage({ teamId, teamName, titleIcon, shareTeam }: BugsBo
       ) : bugs.length === 0 ? (
         <div className="mx-4 rounded-xl border border-dashed p-8 text-center md:mx-8">
           <p className="text-muted-foreground">{t('bugs.empty')}</p>
-          {canWrite && (
+          {canCreateBug && (
             <Button size="sm" className="mt-3" onClick={() => navigate(newBugHref())}>
               {teamId ? t('issues.add') : t('bugs.new')}
             </Button>
@@ -456,14 +462,18 @@ export function BugsBoardPage({ teamId, teamName, titleIcon, shareTeam }: BugsBo
                     editLabel={t('common.edit')}
                     removeLabel={t('common.delete')}
                     onEdit={() => navigate(`/issues/${bug.shortId || bug.id}`)}
-                    onRemove={() => {
-                      if (confirm(t('bugs.confirmDelete'))) remove.mutate(bug.id);
-                    }}
+                    onRemove={
+                      canDeleteBug
+                        ? () => {
+                            if (confirm(t('bugs.confirmDelete'))) remove.mutate(bug.id);
+                          }
+                        : undefined
+                    }
                   />
                 )
               : undefined
           }
-          onColumnAdd={canWrite ? (col) => navigate(newBugHref(col.key)) : undefined}
+          onColumnAdd={canCreateBug ? (col) => navigate(newBugHref(col.key)) : undefined}
           addLabel={teamId ? t('issues.add') : t('bugs.addToColumn')}
         />
       ) : view === 'list' ? (
@@ -507,6 +517,7 @@ export function BugsBoardPage({ teamId, teamName, titleIcon, shareTeam }: BugsBo
           visibleIds={bugs.map((b) => b.id)}
           columns={columns}
           cycles={cycleOptions}
+          canDelete={canDeleteBug}
         />
       )}
 

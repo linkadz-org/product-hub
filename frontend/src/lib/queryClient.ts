@@ -1,4 +1,17 @@
 import { QueryClient } from '@tanstack/react-query';
+import { ApiError } from './api';
+
+/**
+ * Retry a failed query once — unless the server answered with a 4xx. A 404 or
+ * 403 is the server's considered answer, not a hiccup; asking again cannot
+ * change it and only keeps the person staring at a skeleton.
+ */
+export function shouldRetry(failureCount: number, error: unknown): boolean {
+  if (error instanceof ApiError && error.status && error.status >= 400 && error.status < 500) {
+    return false;
+  }
+  return failureCount < 1;
+}
 
 /**
  * How the whole app fetches.
@@ -31,7 +44,7 @@ import { QueryClient } from '@tanstack/react-query';
 export const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
-      retry: 1,
+      retry: shouldRetry,
       staleTime: 0,
       refetchOnWindowFocus: true,
       refetchOnReconnect: true,

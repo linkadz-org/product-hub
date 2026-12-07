@@ -7,6 +7,7 @@ import { t } from '@/i18n';
 import {
   FeatureStatus,  SECTION_TYPE_LABEL,
   SectionType,
+  Permission,
 } from '@/types/enums';
 import type { ReportDto, ReportSection, TestCaseData, TestingSection } from '@/types/dto';
 import { useUsers } from '@/features/users/api';
@@ -61,14 +62,14 @@ function newSection(type: SectionType, position: number): ReportSection {
 
 export function ReportView() {
   const { projectId, reportId } = useParams<{ projectId: string; reportId: string }>();
-  const { user, canManageDelivery: isAdmin, canEditDelivery: canWrite } = useAuth();
+  const { user, has, canEditDelivery: canWrite, canCreateBug } = useAuth();
 
   const { data: reports } = useReports(projectId);
   const effectiveId = reportId ?? reports?.[0]?.id;
   const { data: report, isLoading } = useReport(projectId, effectiveId);
   const update = useUpdateReport(projectId ?? '');
   const replaceSections = useReplaceSections(projectId ?? '');
-  const { data: usersData } = useUsers({ limit: 100 }, !!isAdmin);
+  const { data: usersData } = useUsers({ limit: 100 }, has(Permission.USER_READ));
   const userNames = usersData?.items.map((u) => u.name || u.email) ?? [];
   const [importOpen, setImportOpen] = useState(false);
   const navigate = useNavigate();
@@ -335,7 +336,7 @@ export function ReportView() {
                 onMoveCase={moveCase}
                 onImport={() => setImportOpen(true)}
                 bugCountByCase={bugCountByCase}
-                onCreateBug={createBugForCase}
+                onCreateBug={canCreateBug ? createBugForCase : undefined}
                 onOpenBugs={openBugsForCase}
                 onChange={(updated) => updateAt(i, updated)}
                 onDelete={() => {

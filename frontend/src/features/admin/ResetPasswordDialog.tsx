@@ -9,7 +9,7 @@ import {
   PasswordInput,
 } from '@/components/ui';
 import { t } from '@/i18n';
-import { useResetUserPassword } from '@/features/users/api';
+import { personErrorMessage, useResetUserPassword } from '@/features/users/api';
 
 const MIN_LENGTH = 6;
 
@@ -98,7 +98,7 @@ export function ResetPasswordDialog({ user, open, onClose }: ResetPasswordDialog
       { id: user.id, newPassword: password },
       {
         onSuccess: () => setDone(true),
-        onError: (err) => setError((err as Error).message),
+        onError: (err) => setError(personErrorMessage(err, 'people.resetFailed')),
       },
     );
   }

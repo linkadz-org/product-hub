@@ -34,6 +34,7 @@ together"; the `specs/` files are the per-feature detail.
 | 🧭 | [`01-product-overview.md`](./01-product-overview.md) | Vision, who it's for, the problem it solves, the feature map, glossary. |
 | 🏗️ | [`02-architecture.md`](./02-architecture.md) | Tech stack, data model, information architecture (routes), storage, the auto-save model, code conventions. |
 | 🔐 | [`03-roles-and-permissions.md`](./03-roles-and-permissions.md) | The three roles and exactly what each can do (RBAC matrix + access rules). |
+| 🗄️ | [`04-private-file-storage.md`](./04-private-file-storage.md) | How uploaded files stay members-only, and the runbook for switching a deployment's bucket to private. |
 
 ### Feature specs (`specs/`)
 

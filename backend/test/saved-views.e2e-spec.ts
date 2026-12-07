@@ -1,6 +1,11 @@
 // Point the app at the throwaway e2e database BEFORE AppModule's ConfigModule
 // reads it. process.env wins over any .env file, so this is authoritative.
-process.env.MONGODB_URI = 'mongodb://localhost:27017/producthub_e2e';
+// Honour an externally-supplied MONGODB_URI (CI, a different local setup);
+// otherwise default to this repo's own docker-compose Mongo, which runs
+// with root credentials and authSource=admin (docker-compose.yml) — a bare
+// `mongodb://localhost:27017/...` fails auth against that stack.
+process.env.MONGODB_URI = process.env.MONGODB_URI
+  || 'mongodb://producthub:producthub@localhost:27017/producthub_e2e?authSource=admin';
 process.env.JWT_SECRET = process.env.JWT_SECRET || 'e2e-test-secret';
 
 import { INestApplication, ValidationPipe, VersioningType } from '@nestjs/common';
@@ -14,6 +19,7 @@ import { Role } from '@core/interfaces';
 import { IUserRepository } from '@application/users/repositories/user.repository';
 import { UserEntity } from '@application/users/domain/entities/user.entity';
 import { jwtConstants } from '@application/auth/constants';
+import { EnsureDefaultRolesUseCase } from '@application/roles/use-cases/ensure-default-roles.use-case';
 
 /**
  * End-to-end test of `/v1/saved-views` against a real MongoDB. Boots the *real*
@@ -30,6 +36,14 @@ import { jwtConstants } from '@application/auth/constants';
  * mutate *any* view regardless of ownership, so if the owner were ADMIN the
  * "stranger can view but not edit a shared view" test wouldn't actually be
  * exercising the ownership gate — it would coincidentally pass either way.
+ *
+ * This harness never goes through `RegisterUseCase` — the only place that
+ * normally seeds a tenant's five default roles — so `beforeAll` also seeds
+ * them directly via `EnsureDefaultRolesUseCase`. Without this, `POST`/`PATCH`
+ * `/v1/saved-views` (both `@Requires(Permission.SAVEDVIEW_WRITE)`) would 403
+ * for every role: `PermissionResolver` fails closed when a tenant has no
+ * `roles` documents at all, which is exactly the state an ad-hoc tenant like
+ * this one is in otherwise.
  */
 describe('Saved views (e2e)', () => {
   let app: INestApplication;
@@ -82,6 +96,8 @@ describe('Saved views (e2e)', () => {
     // db before seeding or the second run trips the unique-email index.
     const conn = app.get<Connection>(getConnectionToken());
     await conn.dropDatabase();
+
+    await app.get(EnsureDefaultRolesUseCase).execute(TENANT);
 
     const users = app.get<IUserRepository>(IUserRepository);
     // NOT `app.get(JwtService)`: the app registers two independently-secreted

@@ -4,6 +4,7 @@ import {
   CompleteMultipartUploadCommand,
   CreateBucketCommand,
   CreateMultipartUploadCommand,
+  GetObjectCommand,
   GetBucketCorsCommand,
   GetBucketLifecycleConfigurationCommand,
   HeadBucketCommand,
@@ -17,7 +18,7 @@ import {
   type LifecycleRule,
 } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
-import { BlobServiceClient } from '@azure/storage-blob';
+import { BlobSASPermissions, BlobServiceClient } from '@azure/storage-blob';
 import { v4 as uuid } from 'uuid';
 import {
   CloudStorageConfig,
@@ -206,7 +207,6 @@ export class StorageService implements IStorageService {
     return {
       uploadId: created.UploadId,
       key,
-      url: this.publicS3Url(config, key),
       partSize: MULTIPART_PART_SIZE_BYTES,
       partUrls,
       expiresInSeconds: PRESIGN_TTL_SECONDS,
@@ -229,7 +229,7 @@ export class StorageService implements IStorageService {
         },
       }),
     );
-    return { url: this.publicS3Url(config, ref.key), key: ref.key };
+    return { key: ref.key };
   }
 
   async abortMultipartUpload(config: CloudStorageConfig, ref: MultipartRef): Promise<void> {
@@ -241,6 +241,31 @@ export class StorageService implements IStorageService {
         UploadId: ref.uploadId,
       }),
     );
+  }
+
+  async readUrl(config: CloudStorageConfig, key: string, ttlSeconds: number): Promise<string> {
+    if (config.provider === StorageProvider.S3) {
+      this.assertS3(config);
+      // Always the bucket's own address: `s3PublicBaseUrl` is a CDN in front of
+      // what used to be a public bucket, and it can't check an S3 signature.
+      return getSignedUrl(
+        this.s3(config),
+        new GetObjectCommand({ Bucket: config.s3Bucket, Key: key }),
+        { expiresIn: ttlSeconds },
+      );
+    }
+    if (config.provider === StorageProvider.AZURE) {
+      this.assertAzure(config);
+      // Needs the account key in the connection string — a SAS is signed with it.
+      return BlobServiceClient.fromConnectionString(config.azureConnectionString as string)
+        .getContainerClient(config.azureContainer as string)
+        .getBlockBlobClient(key)
+        .generateSasUrl({
+          permissions: BlobSASPermissions.parse('r'),
+          expiresOn: new Date(Date.now() + ttlSeconds * 1000),
+        });
+    }
+    throw new BadRequestException('Storage is not configured.');
   }
 
   async testConnection(config: CloudStorageConfig): Promise<void> {
@@ -321,23 +346,7 @@ export class StorageService implements IStorageService {
       }
     }
 
-    return { url: this.publicS3Url(config, key), key };
-  }
-
-  /**
-   * Where an object is readable from once stored — the CDN base an admin set, the
-   * S3-compatible endpoint, or the bucket's own AWS hostname. Deliberately *not*
-   * derived from the presigned URL: that one carries the signature in its query
-   * string and expires.
-   */
-  private publicS3Url(config: CloudStorageConfig, key: string): string {
-    const strip = (s: string) => s.replace(/\/+$/, '');
-    const base = config.s3PublicBaseUrl
-      ? strip(config.s3PublicBaseUrl)
-      : config.s3Endpoint
-        ? `${strip(config.s3Endpoint)}/${config.s3Bucket}`
-        : `https://${config.s3Bucket}.s3.${config.s3Region || 'us-east-1'}.amazonaws.com`;
-    return `${base}/${key}`;
+    return { key };
   }
 
   private async presignS3(
@@ -373,7 +382,7 @@ export class StorageService implements IStorageService {
 
     return {
       uploadUrl,
-      url: this.publicS3Url(config, key),
+      key,
       headers: { 'Content-Type': input.contentType },
       expiresInSeconds: PRESIGN_TTL_SECONDS,
     };
@@ -532,6 +541,6 @@ export class StorageService implements IStorageService {
     await blob.uploadData(file.buffer, {
       blobHTTPHeaders: { blobContentType: file.contentType },
     });
-    return { url: blob.url, key };
+    return { key };
   }
 }

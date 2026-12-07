@@ -87,7 +87,7 @@ export interface McpTicketFile {
 export class McpCreateUploadUrlUseCase
   implements
     IUsecaseExecute<
-      { actor: McpActor; dto: McpCreateUploadUrlDto; baseUrl: string },
+      { actor: McpActor; dto: McpCreateUploadUrlDto; baseUrl: string; apiBase: string },
       Result<McpUploadUrlDto>
     >
 {
@@ -100,10 +100,14 @@ export class McpCreateUploadUrlUseCase
     actor,
     dto,
     baseUrl,
+    apiBase,
   }: {
     actor: McpActor;
     dto: McpCreateUploadUrlDto;
+    /** This controller's root (`…/v1/mcp`) — the upload ticket hangs off it. */
     baseUrl: string;
+    /** The API root (`…/v1`) — a stored file's members-only URL hangs off it. */
+    apiBase: string;
   }): Promise<Result<McpUploadUrlDto>> {
     if (dto.size) {
       const name = dto.name?.trim();
@@ -115,6 +119,7 @@ export class McpCreateUploadUrlUseCase
       try {
         signed = await this.presign.execute(
           actor.tenantId,
+          apiBase,
           { originalName: name, contentType: '', size: dto.size },
           { singlePut: true },
         );
@@ -176,7 +181,10 @@ export class McpCreateUploadUrlUseCase
 @Injectable()
 export class McpRedeemUploadTicketUseCase
   implements
-    IUsecaseExecute<{ ticket: string; file: McpTicketFile }, Result<McpUploadedFileDto>>
+    IUsecaseExecute<
+      { ticket: string; file: McpTicketFile; apiBase: string },
+      Result<McpUploadedFileDto>
+    >
 {
   constructor(
     private readonly jwt: JwtService,
@@ -186,9 +194,12 @@ export class McpRedeemUploadTicketUseCase
   async execute({
     ticket,
     file,
+    apiBase,
   }: {
     ticket: string;
     file: McpTicketFile;
+    /** This API's root as the client reached it — the stored URL hangs off it. */
+    apiBase: string;
   }): Promise<Result<McpUploadedFileDto>> {
     let payload: McpUploadTicketPayload;
     try {
@@ -223,7 +234,7 @@ export class McpRedeemUploadTicketUseCase
     }
 
     try {
-      const stored = await this.uploadMedia.execute(payload.tnt, {
+      const stored = await this.uploadMedia.execute(payload.tnt, apiBase, {
         buffer: file.buffer,
         contentType,
         originalName: file.originalName,

@@ -12,7 +12,7 @@ import { ChevronRight, X } from 'lucide-react';
 import { Spinner } from '@/components/ui';
 import { cn } from '@/lib/utils';
 import { t } from '@/i18n';
-import { ENVIRONMENT_LABEL } from '@/types/enums';
+import { Permission, ENVIRONMENT_LABEL } from '@/types/enums';
 import { FeatureSidebar } from './components/FeatureSidebar';
 import { ShareProjectDialog } from './components/ShareProjectDialog';
 import { HistoryDialog } from '@/features/reports/components/HistoryDialog';
@@ -85,7 +85,14 @@ export function ProjectLayout() {
   const { projectId } = useParams<{ projectId: string }>();
   const navigate = useNavigate();
   const location = useLocation();
-  const { user, canManageDelivery: isAdmin, canEditDelivery: canWrite } = useAuth();
+  const { user, has, canEditDelivery: canWrite } = useAuth();
+  // Archiving is `project.manage` (projects.controller.ts:128), not team admin.
+  const canArchive = has(Permission.PROJECT_MANAGE);
+  // So is publishing the public link. This was `canWrite` — that is
+  // `canEditDelivery`, i.e. `issue.write` — so whether you could publish a
+  // project's test reports to the open internet was decided by whether you
+  // could edit a task. Same permission the API requires.
+  const canShareProject = has(Permission.PROJECT_MANAGE);
 
   const { data: project, isLoading, isError } = useProject(projectId);
   const { data: reports } = useReports(projectId);
@@ -294,7 +301,7 @@ export function ProjectLayout() {
             </button>
             {menuOpen && (
               <div className="topbar-menu-panel" role="menu">
-                {canWrite && (
+                {canShareProject && (
                   <button
                     type="button"
                     role="menuitem"
@@ -372,7 +379,7 @@ export function ProjectLayout() {
                     Print dialog → Save as PDF
                   </span>
                 </button>
-                {isAdmin && (
+                {canArchive && (
                   <button
                     type="button"
                     role="menuitem"

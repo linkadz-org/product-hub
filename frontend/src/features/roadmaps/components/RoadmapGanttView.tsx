@@ -25,6 +25,7 @@ import { useAuth } from '@/lib/auth';
 import {
   CycleStatus,
   IssueKind,
+  Permission,
   ROADMAP_ITEM_STATUS_COLOR,
   ROADMAP_ITEM_STATUS_LABEL,
   RoadmapItemStatus,
@@ -679,7 +680,10 @@ export function RoadmapGanttView({
   filtered,
   toolbar,
 }: RoadmapGanttViewProps) {
-  const { canWrite } = useAuth();
+  const { canWrite, canEditDelivery, has } = useAuth();
+  // A role that may not read bugs gets no Bugs box and no bug request — hidden,
+  // not an empty toggle (the same rule as the issue board's kind switch).
+  const canReadBugs = has(Permission.ISSUE_READ_BUG);
   const statusesFor = useTeamStatusesLookup();
   const labelsFor = useTeamLabelsLookup();
   const teamFor = useTeamLookup();
@@ -688,11 +692,12 @@ export function RoadmapGanttView({
   // The bugs linked to the roadmap's items, charted under each item beside its
   // tasks unless the toolbar's "Bugs" box is cleared. Fetched either way — it's
   // one small list, and ticking the box back on shouldn't wait on a request.
-  const { data: bugData, isLoading: bugsLoading } = useIssues({
-    roadmapId: [roadmapId],
-    kind: [IssueKind.BUG],
-  });
-  const [showBugs, setShowBugs] = useState(readShowBugs);
+  const { data: bugData, isLoading: bugsLoading } = useIssues(
+    { roadmapId: [roadmapId], kind: [IssueKind.BUG] },
+    canReadBugs,
+  );
+  const [showBugsPref, setShowBugs] = useState(readShowBugs);
+  const showBugs = canReadBugs && showBugsPref;
   const toggleBugs = (on: boolean) => {
     setShowBugs(on);
     writeShowBugs(on);
@@ -802,10 +807,12 @@ export function RoadmapGanttView({
         filtered={filtered}
         toolbar={
           <div className="flex flex-wrap items-center gap-3">
-            <label className="flex cursor-pointer items-center gap-2 text-xs text-muted-foreground">
-              <Checkbox checked={showBugs} onCheckedChange={(v) => toggleBugs(v === true)} />
-              <span>{t('roadmaps.ganttShowBugs')}</span>
-            </label>
+            {canReadBugs && (
+              <label className="flex cursor-pointer items-center gap-2 text-xs text-muted-foreground">
+                <Checkbox checked={showBugs} onCheckedChange={(v) => toggleBugs(v === true)} />
+                <span>{t('roadmaps.ganttShowBugs')}</span>
+              </label>
+            )}
             {toolbar}
           </div>
         }
@@ -827,7 +834,8 @@ export function RoadmapGanttView({
         taskLabels={(tk) => labelsFor(tk.teamId)}
         taskTeam={(tk) => teamFor(tk.teamId)}
         onOpenTask={(tk) => setPeekRef(tk.shortId || tk.id)}
-        onTaskDatesChange={canWrite ? reschedule : undefined}
+        // A task's dates are the task's, not the roadmap's: `issue.write`.
+        onTaskDatesChange={canEditDelivery ? reschedule : undefined}
         onItemDatesChange={canWrite ? rescheduleItem : undefined}
       />
 

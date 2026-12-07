@@ -1,7 +1,7 @@
 import { Controller, Get, Param, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
-import { AuthUser } from '@core/decorators';
-import { JwtPayload } from '@core/interfaces';
+import { AuthUser, Requires } from '@core/decorators';
+import { JwtPayload, Permission } from '@core/interfaces';
 import { IServiceListResponse, ServiceResponse } from '@core/helpers';
 import { PaginationDto } from '@module-shared/modules/pagination/pagination.dto';
 import { GetAuditLogUseCase } from '@application/audit-log/use-cases';
@@ -15,6 +15,7 @@ export class AuditLogController {
   constructor(private readonly getAuditLog: GetAuditLogUseCase) {}
 
   @Get()
+  @Requires(Permission.REPORT_READ)
   @ApiOperation({ summary: 'Project change history (test-case / report edits)' })
   async list(
     @AuthUser() auth: JwtPayload,

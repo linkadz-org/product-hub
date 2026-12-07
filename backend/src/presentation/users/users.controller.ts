@@ -11,10 +11,17 @@ import {
   BadRequestException,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
-import { AuthUser, Roles } from '@core/decorators';
-import { JwtPayload, Role } from '@core/interfaces';
+import { AuthenticatedOnly, AuthUser, Requires } from '@core/decorators';
+import { JwtPayload, Permission } from '@core/interfaces';
 import { EntityNotFoundException } from '@core/exceptions';
 import { IServiceListResponse, ServiceResponse } from '@core/helpers';
+import {
+  ROLE_NOT_FOUND,
+  RoleUseCaseError,
+  ROLE_LAST_ADMIN_ON_UPDATE,
+  ROLE_LAST_ADMIN_ON_DELETE,
+  roleErrorBody,
+} from '@application/roles/domain/role-error-codes';
 import {
   CreateUserUseCase,
   GetUsersUseCase,
@@ -24,6 +31,7 @@ import {
   DeleteUserUseCase,
   ChangePasswordUseCase,
   ResetUserPasswordUseCase,
+  SetUserActiveUseCase,
   GetPersonalStatusesUseCase,
   ReplacePersonalStatusesUseCase,
 } from '@application/users/use-cases';
@@ -31,6 +39,7 @@ import { CreateUserDto } from '@application/users/dtos/create-user.dto';
 import { UpdateUserDto } from '@application/users/dtos/update-user.dto';
 import { QueryUserDto } from '@application/users/dtos/query-user.dto';
 import { ChangePasswordDto } from '@application/users/dtos/change-password.dto';
+import { SetUserActiveDto } from '@application/users/dtos/set-user-active.dto';
 import { ResetPasswordDto } from '@application/users/dtos/reset-password.dto';
 import { UpdateAvatarDto } from '@application/users/dtos/update-avatar.dto';
 import { ReplacePersonalStatusesDto } from '@application/users/dtos/personal-statuses.dto';
@@ -51,12 +60,14 @@ export class UsersController {
     private readonly deleteUser: DeleteUserUseCase,
     private readonly changePassword: ChangePasswordUseCase,
     private readonly resetUserPassword: ResetUserPasswordUseCase,
+    private readonly setUserActive: SetUserActiveUseCase,
     private readonly getPersonalStatuses: GetPersonalStatusesUseCase,
     private readonly replacePersonalStatuses: ReplacePersonalStatusesUseCase,
   ) {}
 
   // Self-service — declared before ':id' routes. Any authenticated user.
   @Put('me/password')
+  @AuthenticatedOnly()
   @ApiOperation({ summary: 'Change your own password' })
   async changeOwnPassword(
     @AuthUser() auth: JwtPayload,
@@ -71,6 +82,7 @@ export class UsersController {
   // the client first (`/uploads`); this only stores the resulting URL. Reads the
   // owner from the token, so a user can only change their own.
   @Put('me/avatar')
+  @AuthenticatedOnly()
   @ApiOperation({ summary: 'Set or remove your avatar' })
   async putMyAvatar(
     @AuthUser() auth: JwtPayload,
@@ -87,6 +99,7 @@ export class UsersController {
   // Personal-board columns are private to each user. Both routes read the owner
   // from the token, so no one can see or edit another person's board.
   @Get('me/personal-statuses')
+  @AuthenticatedOnly()
   @ApiOperation({ summary: 'Get your private personal-board columns' })
   async getMyPersonalStatuses(
     @AuthUser() auth: JwtPayload,
@@ -97,6 +110,7 @@ export class UsersController {
   }
 
   @Put('me/personal-statuses')
+  @AuthenticatedOnly()
   @ApiOperation({ summary: 'Add / rename / recolour / reorder / remove your personal-board columns' })
   async putMyPersonalStatuses(
     @AuthUser() auth: JwtPayload,
@@ -110,7 +124,7 @@ export class UsersController {
   @Get()
   // Read-only people list — any member needs it to @-mention teammates and see
   // assignee names. Writes (create/update/delete) stay admin-only below.
-  @Roles(Role.ADMIN, Role.PRODUCT, Role.TESTER, Role.DEVELOPER)
+  @Requires(Permission.USER_READ)
   @ApiOperation({ summary: 'List users in your tenant' })
   async list(
     @AuthUser() auth: JwtPayload,
@@ -127,19 +141,29 @@ export class UsersController {
   }
 
   @Post()
-  @Roles(Role.ADMIN)
+  @Requires(Permission.USER_MANAGE)
   @ApiOperation({ summary: 'Create a user in your tenant' })
   async create(
     @AuthUser() auth: JwtPayload,
     @Body() dto: CreateUserDto,
   ): Promise<UserResponseDto> {
-    const result = await this.createUser.execute({ tenantId: auth.tenantId, dto });
-    if (result.isFailure) throw new EntityNotFoundException(result.error as string);
+    const result = await this.refuseOutOfReach(() =>
+      this.createUser.execute({ tenantId: auth.tenantId, dto, actorUserId: auth.userId }),
+    );
+    if (result.isFailure) {
+      const msg = result.error as string;
+      // A rejected role key is a 400 on the offending field — the user itself
+      // isn't missing, its referenced role is. `roleErrorBody` adds a
+      // machine-readable `code` so the settings form can translate it instead
+      // of showing the English message, the same path `teamErrorBody` uses.
+      if (msg === ROLE_NOT_FOUND) throw new BadRequestException(roleErrorBody(msg));
+      throw new EntityNotFoundException(msg);
+    }
     return UserMapper.toResponseDto(result.getValue());
   }
 
   @Get(':id')
-  @Roles(Role.ADMIN, Role.PRODUCT)
+  @Requires(Permission.USER_READ_DETAIL)
   @ApiOperation({ summary: 'Get a user by id' })
   async findOne(
     @AuthUser() auth: JwtPayload,
@@ -151,19 +175,33 @@ export class UsersController {
   }
 
   @Patch(':id')
-  @Roles(Role.ADMIN)
+  @Requires(Permission.USER_MANAGE)
   @ApiOperation({ summary: 'Update a user (name / role)' })
   async update(
     @AuthUser() auth: JwtPayload,
     @Param('id') id: string,
     @Body() dto: UpdateUserDto,
   ): Promise<UserResponseDto> {
-    const result = await this.updateUser.execute({
-      id,
-      tenantId: auth.tenantId,
-      dto,
-    });
-    if (result.isFailure) throw new EntityNotFoundException(result.error as string);
+    const result = await this.refuseOutOfReach(() =>
+      this.updateUser.execute({
+        id,
+        tenantId: auth.tenantId,
+        dto,
+        // A role change is recorded as access history; the row needs a person.
+        actor: { id: auth.userId, name: auth.name },
+      }),
+    );
+    if (result.isFailure) {
+      const msg = result.error as string;
+      // Only a missing user is a 404. A rejected role key, or a role change
+      // that would leave the workspace with no one holding `settings.manage`
+      // (R10 — see `UpdateUserUseCase`), is a 400 — see the matching comment
+      // in `create` above.
+      if (msg === ROLE_NOT_FOUND || msg === ROLE_LAST_ADMIN_ON_UPDATE) {
+        throw new BadRequestException(roleErrorBody(msg));
+      }
+      throw new EntityNotFoundException(msg);
+    }
     return UserMapper.toResponseDto(result.getValue());
   }
 
@@ -171,35 +209,89 @@ export class UsersController {
   // with a name/role update. No email infra exists, so the new password is set
   // directly and the admin relays it to the user out-of-band.
   @Patch(':id/password')
-  @Roles(Role.ADMIN)
+  @Requires(Permission.USER_MANAGE)
   @ApiOperation({ summary: "Reset another user's password" })
   async resetPassword(
     @AuthUser() auth: JwtPayload,
     @Param('id') id: string,
     @Body() dto: ResetPasswordDto,
   ): Promise<{ ok: true }> {
-    const result = await this.resetUserPassword.execute({
-      id,
-      tenantId: auth.tenantId,
-      dto,
-    });
+    const result = await this.refuseOutOfReach(() =>
+      this.resetUserPassword.execute({ id, tenantId: auth.tenantId, dto, actorUserId: auth.userId }),
+    );
     if (result.isFailure) throw new EntityNotFoundException(result.error as string);
     return { ok: true };
   }
 
+  /**
+   * Suspend or reactivate. A distinct path from `@Patch(':id')` so it can
+   * never be reached by a name/role update, and so the refusals it has of its
+   * own ("not the last admin", "not yourself") read as their own route.
+   *
+   * Prefer this to `DELETE` for offboarding: a delete is permanent and leaves
+   * everything the person authored pointing at a user who no longer exists.
+   */
+  @Patch(':id/active')
+  @Requires(Permission.USER_MANAGE)
+  @ApiOperation({ summary: 'Suspend or reactivate a user' })
+  async setActive(
+    @AuthUser() auth: JwtPayload,
+    @Param('id') id: string,
+    @Body() dto: SetUserActiveDto,
+  ): Promise<UserResponseDto> {
+    const result = await this.refuseOutOfReach(() =>
+      this.setUserActive.execute({
+        id,
+        tenantId: auth.tenantId,
+        active: dto.active,
+        actingUserId: auth.userId,
+        actor: { id: auth.userId, name: auth.name },
+      }),
+    );
+    if (result.isFailure) {
+      const msg = result.error as string;
+      if (msg === 'User not found') throw new EntityNotFoundException(msg);
+      // A lockout or a self-suspension is a refusal, not a missing user.
+      throw new BadRequestException(msg);
+    }
+    return UserMapper.toResponseDto(result.getValue());
+  }
+
   @Delete(':id')
-  @Roles(Role.ADMIN)
+  @Requires(Permission.USER_MANAGE)
   @ApiOperation({ summary: 'Delete a user' })
   async remove(
     @AuthUser() auth: JwtPayload,
     @Param('id') id: string,
   ): Promise<{ ok: true }> {
-    const result = await this.deleteUser.execute({
-      id,
-      tenantId: auth.tenantId,
-      actingUserId: auth.userId,
-    });
-    if (result.isFailure) throw new EntityNotFoundException(result.error as string);
+    const result = await this.refuseOutOfReach(() =>
+      this.deleteUser.execute({ id, tenantId: auth.tenantId, actingUserId: auth.userId }),
+    );
+    if (result.isFailure) {
+      const msg = result.error as string;
+      // Same R10 case as `update` above, on the delete path: removing this
+      // user would leave no one holding `settings.manage`.
+      if (msg === ROLE_LAST_ADMIN_ON_DELETE) {
+        throw new BadRequestException(roleErrorBody(msg));
+      }
+      throw new EntityNotFoundException(msg);
+    }
     return { ok: true };
+  }
+
+  /**
+   * Every write here can be refused by the reach rule — granting a role you
+   * couldn't, or acting on someone whose role out-ranks yours (see
+   * `assertPersonWithinReach`). That is a 400 with its code, never a 500.
+   */
+  private async refuseOutOfReach<T>(run: () => Promise<T>): Promise<T> {
+    try {
+      return await run();
+    } catch (error) {
+      if (error instanceof RoleUseCaseError) {
+        throw new BadRequestException({ message: error.message, code: error.code });
+      }
+      throw error;
+    }
   }
 }

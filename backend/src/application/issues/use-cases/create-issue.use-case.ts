@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { IUsecaseExecute } from '@core/interfaces';
+import { IUsecaseExecute, Permission } from '@core/interfaces';
 import { Result } from '@shared/logic/result';
 import { MintedRef, sequentialRef } from '@module-shared/utils/sequential-ref.util';
 import { CounterService } from '@module-shared/services/counter.service';
@@ -18,6 +18,7 @@ import { IssueEntity } from '../domain/entities/issue.entity';
 import { ISSUE_REF_PREFIX, IssueKind } from '../domain/enums/issue.enums';
 import { IIssueRepository } from '../repositories/issue.repository';
 import { resolveIssueAssignees } from './resolve-assignees';
+import { ISSUE_KIND_NOT_READABLE, mayReadIssueOfKind } from '../domain/issue-read-access';
 import { rollUpToParents } from './roll-up-parents';
 
 export interface CreateIssueRequest {
@@ -26,6 +27,12 @@ export interface CreateIssueRequest {
   createdByName: string;
   /** Defaults to USER. MCP passes API so a bot is distinguishable from a person. */
   actorType?: AuditActor;
+  /**
+   * The kinds this caller may read — required, never optional. A write gate
+   * on the split-read domain implies the read gate, creation included: a
+   * role that cannot read bugs must not file one it can never open again.
+   */
+  readableKinds: readonly IssueKind[];
   dto: CreateIssueDto;
 }
 
@@ -48,11 +55,23 @@ export class CreateIssueUseCase
     createdBy,
     createdByName,
     actorType,
+    readableKinds,
     dto,
   }: CreateIssueRequest): Promise<Result<IssueEntity>> {
     // A personal issue is always a private task (bugs are never personal).
     const kind = dto.personal ? IssueKind.TASK : dto.kind;
     const isBug = kind === IssueKind.BUG;
+    if (!mayReadIssueOfKind(readableKinds, kind)) return Result.fail(ISSUE_KIND_NOT_READABLE);
+
+    // A new sub-task's parent must be one the caller may read: filing under a
+    // hidden bug both writes into it and, by succeeding, confirms it exists.
+    // Same wording for missing, other-tenant and unreadable.
+    if (dto.parentId) {
+      const parent = await this.issues.findById(dto.parentId);
+      if (!parent || parent.tenantId !== tenantId || !mayReadIssueOfKind(readableKinds, parent.kind)) {
+        return Result.fail('Parent issue not found');
+      }
+    }
 
     // `assigneeIds` is the list; `assigneeId` is the one-person shorthand still
     // used by quick-add, MCP and the bulk bar.
@@ -226,7 +245,7 @@ export class CreateIssueUseCase
         ]
           .filter(Boolean)
           .join('\n'),
-        { link: `/bugs/${issue.shortId}` },
+        { requires: [Permission.ISSUE_READ_BUG], link: `/bugs/${issue.shortId}` },
       );
       if (assignees.length) {
         await this.notifier.notify(
@@ -234,7 +253,11 @@ export class CreateIssueUseCase
           WebhookEvent.BUG_ASSIGNED,
           [`📌 Bug assigned: ${issue.title}`, `Status: ${issue.status}`].join('\n'),
           // @-pings every assignee whose chat id is mapped.
-          { mentionUserIds: assignees.map((a) => a.id), link: `/bugs/${issue.shortId}` },
+          {
+            requires: [Permission.ISSUE_READ_BUG],
+            mentionUserIds: assignees.map((a) => a.id),
+            link: `/bugs/${issue.shortId}`,
+          },
         );
       }
     }

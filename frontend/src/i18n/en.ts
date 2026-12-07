@@ -78,6 +78,7 @@ export const en = {
   'home.viewAll': 'View all',
   'home.noProjects': 'No projects yet.',
 
+  'auth.permissionsFailed': 'We signed you in, but could not load your permissions. Please try again.',
   'auth.signIn': 'Sign in',
   'auth.signUp': 'Create workspace',
   'auth.email': 'Email',
@@ -550,6 +551,8 @@ export const en = {
   'docs.collab.unreachable':
     'Can’t reach the live-editing server yet. Still trying — check that the collab service is running.',
   'docs.collab.liveHint': 'Changes save themselves and everyone sees them as you type.',
+  'docs.collab.writeRevoked': 'Your role can no longer edit this page, so it is now read-only.',
+  'docs.collab.accessRevoked': 'You no longer have access to this page, so changes are no longer saved.',
   'docs.collapseRail': 'Hide pages',
   'docs.expandRail': 'Show pages',
   'docs.pagesLabel': 'Pages',
@@ -695,6 +698,7 @@ export const en = {
   'roadmaps.untitled': 'Untitled',
   'roadmaps.delete': 'Delete roadmap',
   'roadmaps.confirmDelete': 'Delete this roadmap?',
+  'roadmaps.saveFailed': 'Couldn’t save the roadmap — your change was undone.',
   'roadmaps.confirmDeleteItem': 'Remove this item?',
   'roadmaps.itemTitle': 'Title',
   'roadmaps.itemTitlePlaceholder': 'Untitled backlog item',
@@ -837,6 +841,9 @@ export const en = {
   'issues.parentSet': 'Set parent',
   'issues.parentPick': 'Choose a parent issue',
   'issues.parentClear': 'Remove parent',
+  'issues.deleteFailed': 'Couldn’t delete it.',
+  'issues.parentHidden': 'Under an item you can’t view',
+  'issues.parentHiddenHint': 'Its parent is something your role isn’t allowed to see, so it can’t be changed here.',
   'issues.add': 'Add issue',
   'issues.mySubtitle': 'Everything assigned to you — tasks and bugs.',
   'issues.allTitle': 'All issues',
@@ -1025,6 +1032,183 @@ export const en = {
   'milestones.unlockWeight': 'Unlock weight',
   'milestones.krWeightHint': 'Share of the objective. The other key results adjust to keep 100%.',
 
+  'nav.roles': 'Roles',
+
+  // Roles — the workspace's access model. Levels are a reading of the stored
+  // permission list, never a second source of truth: see role-levels.ts.
+  'roles.title': 'Roles',
+  'roles.hint': 'What each role in this workspace can do. Everyone has exactly one.',
+  'roles.listTitle': 'Roles in this workspace',
+  'roles.listHint': 'Edit what a role grants, or duplicate one to start a new role from it.',
+  'roles.members': '{n} members',
+  'roles.member': '1 member',
+  'roles.noMembers': 'No members',
+  'roles.duplicate': 'Duplicate',
+  'roles.copyName': '{name} (copy)',
+  'roles.empty': 'No roles yet.',
+  'roles.editTitle': 'Edit {name}',
+  'roles.name': 'Role name',
+  'roles.key': 'Role key',
+  'roles.keyHint':
+    'The permanent id stored on every member. Lowercase letters, numbers and hyphens. It cannot be changed after the role is created.',
+  'roles.description': 'Description',
+  'roles.descriptionHint': 'One line, in plain language — what someone on this role is here to do.',
+  'roles.access': 'Access',
+  'roles.accessHint': 'One level per area. Each level includes everything below it.',
+  'roles.switchesTitle': 'Other permissions',
+  'roles.switchesHint': 'Single capabilities that are either on or off.',
+  'roles.advanced': 'Advanced — individual permissions',
+  'roles.advancedHint':
+    'The exact permissions stored on this role. Change one here and its area switches to Custom.',
+  'roles.systemLock':
+    'This is a built-in role. You can change what it grants, but it can never be deleted.',
+  'roles.discardChanges': 'Discard changes',
+  'roles.lockoutWarning':
+    'No other role with members would still grant Workspace settings. Saving this would lock the workspace out of its own settings.',
+  'roles.deleteTitle': 'Delete {name}',
+  'roles.deleteConfirm': 'This role will be removed. This cannot be undone.',
+  'roles.deleteInUse': '{n} members hold this role. Choose the role they move to.',
+  'errors.permissionDenied': 'Your role does not allow this. Ask a workspace admin if you need access.',
+  'errors.issueKindNotReadable': 'Your role cannot view this kind of issue, so it cannot create one either. Ask a workspace admin for access.',
+  'roles.noRole': 'No role',
+  'roles.deletedRole': 'Deleted role',
+  'roles.noRoleBanner': 'Your account is on a role that no longer exists, so it has no access. Ask a workspace admin to give you a role.',
+  'roles.deleteInUseOne': '1 member holds this role. Choose the role they move to.',
+  'roles.chooseReplacement': 'Choose a role',
+  'roles.noReplacement': 'There is no other role you can move them to. Ask someone with more access to delete this role.',
+  'roles.outOfReach': 'This role has permissions you do not hold, so only someone who holds them can change it.',
+  'roles.replacement': 'Move members to',
+  'roles.replacementRequired': 'Choose a replacement role.',
+  'roles.deleteSystemLocked': 'Built-in roles cannot be deleted.',
+  'roles.saveFailed': "Couldn't save this role.",
+  'roles.loadFailed': "Couldn't load the roles for this workspace.",
+  'roles.adminsOnly': 'You need the Workspace settings permission to manage roles.',
+
+  // Areas — the eleven things a role can be given a level in.
+  'roles.area.issue': 'Issues & bugs',
+  'roles.area.comment': 'Comments',
+  'roles.area.report': 'Test cases',
+  'roles.area.project': 'Projects',
+  'roles.area.doc': 'Documents',
+  'roles.area.roadmap': 'Roadmap',
+  'roles.area.okr': 'OKRs',
+  'roles.area.team': 'Teams',
+  'roles.area.cycle': 'Sprints',
+  'roles.area.user': 'Members',
+  'roles.area.view': 'Saved views',
+
+  // Level names, shared across areas.
+  'roles.level.none': 'None',
+  'roles.level.view': 'View',
+  'roles.level.edit': 'Edit',
+  'roles.level.full': 'Full',
+  'roles.level.write': 'Write',
+  'roles.level.moderate': 'Moderate',
+  'roles.level.manage': 'Manage',
+  'roles.level.viewList': 'View list',
+  'roles.level.viewDetail': 'View details',
+  'roles.level.own': 'Own',
+  'roles.level.share': 'Share',
+  'roles.level.deleteTasks': 'Delete tasks',
+  'roles.level.deleteBugs': 'Delete bugs',
+  'roles.level.custom': 'Custom',
+  'roles.customHint':
+    'This role holds {permissions}, which matches no level. Picking a level replaces them.',
+
+  // Every permission by name — the Advanced disclosure shows these beside the
+  // identifier, and the on/off switches use the very same string, so one
+  // permission never reads two ways. Verb first, present tense, named by the
+  // word the UI uses on screen ("test cases", not "reports").
+
+  // Issues & bugs
+  'roles.permission.issue.read.task': 'View tasks',
+  'roles.permission.issue.read.bug': 'View bugs',
+  'roles.permission.issue.write': 'Create and edit issues',
+  'roles.permission.issue.delete': 'Delete tasks',
+  'roles.permission.issue.delete.bug': 'Delete bugs',
+  'roles.permission.issue.personal.any': "Open other people's personal issues",
+
+  // Comments
+  'roles.permission.comment.write': 'Write comments',
+  'roles.permission.comment.moderate': "Edit and delete other people's comments",
+
+  // Test cases
+  'roles.permission.report.read': 'View test cases',
+  'roles.permission.report.write': 'Create and edit test cases',
+  'roles.permission.report.delete': 'Delete test cases',
+
+  // Projects
+  'roles.permission.project.read': 'View projects',
+  'roles.permission.project.write': 'Create and edit projects',
+  'roles.permission.project.manage': 'Archive and delete projects',
+
+  // Documents
+  'roles.permission.doc.read': 'View documents',
+  'roles.permission.doc.write': 'Create and edit documents',
+  'roles.permission.doc.manage': 'Share and delete documents',
+
+  // Roadmap
+  'roles.permission.roadmap.read': 'View roadmaps',
+  'roles.permission.roadmap.write': 'Create and edit roadmap items',
+  'roles.permission.roadmap.manage': 'Manage roadmap columns and sharing',
+  'roles.permission.roadmap.delete': 'Delete roadmaps',
+
+  // OKRs
+  'roles.permission.okr.read': 'View OKRs',
+  'roles.permission.okr.write': 'Create and edit OKRs',
+  'roles.permission.okr.delete': 'Delete OKRs',
+
+  // Teams
+  'roles.permission.team.read': 'View teams',
+  'roles.permission.team.manage': 'Manage teams and their statuses',
+
+  // Sprints
+  'roles.permission.cycle.read': 'View sprints',
+  'roles.permission.cycle.manage': 'Plan, start and close sprints',
+
+  // Members
+  'roles.permission.user.read': 'View the member list',
+  'roles.permission.user.read.detail': "View a member's profile",
+  'roles.permission.user.manage': 'Invite, edit and remove members',
+
+  // Saved views
+  'roles.permission.savedview.write': 'Create and edit own saved views',
+  'roles.permission.savedview.share': 'Share saved views',
+  'roles.permission.savedview.manage': "Edit and delete other people's saved views",
+
+  // Other permissions
+  'roles.permission.group.write': 'Manage folders',
+  'roles.permission.upload.create': 'Upload files',
+  'roles.permission.issuelink.write': 'Link issues',
+  'roles.permission.reaction.write': 'React to items',
+  'roles.permission.activity.read': 'View change history',
+  'roles.permission.mcp.read': 'Use MCP access',
+  'roles.permission.apikey.manage': 'Manage API keys',
+  'roles.permission.access.audit.all': "See other people's API keys and MCP activity",
+  'roles.permission.integration.manage': 'GitHub integration',
+  'roles.permission.settings.manage': 'Change workspace settings',
+
+  // Server rejections, surfaced by their stable code.
+  'roles.error.ROLE_LAST_ADMIN':
+    'This would leave nobody able to reach workspace settings. Keep Workspace settings on this role, or give it to another role that has members.',
+  'roles.error.ROLE_SYSTEM_LOCKED': 'Built-in roles cannot be deleted, only edited.',
+  'roles.error.ROLE_IN_USE': 'This role still has members. Choose a replacement role to move them to.',
+  'roles.error.ROLE_SELF_REPLACEMENT': 'A role cannot replace itself. Choose a different role.',
+  'roles.error.ROLE_KEY_TAKEN': 'A role with this key already exists.',
+  'roles.error.ROLE_KEY_INVALID':
+    'A role key can only use lowercase letters, numbers and hyphens.',
+  'roles.error.ROLE_ESCALATION':
+    'You can only grant permissions you hold yourself. Ask someone who has them to make this change.',
+  'roles.error.ROLE_OUT_OF_REACH':
+    'This role has permissions you do not hold, so you cannot change it. Ask someone who holds them to make this change.',
+
+  'people.error.outOfReach': 'This person’s role has permissions you don’t hold, so you can’t change their account. Ask someone who holds them.',
+  'people.error.escalation': 'That role has permissions you don’t hold, so you can’t give it to anyone. Pick a role within your own access.',
+  'people.error.selfRole': 'You can’t change your own role. Ask another admin to do it.',
+  'people.updateFailed': 'Couldn’t update this person.',
+  'people.deleteFailed': 'Couldn’t remove this person.',
+  'people.resetFailed': 'Couldn’t reset the password.',
+  'people.inviteFailed': 'Couldn’t add this person.',
   'nav.people': 'People',
   'nav.settings': 'Settings',
 
@@ -1040,6 +1224,13 @@ export const en = {
   'people.empty': 'No users yet.',
   'people.confirmDelete': 'Remove this user?',
   'people.remove': 'Remove',
+  // Suspension, the offboarding path that keeps what the person authored.
+  'people.suspend': 'Suspend access',
+  'people.reactivate': 'Restore access',
+  'people.suspended': 'Suspended',
+  'people.confirmSuspend':
+    'Suspend this account? They lose access immediately, and everything they wrote stays.',
+  'people.suspendFailed': "That didn't work. Try again.",
   'people.resetPassword': 'Reset password',
   'people.resetTitle': 'Reset {name}’s password',
   'people.newPassword': 'New password',
@@ -1216,7 +1407,7 @@ export const en = {
   'settings.storageS3Key': 'Access key ID',
   'settings.storageS3Secret': 'Secret access key',
   'settings.storageS3Endpoint': 'Endpoint (optional, for S3-compatible)',
-  'settings.storageS3PublicUrl': 'Public base URL (optional)',
+  'settings.storagePrivateHint': 'Files open through the app for signed-in members only, so the bucket can stay private.',
   'settings.storageAzureContainer': 'Container',
   'settings.storageAzureConnection': 'Connection string',
   'settings.storageMaxVideo': 'Max video size (MB)',
@@ -1260,6 +1451,10 @@ export const en = {
     'Create a bot with @BotFather, add it to your group, and paste its token. The Chat ID is the group or channel the bot posts to.',
   'settings.webhookNotifications': 'Notifications',
   'settings.webhookNotificationsHint': 'Choose which events post to this channel.',
+  'settings.webhookAudience': 'Who is in this channel',
+  'settings.webhookAudienceHint': 'Pick the role that fits the people in this chat. Only notifications that role is allowed to read are sent — a bug never reaches a channel whose role can’t see bugs.',
+  'settings.webhookAudiencePlaceholder': 'Choose a role',
+  'settings.webhookAudienceMissing': 'Choose a role for each channel before saving.',
   'settings.eventBugCreatedDesc': 'When a new bug is reported.',
   'settings.eventBugAssignedDesc': 'When a bug is assigned to someone.',
   'settings.eventCommentMentionDesc': 'When someone is @-mentioned in a comment.',

@@ -1,11 +1,12 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { IUsecaseExecute } from '@core/interfaces';
+import { IUsecaseExecute, Permission } from '@core/interfaces';
 import { Result } from '@shared/logic/result';
 import { PaginationDto } from '@module-shared/modules/pagination/pagination.dto';
 import { IIssueRepository } from '@application/issues/repositories/issue.repository';
 import { IDocPageRepository } from '@application/docs/repositories/doc-page.repository';
 import { IRoadmapRepository } from '@application/roadmaps/repositories/roadmap.repository';
 import { IReportRepository } from '@application/reports/repositories/report.repository';
+import { IssueKind } from '@application/issues/domain/enums/issue.enums';
 import { AuditEntity } from '../domain/enums/audit.enums';
 import {
   AuditEntityRef,
@@ -18,6 +19,16 @@ export interface GetActivityRequest {
   /** The caller — used to run the object's own visibility guard. */
   requesterId: string;
   isAdmin: boolean;
+  /**
+   * What the caller may read *right now*, from `PermissionResolver`.
+   *
+   * **Required, not optional.** `GET /v1/activity` is gated on
+   * `activity.read` alone, but the rows it returns belong to issues, doc
+   * pages, roadmap items and test cases — four objects with four different
+   * read permissions. An omitted set defaulting to "everything" would put
+   * the leak back.
+   */
+  permissions: ReadonlySet<Permission>;
   entity: AuditEntity;
   entityId: string;
   query: PaginationDto;
@@ -37,6 +48,48 @@ export interface GetActivityResponse extends AuditLogPaginationResponse {
 /** Hard cap on how many related objects feed into one timeline read. */
 const MAX_RELATED = 50;
 
+/**
+ * The read permission that owns each thing this timeline can surface — the
+ * same one the HTTP endpoint serving that object declares with `@Requires`,
+ * so a history row and the object it describes are decided by one rule.
+ *
+ * `AuditEntity.ISSUE` is absent on purpose: tasks and bugs are two separate
+ * permissions, so an issue is checked by its `kind` (see `mayReadIssue`).
+ * `AuditEntity.REPORT` is listed for completeness — the use-case refuses it
+ * as a primary entity and never assembles it as a related one, but leaving a
+ * hole here for a future caller to fall into is exactly how this class of bug
+ * happens.
+ */
+export const ACTIVITY_ENTITY_PERMISSION: Record<
+  Exclude<AuditEntity, AuditEntity.ISSUE>,
+  Permission
+> = {
+  // docs.controller.ts GET /docs/:id/pages/:pageId
+  [AuditEntity.DOC_PAGE]: Permission.DOC_READ,
+  // roadmaps.controller.ts GET /roadmaps/:id
+  [AuditEntity.ROADMAP_ITEM]: Permission.ROADMAP_READ,
+  // reports.controller.ts GET /reports/:id — a test case is a section inside
+  // a report and has no endpoint of its own.
+  [AuditEntity.TESTCASE]: Permission.REPORT_READ,
+  [AuditEntity.REPORT]: Permission.REPORT_READ,
+  // Access history is read behind the permission that *changes* access, not
+  // behind `activity.read` — which guest holds. Recording who granted whom a
+  // permission is pointless if everyone can read it back.
+  [AuditEntity.ROLE]: Permission.SETTINGS_MANAGE,
+  [AuditEntity.USER]: Permission.USER_MANAGE,
+};
+
+/** `issue.read.task` or `issue.read.bug`, whichever this issue is. An issue
+ *  with no `kind` recorded is treated as a task — the schema default. */
+export function mayReadIssue(
+  permissions: ReadonlySet<Permission>,
+  kind: string | undefined,
+): boolean {
+  return permissions.has(
+    kind === IssueKind.BUG ? Permission.ISSUE_READ_BUG : Permission.ISSUE_READ_TASK,
+  );
+}
+
 interface RelatedCandidate {
   ref: AuditEntityRef;
   label: string;
@@ -54,7 +107,9 @@ interface RelatedCandidate {
  * around it — subtasks, attached doc pages, the linked roadmap item, the
  * related test case — assembled at *read* time from the relationships as
  * they stand right now (never denormalized at write time), and each one runs
- * through its own visibility guard before its rows are queried. A related
+ * through its own visibility guard — and its own *read permission*, the one
+ * the HTTP endpoint that serves it declares — before its rows are queried. A
+ * related
  * object that no longer exists (deleted subtask, unlinked roadmap item,
  * deleted report) simply drops out of the relationship lookup — it
  * contributes nothing, but nothing throws.
@@ -75,6 +130,7 @@ export class GetActivityUseCase
     tenantId,
     requesterId,
     isAdmin,
+    permissions,
     entity,
     entityId,
     query,
@@ -87,8 +143,11 @@ export class GetActivityUseCase
       const issue = await this.issues.findById(entityId);
       if (!issue || issue.tenantId !== tenantId) return Result.fail('Not found');
       if (!issue.isVisibleTo(requesterId, isAdmin)) return Result.fail('Not found');
+      // The kind permission `GET /issues/:id` declares. Same 'Not found' as
+      // every other refusal here, so a 404 can't be used to probe.
+      if (!mayReadIssue(permissions, issue.kind)) return Result.fail('Not found');
 
-      const related = await this.gatherRelated(tenantId, requesterId, isAdmin, issue);
+      const related = await this.gatherRelated(tenantId, requesterId, isAdmin, permissions, issue);
       relatedRefs = related.refs;
       labelByEntityId = related.labelByEntityId;
       relatedTruncated = related.truncated;
@@ -99,6 +158,9 @@ export class GetActivityUseCase
       // unauthenticated route that never reaches this session-guarded
       // use-case — so tenant match alone is already "can read this the way
       // the page-detail endpoint would let you".
+      if (!permissions.has(ACTIVITY_ENTITY_PERMISSION[AuditEntity.DOC_PAGE])) {
+        return Result.fail('Not found');
+      }
       const page = await this.docPages.findById(entityId);
       if (!page || page.tenantId !== tenantId) return Result.fail('Not found');
     } else if (entity === AuditEntity.ROADMAP_ITEM) {
@@ -107,6 +169,9 @@ export class GetActivityUseCase
       // roadmap-detail endpoint uses (GetRoadmapUseCase). `entityId` here is
       // the ITEM's id, so this looks the roadmap up by the item it embeds
       // rather than by its own id.
+      if (!permissions.has(ACTIVITY_ENTITY_PERMISSION[AuditEntity.ROADMAP_ITEM])) {
+        return Result.fail('Not found');
+      }
       const roadmap = await this.roadmaps.findByItemId(tenantId, entityId);
       if (!roadmap || roadmap.tenantId !== tenantId) return Result.fail('Not found');
     } else {
@@ -128,7 +193,13 @@ export class GetActivityUseCase
     tenantId: string,
     requesterId: string,
     isAdmin: boolean,
-    issue: { id: { toString(): string }; roadmapItemId: string; reportId: string; caseId: string },
+    permissions: ReadonlySet<Permission>,
+    issue: {
+      id: { toString(): string };
+      roadmapItemId: string;
+      reportId: string;
+      caseId: string;
+    },
   ): Promise<{ refs: AuditEntityRef[]; labelByEntityId: Record<string, string>; truncated: boolean }> {
     const issueId = issue.id.toString();
     const candidates: RelatedCandidate[] = [];
@@ -136,6 +207,9 @@ export class GetActivityUseCase
     const children = await this.issues.findChildren(tenantId, issueId);
     for (const child of children) {
       if (!child.isVisibleTo(requesterId, isAdmin)) continue; // own guard, per child
+      // ...and its own kind permission: a subtask can be a bug hanging off a
+      // task, so this is per child rather than inherited from the parent.
+      if (!mayReadIssue(permissions, child.kind)) continue;
       candidates.push({
         ref: { entity: AuditEntity.ISSUE, entityId: child.id.toString() },
         label: 'subtask',
@@ -143,7 +217,9 @@ export class GetActivityUseCase
       });
     }
 
-    const pages = await this.docPages.findByLinkRef(tenantId, issueId);
+    const pages = permissions.has(ACTIVITY_ENTITY_PERMISSION[AuditEntity.DOC_PAGE])
+      ? await this.docPages.findByLinkRef(tenantId, issueId)
+      : [];
     for (const page of pages) {
       if (page.tenantId !== tenantId) continue; // own guard, per page
       candidates.push({
@@ -153,7 +229,7 @@ export class GetActivityUseCase
       });
     }
 
-    if (issue.roadmapItemId) {
+    if (issue.roadmapItemId && permissions.has(ACTIVITY_ENTITY_PERMISSION[AuditEntity.ROADMAP_ITEM])) {
       const roadmap = await this.roadmaps.findByItemId(tenantId, issue.roadmapItemId);
       if (roadmap && roadmap.tenantId === tenantId) {
         candidates.push({
@@ -166,7 +242,11 @@ export class GetActivityUseCase
       // silently, same as any other vanished related object.
     }
 
-    if (issue.reportId && issue.caseId) {
+    if (
+      issue.reportId &&
+      issue.caseId &&
+      permissions.has(ACTIVITY_ENTITY_PERMISSION[AuditEntity.TESTCASE])
+    ) {
       const report = await this.reports.findById(issue.reportId);
       if (report && report.tenantId === tenantId) {
         candidates.push({

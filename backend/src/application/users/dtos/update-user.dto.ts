@@ -1,6 +1,5 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
-import { IsEnum, IsOptional, IsString, MinLength } from 'class-validator';
-import { Role } from '@core/interfaces';
+import { IsOptional, IsString, Matches, MinLength } from 'class-validator';
 
 export class UpdateUserDto {
   @ApiPropertyOptional({ example: 'Jane T.' })
@@ -9,8 +8,11 @@ export class UpdateUserDto {
   @MinLength(1)
   name?: string;
 
-  @ApiPropertyOptional({ enum: Role })
+  // See CreateUserDto — role keys are tenant-scoped data, validated against
+  // the tenant's roles collection in UpdateUserUseCase, not a fixed enum.
+  @ApiPropertyOptional({ description: 'Role key; must exist in this tenant.' })
   @IsOptional()
-  @IsEnum(Role)
-  role?: Role;
+  @IsString()
+  @Matches(/^[a-z][a-z0-9-]{1,31}$/, { message: 'ROLE_KEY_INVALID' })
+  role?: string;
 }

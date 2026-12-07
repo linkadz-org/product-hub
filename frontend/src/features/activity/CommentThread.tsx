@@ -56,7 +56,10 @@ export interface CommentThreadProps {
   /** People who can be @-mentioned in a comment. */
   users: Person[];
   canWrite: boolean;
-  isAdmin: boolean;
+  /** May edit or delete a comment they did not write. Reads
+   *  `comment.moderate` — the permission the backend itself decides moderation
+   *  on (`issue-comment.use-cases.ts:171,220`), not "is an admin". */
+  canModerate: boolean;
   currentUserId?: string;
   /** When provided (a public read-only view), render these instead of fetching
    * the authed thread. */
@@ -88,7 +91,7 @@ export function CommentThread({
   source,
   users,
   canWrite,
-  isAdmin,
+  canModerate,
   currentUserId,
   comments,
   activityLead,
@@ -176,7 +179,7 @@ export function CommentThread({
               replies={repliesByRoot.get(root.id) ?? []}
               users={users}
               canWrite={canWrite}
-              isAdmin={isAdmin}
+              canModerate={canModerate}
               currentUserId={currentUserId}
             />
           ))}
@@ -212,7 +215,7 @@ function CommentThreadCard({
   replies,
   users,
   canWrite,
-  isAdmin,
+  canModerate,
   currentUserId,
 }: {
   source: CommentSource;
@@ -220,10 +223,10 @@ function CommentThreadCard({
   replies: CommentDto[];
   users: Person[];
   canWrite: boolean;
-  isAdmin: boolean;
+  canModerate: boolean;
   currentUserId?: string;
 }) {
-  const canEdit = (c: CommentDto) => canWrite && (c.authorId === currentUserId || isAdmin);
+  const canEdit = (c: CommentDto) => canWrite && (c.authorId === currentUserId || canModerate);
   return (
     <div className="flex flex-col gap-3">
       <div className="flex flex-col">

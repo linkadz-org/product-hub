@@ -27,6 +27,7 @@ import { DocsHubPage } from '@/features/docs/DocsHubPage';
 import { DocWorkspacePage } from '@/features/docs/DocWorkspacePage';
 import { MilestoneDetailPage } from '@/features/milestones/MilestoneDetailPage';
 import { AdminPeoplePage } from '@/features/admin/AdminPeoplePage';
+import { AdminRolesPage } from '@/features/admin/AdminRolesPage';
 import { AdminSettingsPage } from '@/features/admin/AdminSettingsPage';
 import { MyProfilePage } from '@/features/account/MyProfilePage';
 import { PublicProjectPage } from '@/features/public/PublicProjectPage';
@@ -118,6 +119,7 @@ export default function App() {
           <Route path="/okrs" element={<PlanningPage />} />
           <Route path="/okrs/:milestoneId" element={<MilestoneDetailPage />} />
           <Route path="/admin/people" element={<AdminPeoplePage />} />
+          <Route path="/admin/roles" element={<AdminRolesPage />} />
           <Route path="/admin/settings" element={<AdminSettingsPage />} />
           <Route path="/profile" element={<MyProfilePage />} />
           <Route path="/design-patterns" element={<DesignPatternsPage />} />

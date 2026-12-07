@@ -11,7 +11,7 @@ import {
 import { t } from '@/i18n';
 import { ROLE_LABEL, Role } from '@/types/enums';
 import type { UserDto } from '@/types/dto';
-import { useCreateUser } from '@/features/users/api';
+import { personErrorMessage, useCreateUser } from '@/features/users/api';
 
 const EMPTY = { name: '', email: '', password: '', role: Role.TESTER };
 
@@ -55,7 +55,7 @@ export function InvitePersonDialog({
         onCreated?.(user);
         onClose();
       },
-      onError: (err) => setError((err as Error).message),
+      onError: (err) => setError(personErrorMessage(err, 'people.inviteFailed')),
     });
   }
 

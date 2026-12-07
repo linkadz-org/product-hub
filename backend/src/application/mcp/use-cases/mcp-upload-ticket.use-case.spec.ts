@@ -10,6 +10,8 @@ import {
 } from './mcp-upload-ticket.use-case';
 import type { McpActor } from './mcp.use-cases';
 
+const API = 'https://api.test/v1';
+
 /**
  * The two halves of the ticket flow, with a real `JwtService` so the signature
  * is actually exercised — a ticket that verifies against a *mock* would prove
@@ -81,7 +83,7 @@ const file = (overrides: Partial<Parameters<McpRedeemUploadTicketUseCase['execut
 });
 
 async function ticketFor(create: McpCreateUploadUrlUseCase): Promise<string> {
-  const result = await create.execute({ actor, dto: {}, baseUrl: 'https://api.test/v1/mcp' });
+  const result = await create.execute({ actor, dto: {}, baseUrl: 'https://api.test/v1/mcp', apiBase: 'https://api.test/v1' });
   return result.getValue().uploadUrl.split('/uploads/ticket/')[1];
 }
 
@@ -91,7 +93,7 @@ describe('McpCreateUploadUrlUseCase', () => {
     const result = await create.execute({
       actor,
       dto: {},
-      baseUrl: 'https://team-api.example.com/v1/mcp',
+      baseUrl: 'https://team-api.example.com/v1/mcp', apiBase: 'https://team-api.example.com/v1',
     });
     expect(result.getValue().uploadUrl).toMatch(
       /^https:\/\/team-api\.example\.com\/v1\/mcp\/uploads\/ticket\/.+/,
@@ -103,7 +105,7 @@ describe('McpCreateUploadUrlUseCase', () => {
     const result = await create.execute({
       actor,
       dto: { name: 'checkout-500.png' },
-      baseUrl: 'https://api.test/v1/mcp',
+      baseUrl: 'https://api.test/v1/mcp', apiBase: 'https://api.test/v1',
     });
     const { curl, uploadUrl } = result.getValue();
     expect(curl).toContain('-F "file=@checkout-500.png"');
@@ -118,11 +120,13 @@ describe('McpCreateUploadUrlUseCase', () => {
       const result = await create.execute({
         actor,
         dto: { name: 'demo.mp4', size: 150 * 1024 * 1024 },
-        baseUrl: 'https://api.test/v1/mcp',
+        baseUrl: 'https://api.test/v1/mcp', apiBase: 'https://api.test/v1',
       });
 
       expect(presign.execute).toHaveBeenCalledWith(
         't1',
+        // The API root, not the MCP root: the stored file's members-only URL hangs off it.
+        'https://api.test/v1',
         { originalName: 'demo.mp4', contentType: '', size: 150 * 1024 * 1024 },
         { singlePut: true },
       );
@@ -140,7 +144,7 @@ describe('McpCreateUploadUrlUseCase', () => {
       const result = await create.execute({
         actor,
         dto: { name: 'demo.mp4', size: 150 * 1024 * 1024 },
-        baseUrl: 'https://api.test/v1/mcp',
+        baseUrl: 'https://api.test/v1/mcp', apiBase: 'https://api.test/v1',
       });
       expect(result.isFailure).toBe(true);
       expect(result.error).toBe('Video is too large — the limit is 30MB.');
@@ -148,7 +152,7 @@ describe('McpCreateUploadUrlUseCase', () => {
 
     it('needs the name too — the extension is what types a signed upload', async () => {
       const { create, presign } = build();
-      const result = await create.execute({ actor, dto: { size: 1024 }, baseUrl: 'https://api.test/v1/mcp' });
+      const result = await create.execute({ actor, dto: { size: 1024 }, baseUrl: 'https://api.test/v1/mcp', apiBase: 'https://api.test/v1' });
       expect(result.isFailure).toBe(true);
       expect(presign.execute).not.toHaveBeenCalled();
     });
@@ -158,7 +162,7 @@ describe('McpCreateUploadUrlUseCase', () => {
       const result = await create.execute({
         actor,
         dto: { name: 'demo.mp4', size: 1024 },
-        baseUrl: 'https://api.test/v1/mcp',
+        baseUrl: 'https://api.test/v1/mcp', apiBase: 'https://api.test/v1',
       });
       const t = result.getValue();
       expect(t.uploadUrl).toContain('/uploads/ticket/');
@@ -170,11 +174,11 @@ describe('McpCreateUploadUrlUseCase', () => {
 describe('McpRedeemUploadTicketUseCase', () => {
   it('spends a freshly issued ticket and stores the bytes against its tenant', async () => {
     const { create, redeem, uploadMedia } = build();
-    const result = await redeem.execute({ ticket: await ticketFor(create), file: file({}) });
+    const result = await redeem.execute({ apiBase: API, ticket: await ticketFor(create), file: file({}) });
 
     expect(result.isFailure).toBe(false);
     expect(result.getValue()).toEqual(stored);
-    expect(uploadMedia.execute).toHaveBeenCalledWith('t1', {
+    expect(uploadMedia.execute).toHaveBeenCalledWith('t1', API, {
       buffer: PNG,
       contentType: 'image/png',
       originalName: 'shot.png',
@@ -189,7 +193,7 @@ describe('McpRedeemUploadTicketUseCase', () => {
       tnt: 'someone-else',
     });
 
-    const result = await redeem.execute({ ticket: forged, file: file({}) });
+    const result = await redeem.execute({ apiBase: API, ticket: forged, file: file({}) });
 
     expect(result.isFailure).toBe(true);
     expect(result.error).toContain('invalid or has expired');
@@ -203,7 +207,7 @@ describe('McpRedeemUploadTicketUseCase', () => {
       { secret: MCP_UPLOAD_TICKET_SECRET, expiresIn: -10 },
     );
 
-    const result = await redeem.execute({ ticket: stale, file: file({}) });
+    const result = await redeem.execute({ apiBase: API, ticket: stale, file: file({}) });
 
     expect(result.isFailure).toBe(true);
     expect(uploadMedia.execute).not.toHaveBeenCalled();
@@ -216,7 +220,7 @@ describe('McpRedeemUploadTicketUseCase', () => {
       { secret: MCP_UPLOAD_TICKET_SECRET },
     );
 
-    const result = await redeem.execute({ ticket: wrongPurpose, file: file({}) });
+    const result = await redeem.execute({ apiBase: API, ticket: wrongPurpose, file: file({}) });
 
     expect(result.isFailure).toBe(true);
     expect(uploadMedia.execute).not.toHaveBeenCalled();
@@ -225,12 +229,14 @@ describe('McpRedeemUploadTicketUseCase', () => {
   it('reads the type off the file name when curl labelled the part octet-stream', async () => {
     const { create, redeem, uploadMedia } = build();
     await redeem.execute({
+      apiBase: API,
       ticket: await ticketFor(create),
       file: file({ contentType: 'application/octet-stream', originalName: 'spec.pdf' }),
     });
 
     expect(uploadMedia.execute).toHaveBeenCalledWith(
       't1',
+      API,
       expect.objectContaining({ contentType: 'application/pdf' }),
     );
   });
@@ -238,12 +244,14 @@ describe('McpRedeemUploadTicketUseCase', () => {
   it('keeps a real declared type rather than second-guessing it from the name', async () => {
     const { create, redeem, uploadMedia } = build();
     await redeem.execute({
+      apiBase: API,
       ticket: await ticketFor(create),
       file: file({ contentType: 'image/webp', originalName: 'shot.png' }),
     });
 
     expect(uploadMedia.execute).toHaveBeenCalledWith(
       't1',
+      API,
       expect.objectContaining({ contentType: 'image/webp' }),
     );
   });
@@ -256,7 +264,7 @@ describe('McpRedeemUploadTicketUseCase', () => {
       ),
     );
 
-    const result = await redeem.execute({ ticket: await ticketFor(create), file: file({}) });
+    const result = await redeem.execute({ apiBase: API, ticket: await ticketFor(create), file: file({}) });
 
     expect(result.isFailure).toBe(true);
     expect(result.error).toContain('Settings → Storage');

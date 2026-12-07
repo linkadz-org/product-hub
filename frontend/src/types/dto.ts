@@ -29,7 +29,6 @@ import {
   RoadmapDifficulty,
   RoadmapItemStatus,
   RoadmapPhase,
-  Role,
   SectionType,
   StorageProvider,
   TaskLabelConfig,
@@ -73,9 +72,21 @@ export interface UserDto {
   tenantId: string;
   email: string;
   name: string;
-  role: Role;
+  /** Tenant-scoped role key, not the fixed `Role` enum — the backend serves
+   *  `role: string` (see UserResponseDto in
+   *  backend/src/application/users/dtos/user.response.dto.ts). A tenant-defined
+   *  custom role may appear here, so don't assume it is one of the five `Role`
+   *  values. */
+  role: string;
+  /** The role's display name — only `/auth/me` sends it (see `MeDto`). Null
+   *  when the role no longer exists; absent on every other user payload. */
+  roleName?: string | null;
   /** Avatar image URL, or null/absent for the initials fallback. */
   avatarUrl?: string | null;
+  /** False when the account is suspended: it cannot sign in and resolves no
+   *  permission, while everything it authored stays intact and attributed.
+   *  Absent means active — documents predating the field are not suspended. */
+  isActive?: boolean;
   /** Last authenticated request from this account, or null if never seen. Stamped
    *  at most once a minute per user, so treat it as "within the last minute". */
   lastActiveAt?: string | null;
@@ -86,6 +97,34 @@ export interface UserDto {
 export interface AuthResponse {
   token: string;
   user: UserDto;
+}
+
+/**
+ * `GET /auth/me` response — mirrors the backend `MeResponseDto`
+ * (backend/src/application/auth/dtos/me-response.dto.ts). Flat: repeats
+ * `UserDto`'s fields rather than nesting `{ user: UserDto }`.
+ *
+ * `permissions` is the caller's permission set as resolved right now by the
+ * backend's `PermissionResolver` (database-sourced, never the JWT) — a
+ * string array of `Permission` enum values (see
+ * backend/libs/core/interfaces/permission.enum.ts). Empty when the role
+ * fails to resolve (fail-closed), never absent or a hardcoded default.
+ */
+export interface MeDto {
+  id: string;
+  tenantId: string;
+  email: string;
+  name: string;
+  /** Tenant-scoped role key, not the fixed `Role` enum — see `UserDto.role`. */
+  role: string;
+  avatarUrl?: string | null;
+  lastActiveAt?: string | null;
+  createdAt: string;
+  updatedAt: string;
+  permissions: string[];
+  /** The role's display name; null when the role key no longer exists in the
+   *  tenant (the account then resolves no permissions). */
+  roleName: string | null;
 }
 
 /** Flat project shape — mirrors the backend `ProjectResponseDto`. Dashboard-card
@@ -786,6 +825,9 @@ export interface WebhookConfig {
   events: WebhookEvent[];
   enabled: boolean;
   memberMappings?: WebhookMemberMapping[];
+  /** Role key standing for the people in this channel: a message is sent only
+   *  when this role may read what it describes. */
+  audienceRole: string;
 }
 
 // ── Teams ────────────────────────────────────────────────────────────────────

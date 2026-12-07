@@ -1,10 +1,12 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Extension, onRequestPayload } from '@hocuspocus/server';
 import type { Db } from 'mongodb';
-import { canWrite, roomName, verifyToken, type CollabContext } from './auth.js';
+import { roomName, verifyToken, type CollabContext } from './auth.js';
 import { resetYDocFromHtml } from './ydoc.js';
 import { env } from './env.js';
 import { pages } from './mongo.js';
+import { mayReadDocs, mayWriteDocs } from './permissions.js';
+import type { Permission } from './permission.js';
 import { openRoomCount } from './rooms.js';
 import { roomsWithViewers, viewersFor } from './presence.js';
 import { log, reason } from './log.js';
@@ -21,7 +23,15 @@ const MAX_PAGES_PER_QUERY = 200;
  *
  * Everything else falls through to Hocuspocus's own response.
  */
-export function http(db: Db): Extension {
+/**
+ * `readPermissions` is the server's reader, passed in rather than built here so
+ * both surfaces share one cache — and so neither can answer from the JWT's role
+ * string, which is what both of these gates used to do.
+ */
+export function http(
+  db: Db,
+  readPermissions: (tenantId: string, userId: string) => Promise<ReadonlySet<Permission>>,
+): Extension {
   return {
     extensionName: 'Http',
 
@@ -49,6 +59,12 @@ export function http(db: Db): Extension {
       if (url.pathname === '/presence') {
         try {
           const token = verifyToken(bearer(request));
+          // Who is reading which page is itself doc content: it names pages and
+          // the people in them. Same gate as opening one.
+          if (!mayReadDocs(await readPermissions(token.tenantId, token.userId))) {
+            send(response, 403, { message: 'forbidden' });
+            return handled();
+          }
           const pageIds = (url.searchParams.get('pages') ?? '')
             .split(',')
             .map((id) => id.trim())
@@ -99,7 +115,8 @@ export function http(db: Db): Extension {
           return handled();
         }
         // Same gate as editing the body — a restore *is* an edit of the body.
-        if (!canWrite(token.role)) {
+        // Resolved from the tenant's roles, never from `token.role`.
+        if (!mayWriteDocs(await readPermissions(token.tenantId, token.userId))) {
           send(response, 403, { message: 'forbidden' });
           return handled();
         }

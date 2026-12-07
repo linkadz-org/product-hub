@@ -9,8 +9,8 @@ import {
   Post,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
-import { AuthUser, Roles } from '@core/decorators';
-import { JwtPayload, Role } from '@core/interfaces';
+import { AuthUser, Requires } from '@core/decorators';
+import { JwtPayload, Permission } from '@core/interfaces';
 import { EntityNotFoundException } from '@core/exceptions';
 import {
   ResolveTeamPrefixLockUseCase,
@@ -51,6 +51,7 @@ export class TeamCyclesController {
   ) {}
 
   @Get(':teamId/cycles')
+  @Requires(Permission.CYCLE_READ)
   @ApiOperation({
     summary: "List a team's cycles, newest-first (this read advances the lazy scheduler)",
   })
@@ -64,6 +65,7 @@ export class TeamCyclesController {
   }
 
   @Get(':teamId/cycles/:cycleId/burndown')
+  @Requires(Permission.CYCLE_READ)
   @ApiOperation({
     summary: "A cycle's burn-up series + breakdowns (reconstructed from issue timestamps)",
   })
@@ -78,7 +80,7 @@ export class TeamCyclesController {
   }
 
   @Post(':teamId/cycles')
-  @Roles(Role.ADMIN, Role.PRODUCT)
+  @Requires(Permission.CYCLE_MANAGE)
   @ApiOperation({
     summary: 'Plan a cycle by hand (manual-cadence teams only; dates may not overlap another cycle)',
   })
@@ -97,7 +99,7 @@ export class TeamCyclesController {
   }
 
   @Patch(':teamId/cycles/:cycleId')
-  @Roles(Role.ADMIN, Role.PRODUCT)
+  @Requires(Permission.CYCLE_MANAGE)
   @ApiOperation({
     summary: "Set a cycle's goal / notes; rename and re-schedule it on a manual-cadence team",
   })
@@ -117,7 +119,7 @@ export class TeamCyclesController {
   }
 
   @Delete(':teamId/cycles/:cycleId')
-  @Roles(Role.ADMIN, Role.PRODUCT)
+  @Requires(Permission.CYCLE_MANAGE)
   @ApiOperation({
     summary: 'Delete a hand-planned cycle (manual-cadence teams only); its issues drop to no-cycle',
   })
@@ -144,7 +146,7 @@ export class TeamCyclesController {
   }
 
   @Patch(':teamId/cycle-config')
-  @Roles(Role.ADMIN, Role.PRODUCT)
+  @Requires(Permission.CYCLE_MANAGE)
   @ApiOperation({
     summary: "Patch a team's cycle rhythm (enable seeds cycles; disable deletes upcoming ones)",
   })

@@ -8,6 +8,7 @@ import { UserEntity } from '@application/users/domain/entities/user.entity';
 import { ITenantRepository } from '@application/tenants/repositories/tenant.repository';
 import { TenantEntity } from '@application/tenants/domain/entities/tenant.entity';
 import { EnsureDefaultTeamsUseCase } from '@application/teams/use-cases/team.use-cases';
+import { EnsureDefaultRolesUseCase } from '@application/roles/use-cases/ensure-default-roles.use-case';
 import { RegisterDto } from '../dtos/register.dto';
 
 export interface AuthResult {
@@ -30,6 +31,7 @@ export class RegisterUseCase
     private readonly password: PasswordService,
     private readonly jwt: JwtService,
     private readonly ensureTeams: EnsureDefaultTeamsUseCase,
+    private readonly ensureRoles: EnsureDefaultRolesUseCase,
   ) {}
 
   async execute({ dto }: { dto: RegisterDto }): Promise<Result<AuthResult>> {
@@ -45,6 +47,8 @@ export class RegisterUseCase
 
     // Every workspace starts with its two teams (QC · Engineering).
     await this.ensureTeams.execute({ tenantId: tenant.id.toString() });
+    // ...and its five default roles (admin · product · tester · developer · guest).
+    await this.ensureRoles.execute(tenant.id.toString());
 
     const passwordHash = await this.password.hash(dto.password);
     const userResult = UserEntity.create({
@@ -63,7 +67,8 @@ export class RegisterUseCase
       tenantId: user.tenantId,
       email: user.email,
       name: user.name,
-      role: user.role,
+      // See LoginUseCase — `JwtPayload.role` stays the fixed enum for now.
+      role: user.role as Role,
     };
     const token = await this.jwt.signAsync(payload);
     return Result.ok({ token, user });

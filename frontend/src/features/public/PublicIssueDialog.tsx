@@ -59,7 +59,7 @@ export function PublicIssueDialog({
         createdAt={item.createdAt}
         createdLabel={isBug ? t('bugs.reportedThis') : t('tasks.createdThis')}
         canWrite={false}
-        isAdmin={false}
+        canModerate={false}
         users={[]}
         comments={comments ?? []}
         onSaveTitle={noop}

@@ -1,4 +1,4 @@
-import { Fragment, useEffect, type ReactNode } from 'react';
+import { Fragment, useEffect, useMemo, type ReactNode } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
 import { CalendarDays, CalendarRange, LayoutGrid, List } from 'lucide-react';
@@ -29,6 +29,7 @@ import { issueSharedFilterParams, issueSharedFilters } from '@/features/issues/i
 import { t } from '@/i18n';
 import { cn } from '@/lib/utils';
 import { useAuth } from '@/lib/auth';
+import { mayDeleteIssue } from '@/features/issues/deleteGate';
 import { useProjects } from '@/features/projects/api';
 import { useRoadmaps } from '@/features/roadmaps/api';
 import { useUsers } from '@/features/users/api';
@@ -42,6 +43,7 @@ import {
   type BugSeverity,
   type TaskLabelConfig,
   type TeamStatusConfig,
+  Permission,
 } from '@/types/enums';
 import type { BugDto, CycleDto, IssueDto, TaskDto } from '@/types/dto';
 import { IssueCycleChip } from '@/features/cycles/CycleControls';
@@ -101,6 +103,17 @@ export function applyKindViewParams(
   applyBoardView(params, view);
 }
 
+/**
+ * Which board to show. `?kind=` decides when the caller may read both kinds;
+ * otherwise the one kind they can read wins, so a task-only role never lands on
+ * a bug board its API answers with nothing (and the reverse).
+ */
+export function boardKind(kindParam: string | null, readable: readonly IssueKind[]): IssueKind {
+  const asked = kindParam === 'bug' ? IssueKind.BUG : IssueKind.TASK;
+  if (readable.length === 0 || readable.includes(asked)) return asked;
+  return readable[0];
+}
+
 /** The two kinds the board can show, in switch order. */
 const KIND_TABS = [
   { kind: IssueKind.TASK, icon: 'tasks', labelKey: 'issues.kindTasks' },
@@ -111,7 +124,17 @@ const KIND_TABS = [
  * statuses genuinely differ), so it lives in the toolbar and switches the whole
  * board's columns + cards. Active tab uses the brand fill; there's no toggle-group
  * primitive in the UI kit, so it's two buttons. */
-function KindSwitch({ value, onChange }: { value: IssueKind; onChange: (k: IssueKind) => void }) {
+function KindSwitch({
+  value,
+  onChange,
+  readable,
+}: {
+  value: IssueKind;
+  onChange: (k: IssueKind) => void;
+  /** The kinds this caller may read. One kind leaves nothing to switch to. */
+  readable: readonly IssueKind[];
+}) {
+  if (readable.length < 2) return null;
   return (
     <div className="inline-flex items-center gap-0.5 rounded-lg border border-border bg-muted/40 p-0.5">
       {KIND_TABS.map(({ kind, icon, labelKey }) => {
@@ -179,12 +202,21 @@ export type IssueScope = 'all' | 'mine';
  * - `/issues/me` (`scope="mine"`) — only what's assigned to me.
  */
 export function IssuesPage({ scope }: { scope: IssueScope }) {
-  const { user, canEditDelivery: canWrite, canManageDelivery } = useAuth();
+  const { user, has, canEditDelivery: canWrite, canCreateTask, canCreateBug } = useAuth();
   const isAll = scope === 'all';
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
 
-  const kind = params.get('kind') === 'bug' ? IssueKind.BUG : IssueKind.TASK;
+  // `issue.read.task` and `issue.read.bug` are separate permissions — the board
+  // and its switch only offer the kinds this role may read.
+  const readableKinds = useMemo(
+    () => [
+      ...(has(Permission.ISSUE_READ_TASK) ? [IssueKind.TASK] : []),
+      ...(has(Permission.ISSUE_READ_BUG) ? [IssueKind.BUG] : []),
+    ],
+    [has],
+  );
+  const kind = boardKind(params.get('kind'), readableKinds);
   const isBug = kind === IssueKind.BUG;
 
   // Both ride in the URL (`?f.<category>=` and `?q=`), like `view` and the sort
@@ -283,6 +315,8 @@ export function IssuesPage({ scope }: { scope: IssueScope }) {
   // Both kinds open their own full create page, carrying the column when added
   // from one. Neither carries a team: this board spans teams, so a new issue
   // lands in the workspace default — which is what it already did.
+  // `issue.write` plus the read permission for the kind this board creates.
+  const canCreate = isBug ? canCreateBug : canCreateTask;
   const openCreate = (status?: string) => {
     const base = isBug ? '/bugs/new' : '/tasks/new';
     navigate(status ? `${base}?status=${encodeURIComponent(status)}` : base);
@@ -290,7 +324,10 @@ export function IssuesPage({ scope }: { scope: IssueScope }) {
 
   // Only needed to label the filter options. Both scopes need people now: even
   // "Assigned to me" can be narrowed by who *opened* the issue.
-  const { data: usersData } = useUsers({ limit: 100 }, canManageDelivery);
+  // The people list is GET /v1/users, which is @Requires(USER_READ) — not
+  // user.read.detail (that is GET /users/:id) and not team.manage, which used
+  // to leave the assignee picker and filter empty for tester and developer.
+  const { data: usersData } = useUsers({ limit: 100 }, has(Permission.USER_READ));
   const { data: projectsData } = useProjects({ limit: 100 });
   const { data: roadmaps } = useRoadmaps();
 
@@ -303,8 +340,8 @@ export function IssuesPage({ scope }: { scope: IssueScope }) {
     // Only these two categories are checked: `severity` is a closed enum that
     // can't go stale, and a trustworthy valid set for `status` (team-specific,
     // and depends on the *target* kind we're about to switch to) or
-    // `assigneeId` (only loaded when `isAll && canManageDelivery`, and capped
-    // at 100) isn't cheaply available here. So a stale `status`/`assigneeId`
+    // `assigneeId` (only loaded when `isAll && has(Permission.USER_READ)`, and
+    // capped at 100) isn't cheaply available here. So a stale `status`/`assigneeId`
     // filter is left in place — the board just shows no matches for it, and
     // per `FilterMenu.tsx` the only way to drop it today is "Clear all".
     valid: {
@@ -398,7 +435,7 @@ export function IssuesPage({ scope }: { scope: IssueScope }) {
       }}
       filters={
         <div className="flex items-center gap-2 sm:gap-3">
-          <KindSwitch value={kind} onChange={setKind} />
+          <KindSwitch value={kind} onChange={setKind} readable={readableKinds} />
           <FilterMenu size="default" categories={filterCategories} value={filters} onChange={setFilters} />
         </div>
       }
@@ -439,7 +476,7 @@ export function IssuesPage({ scope }: { scope: IssueScope }) {
         ],
       }}
       actions={
-        canWrite ? (
+        canCreate ? (
           <Button onClick={() => openCreate()}>+ {isBug ? t('bugs.new') : t('tasks.new')}</Button>
         ) : undefined
       }
@@ -459,7 +496,7 @@ export function IssuesPage({ scope }: { scope: IssueScope }) {
           <p className="text-muted-foreground">
             {isAll ? t('issues.emptyAll') : isBug ? t('bugs.empty') : t('tasks.none')}
           </p>
-          {canWrite && (
+          {canCreate && (
             <Button size="sm" className="mt-3" onClick={() => openCreate()}>
               {isBug ? t('bugs.new') : t('tasks.new')}
             </Button>
@@ -503,15 +540,19 @@ export function IssuesPage({ scope }: { scope: IssueScope }) {
                     editLabel={t('common.edit')}
                     removeLabel={t('common.delete')}
                     onEdit={() => openIssue(it)}
-                    onRemove={() => {
-                      if (confirm(isBug ? t('bugs.confirmDelete') : t('tasks.confirmDelete')))
-                        remove.mutate(it.id);
-                    }}
+                    onRemove={
+                      mayDeleteIssue(has, it.kind)
+                        ? () => {
+                            if (confirm(isBug ? t('bugs.confirmDelete') : t('tasks.confirmDelete')))
+                              remove.mutate(it.id);
+                          }
+                        : undefined
+                    }
                   />
                 )
               : undefined
           }
-          onColumnAdd={canWrite ? (col) => openCreate(col.key) : undefined}
+          onColumnAdd={canCreate ? (col) => openCreate(col.key) : undefined}
           addLabel={isBug ? t('bugs.addToColumn') : t('tasks.addToColumn')}
         />
       ) : view === 'list' ? (

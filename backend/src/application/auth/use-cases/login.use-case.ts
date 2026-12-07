@@ -1,6 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
-import { IUsecaseExecute, JwtPayload } from '@core/interfaces';
+import { IUsecaseExecute, JwtPayload, Role } from '@core/interfaces';
 import { Result } from '@shared/logic/result';
 import { PasswordService } from '@module-shared/services/password.service';
 import { IUserRepository } from '@application/users/repositories/user.repository';
@@ -27,6 +27,17 @@ export class LoginUseCase
     const ok = await this.password.compare(dto.password, user.passwordHash);
     if (!ok) return Result.fail('Invalid email or password');
 
+    // A suspended *account* is already refused by every gated route (it
+    // resolves to no role key, the resolver's deny-all branch), but issuing a
+    // token anyway would land the person in an application where everything
+    // 403s — which reads as the product being broken rather than as their
+    // access having been withdrawn. Says why, for the same reason the
+    // workspace message below does: the password is already verified, so
+    // there is nothing left to enumerate.
+    if (!user.isActive) {
+      return Result.fail('This account is suspended. Please contact a workspace admin.');
+    }
+
     // A workspace suspended from the platform console stops here — this is the
     // single chokepoint where suspension is enforced, so it has to say *why*
     // rather than reuse the deliberately-vague credentials message.
@@ -40,7 +51,12 @@ export class LoginUseCase
       tenantId: user.tenantId,
       email: user.email,
       name: user.name,
-      role: user.role,
+      // `JwtPayload.role` stays the fixed `Role` enum — widening it is out
+      // of scope here. Nothing authorizes on it any more (PermissionGuard
+      // resolves permissions from the tenant's `roles` collection), but a
+      // custom role key still doesn't fit that enum; the cast is a known gap
+      // tracked in backend/README.md ("Upgrading to per-tenant roles").
+      role: user.role as Role,
     };
     const token = await this.jwt.signAsync(payload);
     return Result.ok({ token, user });

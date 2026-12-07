@@ -33,10 +33,11 @@ const projectKeys = {
   detail: (id: string) => ['projects', 'detail', id] as const,
 };
 
-export function useProjects(params?: ProjectQuery) {
+export function useProjects(params?: ProjectQuery, enabled = true) {
   return useQuery({
     queryKey: projectKeys.list(params),
     queryFn: () => apiGet<ListResponse<ProjectDto>>('/projects', params),
+    enabled,
   });
 }
 

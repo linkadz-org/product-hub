@@ -20,5 +20,15 @@ export const ROOM_SEPARATOR = ':';
 /** Mongo collections owned by the API (Mongoose model name → lowercased plural). */
 export const PAGES_COLLECTION = 'docpages';
 
+/**
+ * The two collections the API's `PermissionResolver` reads, and so do we: a
+ * user's `role` is a key into its tenant's `roles`, and that role document
+ * holds the permission list. Reading the same two documents the API reads is
+ * what keeps one answer to "may this person edit this doc" — see
+ * `permissions.ts`.
+ */
+export const USERS_COLLECTION = 'users';
+export const ROLES_COLLECTION = 'roles';
+
 /** Ours: one row per page holding the Yjs update log. */
 export const CRDT_COLLECTION = 'docpagecrdts';

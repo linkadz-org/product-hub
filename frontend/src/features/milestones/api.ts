@@ -3,10 +3,11 @@ import { apiDelete, apiGet, apiPatch, apiPost, apiPut } from '@/lib/api';
 import type { MilestoneDto, Objective } from '@/types/dto';
 import type { MilestoneStatus } from '@/types/enums';
 
-export function useMilestones() {
+export function useMilestones(enabled = true) {
   return useQuery({
     queryKey: ['milestones'],
     queryFn: () => apiGet<MilestoneDto[]>('/milestones'),
+    enabled,
   });
 }
 

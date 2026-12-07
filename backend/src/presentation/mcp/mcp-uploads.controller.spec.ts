@@ -4,7 +4,8 @@ import { JwtService } from '@nestjs/jwt';
 import { Test } from '@nestjs/testing';
 import { NestExpressApplication } from '@nestjs/platform-express';
 import { JwtAuthGuard } from '@core/presentation/guards/jwt-auth.guard';
-import { RolesGuard } from '@core/presentation/guards/roles.guard';
+import { PermissionGuard } from '@core/presentation/guards/permission.guard';
+import { PERMISSION_RESOLVER } from '@core/interfaces';
 import { UploadMediaUseCase } from '@application/storage/use-cases/upload-media.use-case';
 import { CreateUploadUrlUseCase } from '@application/storage/use-cases/create-upload-url.use-case';
 import {
@@ -50,7 +51,19 @@ describe('POST mcp/uploads/ticket/:ticket', () => {
         // The real global guards: without them "@Public() lets this through"
         // would be an assertion about nothing.
         { provide: APP_GUARD, useClass: JwtAuthGuard },
-        { provide: APP_GUARD, useClass: RolesGuard },
+        { provide: APP_GUARD, useClass: PermissionGuard },
+        // PermissionGuard denies by default, so "@Public() lets this through"
+        // is now a real assertion: without the decorator these routes 403
+        // before the resolver is ever consulted (hence the throwing stub —
+        // a @Public route must never reach it).
+        {
+          provide: PERMISSION_RESOLVER,
+          useValue: {
+            can: () => {
+              throw new Error('a @Public route must not consult the permission resolver');
+            },
+          },
+        },
       ],
     }).compile();
 
@@ -77,6 +90,7 @@ describe('POST mcp/uploads/ticket/:ticket', () => {
       actor: { tenantId: 't1' } as never,
       dto: {},
       baseUrl: `${origin}/mcp`,
+      apiBase: origin,
     });
     return result.getValue().uploadUrl;
   };
@@ -94,6 +108,8 @@ describe('POST mcp/uploads/ticket/:ticket', () => {
     await expect(res.json()).resolves.toEqual(stored);
     expect(uploadMedia.execute).toHaveBeenCalledWith(
       't1',
+      // The API root the client reached — the stored file URL hangs off it.
+      expect.stringMatching(/^http:\/\/127\.0\.0\.1:\d+$/),
       expect.objectContaining({ contentType: 'image/png', originalName: 'shot.png' }),
     );
   });
@@ -104,7 +120,7 @@ describe('POST mcp/uploads/ticket/:ticket', () => {
 
     await post(await ticketUrl(), form);
 
-    const [, file] = uploadMedia.execute.mock.calls[0] as [string, { buffer: Buffer }];
+    const [, , file] = uploadMedia.execute.mock.calls[0] as [string, string, { buffer: Buffer }];
     expect(Buffer.compare(file.buffer, PNG)).toBe(0);
   });
 

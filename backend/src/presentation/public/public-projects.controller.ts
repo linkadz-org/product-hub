@@ -7,6 +7,7 @@ import { ProjectMapper } from '@application/projects/mappers';
 import { ProjectResponseDto } from '@application/projects/dtos/project.response.dto';
 import { ReportMapper } from '@application/reports/mappers';
 import { ReportResponseDto } from '@application/reports/dtos/report.response.dto';
+import { SignFileLinksUseCase } from '@application/storage/use-cases/sign-file-links.use-case';
 
 interface PublicProjectView {
   project: ProjectResponseDto;
@@ -18,7 +19,10 @@ interface PublicProjectView {
 @Public()
 @Controller('public/projects')
 export class PublicProjectsController {
-  constructor(private readonly getPublic: GetPublicProjectUseCase) {}
+  constructor(
+    private readonly getPublic: GetPublicProjectUseCase,
+    private readonly fileLinks: SignFileLinksUseCase,
+  ) {}
 
   @Get(':token')
   @ApiOperation({ summary: 'Read-only project by share token' })
@@ -26,9 +30,10 @@ export class PublicProjectsController {
     const result = await this.getPublic.execute({ token });
     if (result.isFailure) throw new EntityNotFoundException(result.error as string);
     const { project, reports } = result.getValue();
-    return {
+    // A share-link reader has no session, so files go out as signed bucket URLs.
+    return this.fileLinks.execute(project.tenantId, {
       project: ProjectMapper.toResponseDto(project),
       reports: ReportMapper.toResponseDtoArray(reports),
-    };
+    });
   }
 }

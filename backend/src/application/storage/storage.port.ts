@@ -8,9 +8,12 @@ export interface UploadFileInput {
   size: number;
 }
 
-/** Where a stored file ended up. */
+/**
+ * Where a stored file ended up — its key, never a URL. The bucket is private, so
+ * the provider's address for an object reads nothing; what callers store is the
+ * app URL built from this key (`appFileUrl`).
+ */
 export interface UploadedMedia {
-  url: string;
   key: string;
 }
 
@@ -22,12 +25,11 @@ export interface PresignInput {
   size: number;
 }
 
-/** A one-shot URL to PUT bytes to, plus where they'll be readable afterwards. */
+/** A one-shot URL to PUT bytes to, plus the key they'll be stored under. */
 export interface PresignedUpload {
   /** PUT the raw file here. Valid for `expiresInSeconds`. */
   uploadUrl: string;
-  /** The public URL the object will have once the PUT succeeds. */
-  url: string;
+  key: string;
   /**
    * Headers the PUT must send **verbatim** — on S3 they're part of the signature,
    * on Azure they're what makes it a block blob with the right content type.
@@ -50,8 +52,6 @@ export interface MultipartUpload {
   /** The provider's handle for the upload in progress. Needed to finish or bin it. */
   uploadId: string;
   key: string;
-  /** Where the assembled object will be readable, once the parts are joined. */
-  url: string;
   /** Bytes per part. Every part is exactly this except the last, which is the remainder. */
   partSize: number;
   /** One signed PUT URL per part, in order — index `i` is part number `i + 1`. */
@@ -109,4 +109,11 @@ export abstract class IStorageService {
   abstract abortMultipartUpload(config: CloudStorageConfig, ref: MultipartRef): Promise<void>;
   /** Verify the credentials/bucket are reachable. Throws on failure. */
   abstract testConnection(config: CloudStorageConfig): Promise<void>;
+
+  /**
+   * A short-lived URL that reads `key` straight from the provider — what the
+   * private bucket hands a signed-in member (via a redirect) or a public share
+   * page. Signed locally; no request reaches the provider until it is spent.
+   */
+  abstract readUrl(config: CloudStorageConfig, key: string, ttlSeconds: number): Promise<string>;
 }

@@ -8,8 +8,8 @@ import {
   Post,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
-import { AuthUser, Roles } from '@core/decorators';
-import { JwtPayload, Role } from '@core/interfaces';
+import { AuthUser, Requires } from '@core/decorators';
+import { JwtPayload, Permission } from '@core/interfaces';
 import { EntityNotFoundException } from '@core/exceptions';
 import {
   CreateGroupUseCase,
@@ -37,6 +37,7 @@ export class GroupsController {
   ) {}
 
   @Get()
+  @Requires(Permission.PROJECT_READ)
   @ApiOperation({ summary: 'List a project’s groups (ordered)' })
   async list(
     @AuthUser() auth: JwtPayload,
@@ -47,7 +48,7 @@ export class GroupsController {
   }
 
   @Post()
-  @Roles(Role.ADMIN, Role.TESTER, Role.PRODUCT, Role.DEVELOPER)
+  @Requires(Permission.GROUP_WRITE)
   @ApiOperation({ summary: 'Add a group to a project (admin)' })
   async create(
     @AuthUser() auth: JwtPayload,
@@ -65,7 +66,7 @@ export class GroupsController {
 
   // Before ':id' so 'reorder' isn't captured as an id.
   @Post('reorder')
-  @Roles(Role.ADMIN, Role.TESTER, Role.PRODUCT, Role.DEVELOPER)
+  @Requires(Permission.GROUP_WRITE)
   @ApiOperation({ summary: 'Reorder a project’s groups (admin)' })
   async reorder(
     @AuthUser() auth: JwtPayload,
@@ -81,7 +82,7 @@ export class GroupsController {
   }
 
   @Patch(':id')
-  @Roles(Role.ADMIN, Role.TESTER, Role.PRODUCT, Role.DEVELOPER)
+  @Requires(Permission.GROUP_WRITE)
   @ApiOperation({ summary: 'Rename a group (admin)' })
   async update(
     @AuthUser() auth: JwtPayload,
@@ -100,7 +101,7 @@ export class GroupsController {
   }
 
   @Delete(':id')
-  @Roles(Role.ADMIN, Role.TESTER, Role.PRODUCT, Role.DEVELOPER)
+  @Requires(Permission.GROUP_WRITE)
   @ApiOperation({ summary: 'Remove a group and its features (admin)' })
   async remove(
     @AuthUser() auth: JwtPayload,

@@ -14,7 +14,9 @@ import { AppModule } from './app.module';
 import {
   reportIndexBuildFailures,
   reportSearchTextBackfillHazard,
+  reportTenantsWithoutRoles,
 } from './infrastructure/database/mongoose/mongoose.module';
+import { reportRouteAccessGaps } from './shared/bootstrap/assert-route-access';
 
 async function bootstrap() {
   // `bodyParser: false` skips Express's default JSON parser (a 100kb limit that
@@ -119,6 +121,13 @@ async function bootstrap() {
   // Same "boot, then verify" spot — see `reportSearchTextBackfillHazard` for
   // the deploy-order hazard this guards against.
   await reportSearchTextBackfillHazard(app.get<Connection>(getConnectionToken()));
+  // Same spot again — see `reportTenantsWithoutRoles` for the lockout hazard
+  // this guards against once Part 2 flips deny-by-default.
+  await reportTenantsWithoutRoles(app.get<Connection>(getConnectionToken()));
+  // Same "boot, then verify" spot, over the router instead of the DB — see
+  // `reportRouteAccessGaps` for the ungated-route hazard this reports ahead
+  // of Part 2 flipping `PermissionGuard`'s default to deny.
+  reportRouteAccessGaps(app);
 
   await app.listen(port);
   Logger.log(

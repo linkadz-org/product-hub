@@ -3,6 +3,7 @@ import { IAppSettingsRepository } from '@application/app-settings/repositories/a
 import { defaultStorageConfig } from '@application/app-settings/domain/storage.types';
 import { IStorageService } from '../storage.port';
 import { MULTIPART_THRESHOLD_BYTES, UploadCandidate, resolveUpload } from './upload-policy';
+import { appFileUrl } from '../domain/file-url';
 
 /**
  * A signed upload the browser can spend, flat for the API response.
@@ -73,12 +74,14 @@ export class CreateUploadUrlUseCase {
   ) {}
 
   /**
+   * `apiBase` is this API's root as the caller reached it (`https://host/v1`).
    * `singlePut` skips the multipart route whatever the size. For a caller that
    * uploads with one shell command (MCP's `curl -T`): it cannot walk 50 part URLs
    * and collect ETags, and a single S3 PUT takes up to 5GB anyway.
    */
   async execute(
     tenantId: string,
+    apiBase: string,
     file: UploadCandidate,
     opts: { singlePut?: boolean } = {},
   ): Promise<PresignedUploadResult> {
@@ -104,7 +107,7 @@ export class CreateUploadUrlUseCase {
         return {
           ...verdict,
           uploadUrl: '',
-          url: multipart.url,
+          url: appFileUrl(apiBase, multipart.key),
           headers: {},
           expiresInSeconds: multipart.expiresInSeconds,
           uploadId: multipart.uploadId,
@@ -122,7 +125,7 @@ export class CreateUploadUrlUseCase {
       // stands, the bytes just take the slower road. Answering that here rather
       // than with an error keeps one call shape for the client.
       uploadUrl: signed?.uploadUrl ?? '',
-      url: signed?.url ?? '',
+      url: signed ? appFileUrl(apiBase, signed.key) : '',
       headers: signed?.headers ?? {},
       expiresInSeconds: signed?.expiresInSeconds ?? 0,
       uploadId: '',

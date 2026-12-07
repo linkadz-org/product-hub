@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { IssueKind } from '@/types/enums';
-import { buildKindViewParams } from './IssuesPage';
+import { boardKind, buildKindViewParams } from './IssuesPage';
 
 describe('buildKindViewParams', () => {
   it('đặt cả kind và view trong MỘT URLSearchParams — không rơi vào race hai lần setSearchParams', () => {
@@ -42,5 +42,24 @@ describe('buildKindViewParams', () => {
     const next = buildKindViewParams(current, IssueKind.BUG, 'list');
     expect(next.get('kind')).toBe('bug');
     expect(next.get('view')).toBe('list');
+  });
+});
+
+describe('boardKind', () => {
+  const both = [IssueKind.TASK, IssueKind.BUG];
+
+  it('follows ?kind= when the caller may read both', () => {
+    expect(boardKind('bug', both)).toBe(IssueKind.BUG);
+    expect(boardKind(null, both)).toBe(IssueKind.TASK);
+  });
+
+  it('opens the bug board for a bug-only role, whatever the URL says', () => {
+    // A bug-only role landing on /issues used to get the task board, which its
+    // API answers with nothing — an empty board that reads as "no work".
+    expect(boardKind(null, [IssueKind.BUG])).toBe(IssueKind.BUG);
+  });
+
+  it('ignores a pasted ?kind=bug link for a task-only role', () => {
+    expect(boardKind('bug', [IssueKind.TASK])).toBe(IssueKind.TASK);
   });
 });

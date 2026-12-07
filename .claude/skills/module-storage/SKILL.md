@@ -5,10 +5,12 @@ description: Use when working on Storage / Uploads — the tenant-configured S3/
 
 # Module: Storage / Uploads
 
-**Apps/paths:** `backend/src/presentation/storage`, `backend/src/application/storage`, `backend/src/infrastructure/storage`, `frontend/src/features/uploads`
+**Apps/paths:** `backend/src/presentation/storage` · `backend/src/application/storage` · `backend/src/infrastructure/storage` · `frontend/src/features/uploads` · `frontend/src/components/{MediaUploader,AttachmentBar}.tsx` · `frontend/src/lib/editor/uploadProgressBar.ts`
 
 ## Purpose
-Lets any authenticated user upload an image, short video, or office/PDF/text document to the tenant's own cloud bucket (S3 or Azure Blob) and get back a public URL. There is no local file model — uploads are stateless pass-through storage used to attach media to comments, docs, and other rich content elsewhere in the app.
+Any authenticated user (or an MCP client) sends bytes to `POST /v1/uploads`; the file is classified, size-checked against the tenant's own caps and written to the tenant's S3 bucket or Azure container. The response is a flat `{ url, name, contentType, size }` — there is **no file entity and no upload collection**. Whatever wants the file (an issue, a doc page, a comment, an avatar, an editor block) stores that snapshot itself.
+
+On the frontend everything upload-shaped now goes through one queue (`useUploadQueue`) and one progress renderer (`UploadProgressList`), so a drop, a picker, a paste and an editor block all behave and report identically.
 
 ## The three routes — read this first
 Bytes normally go **browser → bucket**, never through the API. `POST /uploads/presign` judges the
@@ -23,6 +25,16 @@ file and answers with the route it takes; the client reads the answer rather tha
 The frontend also falls back to `POST /uploads` at runtime when a direct upload never leaves the
 browser (bucket CORS), and when `/uploads/presign` 404s (an API mid-rolling-deploy).
 
+## Files are private — read this too
+The bucket is private. Every stored file is referenced by an **app URL**,
+`<api>/v1/files/<key>` (`application/storage/domain/file-url.ts`), never a bucket URL:
+the upload use-cases take an `apiBase` (from `presentation/storage/api-root-url.ts`) and
+the port returns only a `key`. `FilesController` checks the session (bearer, or the
+HttpOnly `ph_files` cookie an `<img>` sends — `application/auth/file-session.ts`) and
+302s to a 15-minute signed GET (`IStorageService.readUrl`). Public share endpoints and
+the PDF export pass their output through `SignFileLinksUseCase` instead. Runbook and
+migration (`npm run migrate:file-urls`): `docs/04-private-file-storage.md`.
+
 ## Where it lives
 - Backend:
   - Controller: `uploads.controller.ts` — `UploadsController` (`POST /uploads/presign`, `POST /uploads/multipart/complete`, `POST /uploads/multipart/abort`, `POST /uploads`, `POST /uploads/test-connection`)
@@ -32,10 +44,15 @@ browser (bucket CORS), and when `/uploads/presign` 404s (an API mid-rolling-depl
   - Port: `storage.port.ts` — `IStorageService` abstract class (`upload`, `createUploadUrl`, `createMultipartUpload`, `completeMultipartUpload`, `abortMultipartUpload`, `testConnection`)
   - Infra: `storage.service.ts` — `StorageService`, the S3 (`@aws-sdk/client-s3` + `@aws-sdk/s3-request-presigner`) + Azure (`@azure/storage-blob`) implementation, wired in `infrastructure/storage/storage.module.ts`
   - Tests: `create-upload-url.use-case.spec.ts`, `finish-upload.use-case.spec.ts`, and `storage.service.integration.spec.ts` — the last one runs against a real MinIO, opt-in via `S3_TEST_ENDPOINT` (the command is in its header comment), skipped otherwise
-- Frontend:
-  - `frontend/src/features/uploads/api.ts` — `uploadMedia(file)` (plain async, used outside React too) and `useUploadMedia()` mutation
-  - `frontend/src/features/uploads/useMediaAttachments.ts` — `useMediaAttachments()` hook: staged-files state for a composer, sequential upload, drag/drop/paste handlers
-  - Consumers: `components/MediaUploader.tsx`, `components/ui/RichTextEditor.tsx`, `lib/editor/ResizableImageTool.ts`, `features/activity/CommentThread.tsx` & `CommentMedia.tsx`, `features/docs/components/DocAttachments.tsx`, `features/users/api.ts` (avatar), `features/account/MyProfilePage.tsx`
+- Frontend
+  - `features/uploads/api.ts` — `uploadMedia(file, onProgress?, signal?)` (plain async, callable outside React) and `useUploadMedia()`.
+  - `features/uploads/useUploadQueue.ts` — `useUploadQueue()` / `UploadQueue` / `UploadTask`: the sequential upload loop, per-file percent, per-file `AbortController`, error rows.
+  - `features/uploads/UploadProgressList.tsx` — the shared row list (name · size · % · dismiss · bar, or a red row with the API's reason).
+  - `features/uploads/useMediaAttachments.ts` — composer-side staging (drag/drop/paste) for **image/video only**; now a thin wrapper over `useUploadQueue`. Also exports `isVideoUrl()`.
+  - `components/MediaUploader.tsx` — the shared upload **button**.
+  - `components/AttachmentBar.tsx` — the shared attachment **row** (`AttachmentBar`, `AttachmentSection`, `AttachmentFile`).
+  - `lib/editor/uploadProgressBar.ts` — `createUploadProgressBar(fileName)`: DOM-only progress placeholder for Editor.js blocks (`el`, `set(pct)`, `fail(msg)`), styled off the app's CSS custom properties.
+  - Callers: `lib/editor/ResizableImageTool.ts` (`toUrl(file, onProgress)`), `lib/editor/SlashMenu.ts`, `components/ui/RichTextEditor.tsx`, `features/activity/{CommentThread,CommentMedia}.tsx`, `features/docs/components/DocPageEditor.tsx`, `features/public/PublicDocPage.tsx`, `features/issues/IssueDetailMain.tsx`, `features/tasks/NewTaskPage.tsx`, `features/bugs/NewBugPage.tsx`, `features/reports/components/SectionBlock.tsx`, `features/account/MyProfilePage.tsx`.
 
 ## Data model & key fields
 No persisted entity/collection — storage is per-request pass-through. Key shapes:
@@ -53,14 +70,16 @@ No persisted entity/collection — storage is per-request pass-through. Key shap
 - `POST /v1/uploads/multipart/complete` — body `CompleteUploadDto` (`key`, `uploadId`, `etags[]` in part order); joins the parts and returns `{ url }`. **This call, not the last part PUT, is what finishes the upload** — the object does not exist until the parts are joined.
 - `POST /v1/uploads/multipart/abort` — body `MultipartRefDto` (`key`, `uploadId`); bins an upload that will not finish so its parts stop being billed.
 - `POST /v1/uploads` — the fallback. Multipart `file` field; returns `UploadedMediaResult`. Hard ceiling 250MB at the interceptor; the real per-kind cap (from tenant config) is enforced in `UploadMediaUseCase` with a friendly 413 message.
-- `POST /v1/uploads/test-connection` — `Role.ADMIN` only; body is `UpdateStorageDto` (partial config, secrets may be blank/merged over the saved config); verifies bucket/container reachability, throws 400 with the provider's reason on failure.
+- `POST /v1/uploads/test-connection` — `@Requires(settings.manage)`; body is `UpdateStorageDto` (partial config, secrets may be blank/merged over the saved config); verifies bucket/container reachability, throws 400 with the provider's reason on failure.
 
 ## Relationships to other modules
-- **module-app-settings** owns `CloudStorageConfig`/`IAppSettingsRepository` — storage reads the tenant's saved config on every call rather than caching it, so an admin's Settings → Storage edit takes effect immediately.
-- **module-bugs** / **module-issues** — comment attachments and bug-report screenshots go through `useMediaAttachments`/`uploadMedia` before being attached as URLs.
-- **module-docs** — `DocAttachments.tsx` and the rich-text editor's image tool (`ResizableImageTool.ts`) upload inline images/files the same way.
-- **module-users** / **module-account** — avatar upload (`features/users/api.ts`, `MyProfilePage.tsx`) reuses the same `/uploads` endpoint.
-- **module-auth** — every upload call requires a valid JWT (`AuthUser`/`JwtPayload`); the tenant is taken from the auth token, never the request body.
+- [[module-app-settings]] — owns `CloudStorageConfig` via `IAppSettingsRepository`; `UploadMediaUseCase` reads it **fresh on every upload**, so a Settings → Storage edit takes effect instantly. Edited in Settings (`CloudStorageSection.tsx`).
+- [[module-issues]] / [[module-bugs]] / [[module-tasks]] — `issue.attachments` is filled by `AttachmentSection` on `IssueDetailMain.tsx`, `NewBugPage.tsx`, `NewTaskPage.tsx`; the list is saved as **one whole field**, and `issue-diff.ts` renders attachment changes into the activity feed.
+- [[module-docs]] — `docPage.attachments` via `AttachmentBar` in `DocPageEditor.tsx` and (read-only) `PublicDocPage.tsx`; doc body images go through the Editor.js tools.
+- [[module-activity]] — comment composer staging is `useMediaAttachments`; `CommentMedia.tsx` renders both saved media and live `UploadTask` rows.
+- [[module-mcp]] — `upload_file` / `create_upload_url` reuse this pipeline; an MCP-written attachment may carry an empty `contentType`, which `AttachmentBar.mediaKind()` compensates for by sniffing the URL extension.
+- [[module-users]] / [[module-account]] — avatar upload calls `uploadMedia` directly after `compressAvatar` (`lib/image.ts`).
+- [[module-auth]] — tenant always comes from the JWT, never the body. The MCP ticket route is the one `@Public()` exception; the ticket itself carries the tenant.
 
 ## Gotchas & conventions
 - For documents, the file **extension** decides the stored content-type (via `DOCUMENT_TYPE_BY_EXT`), not the browser-supplied MIME type — this stops a mislabeled file (e.g. `spec.pdf` sent as `text/html`) from being served back as a web page from the storage domain.
@@ -81,6 +100,14 @@ No persisted entity/collection — storage is per-request pass-through. Key shap
 - `useMediaAttachments` uploads staged files **sequentially**, so one failed file doesn't abort the rest of the batch.
 - `useMediaAttachments`'s `isMediaFile` filter only accepts `image/*`/`video/*` — a composer built on it can never stage a document. `DocAttachments.tsx` needs PDFs/Office files too, so it skips the hook and calls `uploadMedia` directly per file, with its own `ACCEPT` list (`.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.csv,.txt,.md,.rtf,image/*`).
 - Avatar uploads pre-compress client-side first: `lib/image.ts`'s `compressAvatar` cover-crops to a square and re-encodes as WebP (a multi-MB photo typically lands under 40KB) before the result `File` is handed to `uploadMedia` — see `module-account`'s crop dialog.
+- **New upload surface? Compose, don't hand-roll.** Use `MediaUploader` (button), `useUploadQueue` (loop/abort/errors) and `UploadProgressList` (rows), or `AttachmentBar`/`AttachmentSection` for a whole attachment row. Writing a bare `uploadMedia` + spinner is how the surfaces drifted before: no percent, no abort, and a failure that vanished with the toast.
+- **`AttachmentBar` replaced the deleted `features/docs/components/DocAttachments.tsx`.** Don't reintroduce a per-feature attachment list; docs and issues share this component precisely so a chip, a thumbnail and a video tile can't diverge.
+- **Two ways in must share one queue.** A surface with both a picker and a drop zone creates one `useUploadQueue()` and passes it to `<MediaUploader queue={queue} progress="none">` (see `AttachmentBar`); otherwise each route keeps its own rows and the same file appears twice.
+- **`onUploadedAll`, not `onUploaded`, when appending to a list.** `onUploaded` fires per file from the closure captured when the picker opened, so picking four files would append each to the pre-batch list and only the last would survive. `AttachmentBar.uploadAll` appends the whole batch for the same reason.
+- **Progress means "bytes sent", not "stored".** `onProgress` reaches 100 when the last byte leaves the browser; `uploadProgressBar.set()` shows `uploads.finishing` at 100 rather than a full bar. Only the resolved promise means done. `e.total` can be absent behind a proxy — the bar then stays put rather than inventing a number.
+- **Attaching is always a second step, owned by the entity.** Upload returns a URL; the caller pushes it into `issue.attachments` / `docPage.attachments` / comment `mediaUrls` and saves that entity. Same over MCP: `upload_file` then `update_issue` / `add_comment`.
+- **Editor.js tools are plain DOM** — no React, no `components/ui`. Use `createUploadProgressBar` there; `ResizableImageTool.toUrl()` falls back to an inline compressed data URL (`compressImageFile`) when the upload fails or storage isn't configured, so images keep working with zero config. `SlashMenu` has no room for a bar and counts the percentage into its inline placeholder text instead.
+- All user-facing strings are i18n keys under `uploads.*` / `attachments.*` (`frontend/src/i18n/{en,ko}.ts`).
 
 ## Related skills
-[[module-app-settings]] [[module-bugs]] [[module-issues]] [[module-docs]] [[module-users]] [[module-account]] [[module-auth]]
+[[module-app-settings]] [[module-activity]] [[module-docs]] [[module-issues]] [[module-bugs]] [[module-tasks]] [[module-mcp]] [[module-users]] [[module-account]] [[module-auth]]

@@ -24,7 +24,7 @@ import { isFavourited, useFavourites } from '@/features/favourites/api';
 import { timeAgo } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { t } from '@/i18n';
-import { FavouriteKind, TEAM_COLORS } from '@/types/enums';
+import { FavouriteKind, Permission, TEAM_COLORS } from '@/types/enums';
 import type { DocDto } from '@/types/dto';
 import {
   copyDocTitle,
@@ -95,7 +95,12 @@ function AuthorScopeSwitch({
  */
 export function DocsHubPage() {
   const navigate = useNavigate();
-  const { user, canWrite, canManageDelivery } = useAuth();
+  const { user, has } = useAuth();
+  // Creating, editing and duplicating a doc is `doc.write`
+  // (docs.controller.ts:108); sharing and deleting one is `doc.manage`
+  // (:171,188). Neither is the roadmap write or the team admin they borrowed.
+  const canWrite = has(Permission.DOC_WRITE);
+  const canManageDocs = has(Permission.DOC_MANAGE);
   const { data, isLoading } = useDocs();
   // Shared cache with the sidebar — read here only to decide which stars stay
   // visible without a hover.
@@ -322,7 +327,7 @@ export function DocsHubPage() {
                     },
                   ]
                 : []),
-              ...(canManageDelivery
+              ...(canManageDocs
                 ? [
                     {
                       label: t('docs.share'),

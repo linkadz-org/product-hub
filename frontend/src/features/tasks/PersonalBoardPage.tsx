@@ -10,7 +10,9 @@ import { useIssueSort } from '@/features/issues/useIssueSort';
 import { PersonalColumnsDialog } from './components/PersonalColumnsDialog';
 import { t } from '@/i18n';
 import { cn } from '@/lib/utils';
-import type { TeamStatusConfig } from '@/types/enums';
+import { IssueKind, type TeamStatusConfig } from '@/types/enums';
+import { useAuth } from '@/lib/auth';
+import { mayDeleteIssue } from '@/features/issues/deleteGate';
 import type { TaskDto } from '@/types/dto';
 import { useCreateTask, useDeleteTask, usePersonalStatuses, useSetTaskStatus, useTasks } from './api';
 
@@ -56,6 +58,9 @@ export function PersonalBoardPage() {
 
   const setStatus = useSetTaskStatus();
   const remove = useDeleteTask();
+  // Your own board, but deleting still needs `issue.delete` (the route's gate).
+  const { has } = useAuth();
+  const canDelete = mayDeleteIssue(has, IssueKind.TASK);
 
   const [columnsOpen, setColumnsOpen] = useState(false);
   // The column key to pre-select in the quick-add dialog; null = closed.
@@ -128,9 +133,13 @@ export function PersonalBoardPage() {
               editLabel={t('common.edit')}
               removeLabel={t('common.delete')}
               onEdit={() => navigate(`/issues/${task.shortId || task.id}`)}
-              onRemove={() => {
-                if (confirm(t('tasks.confirmDelete'))) remove.mutate(task.id);
-              }}
+              onRemove={
+                canDelete
+                  ? () => {
+                      if (confirm(t('tasks.confirmDelete'))) remove.mutate(task.id);
+                    }
+                  : undefined
+              }
             />
           )}
           onColumnAdd={(col) => setQuickAdd(col.key)}

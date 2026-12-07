@@ -1,6 +1,5 @@
 import { Schema } from 'mongoose';
 import { v4 as uuid } from 'uuid';
-import { Role } from '@core/interfaces';
 import { FavouriteKind } from '@application/favourites/domain/favourite-kind.enum';
 import { FavouriteRef } from '@application/favourites/domain/favourite.ref';
 import { TaskStatusConfig } from '@application/tasks/domain/enums/task.enums';
@@ -11,8 +10,10 @@ export interface UserDoc {
   email: string;
   name: string;
   passwordHash: string;
-  role: Role;
+  // Tenant-scoped role key — not the fixed `Role` enum. See UserProps.
+  role: string;
   avatarUrl: string | null;
+  isActive: boolean;
   inboxSeenAt: Date | null;
   lastActiveAt: Date | null;
   favourites: FavouriteRef[];
@@ -64,7 +65,15 @@ export const UserSchema = new Schema<UserDoc>(
     },
     name: { type: String, required: true, maxlength: 120 },
     passwordHash: { type: String, required: true },
-    role: { type: String, enum: Object.values(Role), default: Role.TESTER },
+    // No `enum:` — role keys are tenant-defined data (admin-editable), checked
+    // for existence in the tenant's roles collection at write time by the
+    // use-case, not by a fixed schema constraint. Dropping `enum` here needed
+    // no migration: it only removes a write-time constraint, and every value
+    // already stored (one of the five seeded keys) stays valid.
+    role: { type: String, default: 'tester' },
+    // Absent means active, so existing documents need no backfill. Queried as
+    // `{ $ne: false }` throughout — see `PermissionUserAdapter`.
+    isActive: { type: Boolean, default: true },
     // Avatar image URL from cloud storage; null (the default) shows initials.
     avatarUrl: { type: String, default: null },
     inboxSeenAt: { type: Date, default: null },

@@ -8,6 +8,7 @@ import {
 } from '@nestjs/common';
 import { Response } from 'express';
 import { DomainException } from '@core/exceptions';
+import { PermissionDenial } from '@core/presentation/guards/permission.guard';
 
 /**
  * Catch-all safety net. Normalizes any unhandled error into the standard error
@@ -22,7 +23,7 @@ export class AllExceptionsFilter implements ExceptionFilter {
   catch(exception: unknown, host: ArgumentsHost): void {
     const ctx = host.switchToHttp();
     const response = ctx.getResponse<Response>();
-    const request = ctx.getRequest<{ url?: string }>();
+    const request = ctx.getRequest<{ url?: string; permissionDenial?: PermissionDenial }>();
 
     let statusCode = HttpStatus.INTERNAL_SERVER_ERROR;
     let message: string | string[] = 'Internal server error';
@@ -61,11 +62,25 @@ export class AllExceptionsFilter implements ExceptionFilter {
       );
     }
 
+    // `PermissionGuard` cannot give Nest's own guards pipeline a custom body
+    // — returning `false` always throws a bare `ForbiddenException('Forbidden
+    // resource')` (see the guard's own comment) — so it hands the denial
+    // detail off via the request object instead. Fold it in here so a caller
+    // can see exactly which permission they lack, not just "Forbidden".
+    const denial = request?.permissionDenial;
+    if (denial) {
+      code = denial.code;
+      if (denial.permission) {
+        message = `Missing permission: ${denial.permission}`;
+      }
+    }
+
     response.status(statusCode).json({
       statusCode,
       message,
       error,
       ...(code ? { code } : {}),
+      ...(denial?.permission ? { permission: denial.permission } : {}),
       timestamp: new Date().toISOString(),
       path: request?.url,
     });

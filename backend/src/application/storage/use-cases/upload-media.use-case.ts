@@ -3,6 +3,7 @@ import { IAppSettingsRepository } from '@application/app-settings/repositories/a
 import { defaultStorageConfig } from '@application/app-settings/domain/storage.types';
 import { IStorageService, UploadFileInput } from '../storage.port';
 import { resolveUpload } from './upload-policy';
+import { appFileUrl } from '../domain/file-url';
 
 export interface UploadedMediaResult {
   url: string;
@@ -28,7 +29,12 @@ export class UploadMediaUseCase {
     @Inject(IStorageService) private readonly storage: IStorageService,
   ) {}
 
-  async execute(tenantId: string, file: UploadFileInput): Promise<UploadedMediaResult> {
+  /** `apiBase` is this API's root as the caller reached it (`https://host/v1`). */
+  async execute(
+    tenantId: string,
+    apiBase: string,
+    file: UploadFileInput,
+  ): Promise<UploadedMediaResult> {
     const settings = await this.settingsRepo.findByTenant(tenantId);
     const config = settings?.storage ?? defaultStorageConfig();
     const classified = resolveUpload(config, file);
@@ -36,7 +42,7 @@ export class UploadMediaUseCase {
     // Stored under the classified type, not the one the browser claimed — see
     // `classifyUpload`.
     const stored = { ...file, contentType: classified.contentType };
-    const { url } = await this.storage.upload(config, stored);
-    return { url, name: file.originalName, contentType: stored.contentType, size: file.size };
+    const { key } = await this.storage.upload(config, stored);
+    return { url: appFileUrl(apiBase, key), name: file.originalName, contentType: stored.contentType, size: file.size };
   }
 }

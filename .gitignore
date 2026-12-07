@@ -95,3 +95,5 @@ cursor
 
 
 */.nodeterm
+# SDD execution scratch (ledger, briefs, review packages)
+.superpowers/sdd/

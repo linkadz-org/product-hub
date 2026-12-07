@@ -1,7 +1,7 @@
 import { Body, Controller, Delete, Get, Param, Patch, Post } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
-import { AuthUser, Roles } from '@core/decorators';
-import { JwtPayload, Role } from '@core/interfaces';
+import { AuthUser, Requires } from '@core/decorators';
+import { JwtPayload, Permission } from '@core/interfaces';
 import { EntityNotFoundException, ForbiddenDomainException } from '@core/exceptions';
 import {
   GetRoadmapItemCommentsUseCase,
@@ -28,6 +28,7 @@ export class RoadmapItemActivityController {
   ) {}
 
   @Get()
+  @Requires(Permission.ROADMAP_READ)
   @ApiOperation({ summary: 'List a roadmap item’s activity (comments)' })
   async list(
     @AuthUser() auth: JwtPayload,
@@ -38,7 +39,7 @@ export class RoadmapItemActivityController {
   }
 
   @Post()
-  @Roles(Role.ADMIN, Role.TESTER, Role.PRODUCT, Role.DEVELOPER)
+  @Requires(Permission.COMMENT_WRITE)
   @ApiOperation({ summary: 'Add a roadmap item comment' })
   async create(
     @AuthUser() auth: JwtPayload,
@@ -59,7 +60,7 @@ export class RoadmapItemActivityController {
   }
 
   @Patch(':commentId')
-  @Roles(Role.ADMIN, Role.TESTER, Role.PRODUCT, Role.DEVELOPER)
+  @Requires(Permission.COMMENT_WRITE)
   @ApiOperation({ summary: 'Edit a roadmap item comment (author or admin)' })
   async update(
     @AuthUser() auth: JwtPayload,
@@ -84,7 +85,7 @@ export class RoadmapItemActivityController {
   }
 
   @Delete(':commentId')
-  @Roles(Role.ADMIN, Role.TESTER, Role.PRODUCT, Role.DEVELOPER)
+  @Requires(Permission.COMMENT_WRITE)
   @ApiOperation({ summary: 'Delete a roadmap item comment (author or admin)' })
   async remove(
     @AuthUser() auth: JwtPayload,

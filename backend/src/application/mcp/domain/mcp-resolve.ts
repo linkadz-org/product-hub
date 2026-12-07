@@ -85,6 +85,28 @@ export function resolveIssueRef(
   return issues.findByRef(tenantId, ref);
 }
 
+/**
+ * The failure for a name that matched nobody. The list of valid names is the
+ * user directory, so it goes only to an owner holding `user.read` — the same
+ * gate `list_workspace` puts on its people block. Without it the reply still
+ * says the name is unknown; it just doesn't say who *is* there, or a deliberate
+ * typo would read the directory a role was built to withhold.
+ */
+export function unknownPerson(
+  what: string,
+  ref: string,
+  users: UserEntity[],
+  mayReadPeople: boolean,
+): string {
+  return mayReadPeople
+    ? didYouMean(
+        what,
+        ref,
+        users.map((u) => u.name),
+      )
+    : `Unknown ${what} "${ref}". Use their exact name or email.`;
+}
+
 export function resolvePerson(users: UserEntity[], ref: string): UserEntity | null {
   const wanted = norm(ref);
   return (
@@ -103,26 +125,20 @@ export function resolvePerson(users: UserEntity[], ref: string): UserEntity | nu
  *
  * An assistant writes "@jane", never her uuid — but `CreateCommentDto.mentions`
  * (and the @mention webhook it fires) is userIds only. Each name resolves through
- * the same `resolvePerson` the assignee fields use; an unknown one fails with the
- * valid choices rather than dropping the ping silently. An empty/absent list is a
- * clean `[]`, which lets `update_comment` clear mentions by passing `[]`.
+ * the same `resolvePerson` the assignee fields use; an unknown one fails (with the
+ * valid choices, to a directory reader) rather than dropping the ping silently. An
+ * empty/absent list is a clean `[]`, which lets `update_comment` clear mentions by
+ * passing `[]`.
  */
 export function resolveMentions(
   users: UserEntity[],
   refs: string[] | undefined,
+  mayReadPeople: boolean,
 ): Result<string[]> {
   const ids: string[] = [];
   for (const ref of refs ?? []) {
     const person = resolvePerson(users, ref);
-    if (!person) {
-      return Result.fail(
-        didYouMean(
-          'mention',
-          ref,
-          users.map((u) => u.name),
-        ),
-      );
-    }
+    if (!person) return Result.fail(unknownPerson('mention', ref, users, mayReadPeople));
     ids.push(person.id.toString());
   }
   return Result.ok(ids);

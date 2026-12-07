@@ -1,5 +1,4 @@
 import { AggregateRoot, UniqueEntityID } from '@core/domain';
-import { Role } from '@core/interfaces';
 import { Result } from '@shared/logic/result';
 import { Guard } from '@shared/logic/guard';
 import { FavouriteKind } from '@application/favourites/domain/favourite-kind.enum';
@@ -22,8 +21,10 @@ export class UserEntity extends AggregateRoot<UserProps> {
       email: string;
       name: string;
       passwordHash: string;
-      role?: Role;
+      role?: string;
       avatarUrl?: string | null;
+      /** Absent means active; see `UserProps.isActive`. */
+      isActive?: boolean;
       inboxSeenAt?: Date | null;
       lastActiveAt?: Date | null;
       favourites?: FavouriteRef[];
@@ -55,8 +56,9 @@ export class UserEntity extends AggregateRoot<UserProps> {
           email,
           name: props.name.trim(),
           passwordHash: props.passwordHash,
-          role: props.role || Role.TESTER,
+          role: props.role || 'tester',
           avatarUrl: props.avatarUrl ?? null,
+          isActive: props.isActive !== false,
           inboxSeenAt: props.inboxSeenAt ?? null,
           lastActiveAt: props.lastActiveAt ?? null,
           favourites: props.favourites ?? [],
@@ -90,7 +92,7 @@ export class UserEntity extends AggregateRoot<UserProps> {
   get passwordHash(): string {
     return this.props.passwordHash;
   }
-  get role(): Role {
+  get role(): string {
     return this.props.role;
   }
   get avatarUrl(): string | null | undefined {
@@ -126,8 +128,22 @@ export class UserEntity extends AggregateRoot<UserProps> {
     this.touch();
   }
 
-  updateRole(role: Role): void {
+  updateRole(role: string): void {
     this.props.role = role;
+    this.touch();
+  }
+
+  /** Absent means active — documents predating the field must not read as suspended. */
+  get isActive(): boolean {
+    return this.props.isActive !== false;
+  }
+
+  /**
+   * Suspend or reactivate. A suspended account keeps everything it authored
+   * and resolves to no permissions at all; see `UserProps.isActive`.
+   */
+  setActive(active: boolean): void {
+    this.props.isActive = active;
     this.touch();
   }
 

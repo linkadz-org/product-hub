@@ -1,6 +1,7 @@
 import { UpdateIssueUseCase } from './update-issue.use-case';
 import { IssueEntity } from '../domain/entities/issue.entity';
 import { IssueKind, TaskStatus, isCompletedStatus } from '../domain/enums/issue.enums';
+import { ALL_ISSUE_KINDS } from '../domain/issue-read-access';
 
 const makeIssue = (over: Partial<Parameters<typeof IssueEntity.create>[0]> = {}) =>
   IssueEntity.create({
@@ -41,7 +42,15 @@ const build = (byId: Record<string, IssueEntity>) => {
 };
 
 describe('UpdateIssueUseCase parent guard', () => {
-  const scope = { tenantId: 't1', requesterId: 'u1', requesterName: 'Alice', isAdmin: false };
+  const scope = {
+    tenantId: 't1',
+    requesterId: 'u1',
+    requesterName: 'Alice',
+    isAdmin: false,
+    // The caller reads both kinds, so the write's read gate is out of the way
+    // and these tests stay about the parent guard.
+    readableKinds: ALL_ISSUE_KINDS,
+  };
 
   /** Give an entity a stable id, since `create` mints its own. */
   const withId = (issue: IssueEntity, id: string) => {
@@ -114,9 +123,37 @@ describe('UpdateIssueUseCase parent guard', () => {
 
     expect(result.isSuccess).toBe(true);
     expect(child.parentId).toBe('');
-    // '' can't create a loop, so the guard walks nothing — the only other read
-    // is the old parent, for the roll-up.
-    expect(issues.findById.mock.calls.map(([id]) => id)).toEqual(['child', 'old']);
+    // The issue, the parent it leaves (to check the caller may read it, then
+    // for the roll-up) — '' can't create a loop, so the guard walks nothing.
+    expect(issues.findById.mock.calls.map(([id]) => id)).toEqual(['child', 'old', 'old']);
+  });
+
+  // QA 18/10 (R8): a role that can't read bugs re-parented tasks onto and off
+  // hidden bugs through the API, and the success told it the bug was real.
+  const tasksOnly = { ...scope, readableKinds: [IssueKind.TASK] };
+
+  it('refuses nesting under a parent of a kind the caller may not read', async () => {
+    const child = withId(makeIssue(), 'child');
+    const bug = withId(makeIssue({ kind: IssueKind.BUG }), 'bug');
+    const { useCase } = build({ child, bug });
+
+    const result = await useCase.execute({ id: 'child', ...tasksOnly, dto: { parentId: 'bug' } });
+
+    expect(result.isFailure).toBe(true);
+    expect(result.error).toBe('Parent issue not found');
+    expect(child.parentId).toBe('');
+  });
+
+  it('refuses detaching from a parent the caller may not read', async () => {
+    const child = withId(makeIssue({ parentId: 'bug' }), 'child');
+    const bug = withId(makeIssue({ kind: IssueKind.BUG }), 'bug');
+    const { useCase } = build({ child, bug });
+
+    const result = await useCase.execute({ id: 'child', ...tasksOnly, dto: { parentId: '' } });
+
+    expect(result.isFailure).toBe(true);
+    expect(result.error).toBe('Parent issue not found');
+    expect(child.parentId).toBe('bug');
   });
 
   it('survives a loop that already exists above the target', async () => {

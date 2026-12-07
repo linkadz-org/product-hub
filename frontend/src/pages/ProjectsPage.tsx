@@ -7,7 +7,7 @@ import { CardGridSkeleton } from '@/components/Skeletons';
 import { PageHeader } from '@/layouts/headers/PageHeader';
 import { t } from '@/i18n';
 import { cn } from '@/lib/utils';
-import { ENVIRONMENT_LABEL, ProjectEnvironment } from '@/types/enums';
+import { ENVIRONMENT_LABEL, Permission, ProjectEnvironment } from '@/types/enums';
 import { ProjectCard } from '@/features/projects/components/ProjectCard';
 import {
   ProjectFormDialog,
@@ -37,7 +37,12 @@ const ENV_DOT: Record<ProjectEnvironment, string> = {
  * their numbers from the same batch rollup, so they can't disagree.
  */
 export function ProjectsPage() {
-  const { canManageDelivery: isAdmin, canWrite } = useAuth();
+  const { has } = useAuth();
+  // Creating and editing a project is `project.write`
+  // (projects.controller.ts:86,115,140); archiving and restoring one is
+  // `project.manage` (:128,157,169).
+  const canWrite = has(Permission.PROJECT_WRITE);
+  const canArchive = has(Permission.PROJECT_MANAGE);
 
   const { data, isLoading, isError, refetch } = useProjects({ limit: 100 });
   const create = useCreateProject();
@@ -225,7 +230,7 @@ export function ProjectsPage() {
               key={p.id}
               project={p}
               canWrite={canWrite}
-              canArchive={isAdmin}
+              canArchive={canArchive}
               stats={statsById.get(p.id)}
             />
           ))}
@@ -248,7 +253,7 @@ export function ProjectsPage() {
 
       {/* The archive: one quiet disclosure rather than a permanent heading over
           nothing. Admin-only, because only admins can restore or delete. */}
-      {isAdmin && !isLoading && (
+      {canArchive && !isLoading && (
         <section className="mt-8">
           <button
             type="button"

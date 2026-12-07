@@ -55,10 +55,32 @@ import { useCreateBug } from './api';
  * persists until then, so the post-creation activity timeline (which needs a real
  * bug to hang comments on) is replaced by a short hint in its place.
  */
+/**
+ * Opened straight from a URL (a bookmark, a shared link) by someone whose role
+ * may not create this kind: say so up front instead of letting them fill the
+ * whole form and meet the API's refusal at the end.
+ */
 export function NewBugPage() {
+  const { canCreateBug } = useAuth();
+  if (!canCreateBug) {
+    return (
+      <CenteredPageLayout>
+        <PageHeader title={t('bugs.new')} />
+        <div className="rounded-xl border border-dashed p-8 text-center text-muted-foreground">
+          {t('errors.permissionDenied')}
+        </div>
+      </CenteredPageLayout>
+    );
+  }
+  return <NewBugPageForm />;
+}
+
+function NewBugPageForm() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
-  const { canManageDelivery } = useAuth();
+  // Setting an assignee is part of creating the bug, so it is `issue.write`.
+  // On team.manage an issue.write role filed every bug unassigned.
+  const { canEditDelivery } = useAuth();
   useEscapeBack();
 
   // The column a "+ Add" came from, and the team whose board opened this — both
@@ -262,7 +284,7 @@ export function NewBugPage() {
             {/* Assigning is a manager's call on the detail page, so it is here too
                 — for everyone else the bug files unassigned, as the old dialog
                 always did, rather than showing a field they can't use. */}
-            {canManageDelivery && (
+            {canEditDelivery && (
               <PropField bare label={t('bugs.assignee')}>
                 <AssigneeField
                   multiple

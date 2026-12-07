@@ -9,7 +9,7 @@ import { PageHeader } from '@/layouts/headers/PageHeader';
 import { cn } from '@/lib/utils';
 import { uploadMedia } from '@/features/uploads/api';
 import { useUpdateMyAvatar } from '@/features/users/api';
-import { ROLE_LABEL } from '@/types/enums';
+import { roleDisplayName } from '@/lib/roleLabel';
 import { t } from '@/i18n';
 import { ChangePasswordDialog } from '@/features/account/ChangePasswordDialog';
 import { AvatarCropDialog } from '@/features/account/AvatarCropDialog';
@@ -117,7 +117,7 @@ export function MyProfilePage() {
               <h2 className="truncate text-lg font-semibold text-foreground">{user.name}</h2>
               <p className="truncate text-sm text-muted-foreground">{user.email}</p>
               <Badge variant="secondary" className="mt-1.5">
-                {ROLE_LABEL[user.role]}
+                {roleDisplayName(user.role, user.roleName)}
               </Badge>
             </div>
           </div>
@@ -155,7 +155,7 @@ export function MyProfilePage() {
           <dl className="grid gap-5 sm:grid-cols-2">
             <DetailField label={t('people.name')} value={user.name} />
             <DetailField label={t('people.email')} value={user.email} />
-            <DetailField label={t('people.role')} value={ROLE_LABEL[user.role]} />
+            <DetailField label={t('people.role')} value={roleDisplayName(user.role, user.roleName)} />
           </dl>
         </section>
 

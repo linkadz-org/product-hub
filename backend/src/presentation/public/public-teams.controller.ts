@@ -15,9 +15,11 @@ import { IssueMapper } from '@application/issues/mappers/issue.mapper';
 import { IssueResponseDto } from '@application/issues/dtos/issue.response.dto';
 import { QueryIssueDto } from '@application/issues/dtos/query-issue.dto';
 import { IssueKind } from '@application/issues/domain/enums/issue.enums';
+import { ALL_ISSUE_KINDS } from '@application/issues/domain/issue-read-access';
 import { GetIssueCommentsUseCase } from '@application/activity/use-cases';
 import { CommentMapper } from '@application/activity/mappers/comment.mapper';
 import { CommentResponseDto } from '@application/activity/dtos/comment.response.dto';
+import { SignFileLinksUseCase } from '@application/storage/use-cases/sign-file-links.use-case';
 
 interface PublicTeamBoardView {
   team: TeamResponseDto;
@@ -43,6 +45,7 @@ export class PublicTeamsController {
     private readonly getIssue: GetIssueUseCase,
     private readonly getIssueComments: GetIssueCommentsUseCase,
     private readonly prefixLock: ResolveTeamPrefixLockUseCase,
+    private readonly fileLinks: SignFileLinksUseCase,
   ) {}
 
   @Get(':token')
@@ -61,6 +64,9 @@ export class PublicTeamsController {
       tenantId,
       userId: '',
       query: { teamId, kind: [kind] } as QueryIssueDto,
+      // Same as above: a share link is scoped by its token, not by a role's
+      // per-kind reads — and `kind` here is already the shared team's own.
+      readableKinds: ALL_ISSUE_KINDS,
     });
     const { data, rollups } = issues.getValue();
     const items = IssueMapper.toResponseDtoArray(data, rollups);
@@ -68,11 +74,12 @@ export class PublicTeamsController {
     // truth rather than default to `false` — an absent answer is fine, a wrong
     // one is not, and `tenantId` is right here to resolve it properly.
     const refPrefixLocked = await this.prefixLock.one(tenantId, team);
-    return {
+    // A share-link reader has no session, so files go out as signed bucket URLs.
+    return this.fileLinks.execute(tenantId, {
       team: TeamMapper.toResponseDto(team, refPrefixLocked),
       issueType: team.issueType,
       items,
-    };
+    });
   }
 
   @Get(':token/items/:itemId/comments')
@@ -92,11 +99,34 @@ export class PublicTeamsController {
     // comments of other items in the same workspace. isVisibleTo('', false) is
     // true for a team task/bug but false for a personal task, so a personal ref
     // can't be read through a shared team link.
-    const issue = await this.getIssue.execute({ id: itemId, tenantId, requesterId: '', isAdmin: false });
+    const issue = await this.getIssue.execute({
+      id: itemId,
+      tenantId,
+      requesterId: '',
+      isAdmin: false,
+      // A share link has no user and therefore no role: what it exposes is
+      // decided by the token (the shared team's own board), not by the
+      // per-kind issue reads. Both kinds, explicitly.
+      readableKinds: ALL_ISSUE_KINDS,
+    });
     if (issue.isFailure || issue.getValue().issue.teamId !== teamId) throw gone();
 
     // Bugs and tasks share one comment thread keyed by the issue id.
-    const comments = await this.getIssueComments.execute({ tenantId, issueId: itemId });
-    return CommentMapper.toResponseDtoArray(comments.getValue());
+    //
+    // `itemId` is a *ref* — the resolve above accepts a shortId or a uuid —
+    // but the comments use-case looks the issue up by id. Forward the id the
+    // resolve just settled on, not the raw parameter, or a shortId link makes
+    // the second read miss.
+    const comments = await this.getIssueComments.execute({
+      tenantId,
+      issueId: issue.getValue().issue.id.toString(),
+      // A share link is scoped by its token, not by a role's per-kind reads.
+      readableKinds: ALL_ISSUE_KINDS,
+    });
+    // `getValue()` on a failed Result throws a raw Error — a 500 on a public
+    // route. The same `isFailure` check IssueLinksController and
+    // IssueActivityController carry.
+    if (comments.isFailure) throw gone();
+    return this.fileLinks.execute(tenantId, CommentMapper.toResponseDtoArray(comments.getValue()));
   }
 }

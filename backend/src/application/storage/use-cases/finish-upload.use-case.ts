@@ -2,6 +2,7 @@ import { BadRequestException, Inject, Injectable } from '@nestjs/common';
 import { IAppSettingsRepository } from '@application/app-settings/repositories/app-settings.repository';
 import { defaultStorageConfig } from '@application/app-settings/domain/storage.types';
 import { IStorageService, MultipartRef } from '../storage.port';
+import { appFileUrl } from '../domain/file-url';
 
 /** Where the finished object is readable. */
 export interface FinishedUploadResult {
@@ -28,6 +29,7 @@ export class FinishUploadUseCase {
 
   async complete(
     tenantId: string,
+    apiBase: string,
     ref: MultipartRef,
     etags: string[],
   ): Promise<FinishedUploadResult> {
@@ -38,8 +40,8 @@ export class FinishUploadUseCase {
       throw new BadRequestException('One of the parts did not finish uploading.');
     }
     const config = await this.configFor(tenantId);
-    const { url } = await this.storage.completeMultipartUpload(config, ref, etags);
-    return { url };
+    const { key } = await this.storage.completeMultipartUpload(config, ref, etags);
+    return { url: appFileUrl(apiBase, key) };
   }
 
   async abort(tenantId: string, ref: MultipartRef): Promise<void> {

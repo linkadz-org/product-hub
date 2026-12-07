@@ -1,5 +1,4 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { Role } from '@core/interfaces';
 
 /** Public user shape — never includes the password hash. Flat by convention. */
 export class UserResponseDto {
@@ -15,11 +14,15 @@ export class UserResponseDto {
   @ApiProperty()
   name: string;
 
-  @ApiProperty({ enum: Role })
-  role: Role;
+  // Tenant-scoped role key — not the fixed `Role` enum. See CreateUserDto.
+  @ApiProperty({ description: 'Role key' })
+  role: string;
 
   @ApiPropertyOptional({ nullable: true, description: 'Avatar image URL, or null for the initials fallback.' })
   avatarUrl?: string | null;
+
+  @ApiProperty({ description: 'False when the account is suspended: it may not sign in or resolve any permission.' })
+  isActive: boolean;
 
   @ApiPropertyOptional({
     nullable: true,

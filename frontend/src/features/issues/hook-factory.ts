@@ -88,11 +88,12 @@ export function makeIssueHooks<
     };
   }
 
-  function useList(query?: TQuery) {
+  function useList(query?: TQuery, enabled = true) {
     return useQuery({
       queryKey: [listKey, query ?? {}],
       // 100 is the backend's PaginationDto cap — anything higher fails validation.
       queryFn: () => apiGet<ListResponse<TItem>>('/issues', { limit: 100, ...kindParam, ...query }),
+      enabled,
     });
   }
 
@@ -166,6 +167,9 @@ export function makeIssueHooks<
     return useMutation({
       mutationFn: (id: string) => apiDelete<{ ok: true }>(`/issues/${id}`),
       onSuccess: invalidate,
+      // A refused delete used to vanish without a word — the card just stayed
+      // put (QA 18/10, R13). Say it, with the server's reason.
+      onError: (err: Error) => toast.error(t('issues.deleteFailed'), { description: err.message }),
     });
   }
 

@@ -1,6 +1,11 @@
 // Point the app at the throwaway e2e database BEFORE AppModule's ConfigModule
 // reads it. process.env wins over any .env file, so this is authoritative.
-process.env.MONGODB_URI = 'mongodb://localhost:27017/producthub_e2e';
+// Honour an externally-supplied MONGODB_URI (CI, a different local setup);
+// otherwise default to this repo's own docker-compose Mongo, which runs
+// with root credentials and authSource=admin (docker-compose.yml) — a bare
+// `mongodb://localhost:27017/...` fails auth against that stack.
+process.env.MONGODB_URI = process.env.MONGODB_URI
+  || 'mongodb://producthub:producthub@localhost:27017/producthub_e2e?authSource=admin';
 process.env.JWT_SECRET = process.env.JWT_SECRET || 'e2e-test-secret';
 
 import { INestApplication, ValidationPipe, VersioningType } from '@nestjs/common';
@@ -17,6 +22,7 @@ import { TeamEntity } from '@application/teams/domain/entities/team.entity';
 import { DEFAULT_TEAMS, TeamIssueType } from '@application/teams/domain/enums/team.enums';
 import { DEFAULT_TASK_STATUSES } from '@application/tasks/domain/enums/task.enums';
 import { GenerateApiKeyUseCase } from '@application/api-keys/use-cases/api-key.use-cases';
+import { EnsureDefaultRolesUseCase } from '@application/roles/use-cases/ensure-default-roles.use-case';
 import { ApiKeyScope } from '@application/api-keys/domain/api-key.enums';
 
 /**
@@ -90,6 +96,13 @@ describe('MCP (e2e)', () => {
     // db before seeding or the second run trips the unique-email index.
     const conn = app.get<Connection>(getConnectionToken());
     await conn.dropDatabase();
+
+    // Seed the tenant's five default roles, exactly as registration does.
+    // MCP now resolves the key owner's reach (and caps a minted key's scope)
+    // through `PermissionResolver`, which reads the `roles` collection — a
+    // tenant with a user on role `admin` but no role documents is not a
+    // tenant that can exist in production, and it would fail closed here.
+    await app.get(EnsureDefaultRolesUseCase).execute(TENANT);
 
     // Seed through the real repositories/use-cases.
     const users = app.get<IUserRepository>(IUserRepository);

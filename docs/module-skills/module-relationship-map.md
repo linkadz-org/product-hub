@@ -62,7 +62,7 @@ flowchart LR
   A1 -->|"phụ thuộc interface"| I1
   I1 -. "cài đặt repo" .-> A1
 
-  G["🔒 JwtAuthGuard → RolesGuard<br/>(global)"] --> P1
+  G["🔒 JwtAuthGuard → PermissionGuard<br/>(global, deny-by-default)"] --> P1
 
   classDef l fill:#e8eafd,stroke:#4f5bd5,color:#1e2154;
   class P1,A1,I1,G l;

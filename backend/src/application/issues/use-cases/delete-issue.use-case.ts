@@ -4,6 +4,7 @@ import { Result } from '@shared/logic/result';
 import { RecordActivityUseCase } from '@application/audit-log/use-cases';
 import { AuditActor, AuditEntity } from '@application/audit-log/domain/enums/audit.enums';
 import { IssueKind } from '../domain/enums/issue.enums';
+import { mayReadIssueOfKind } from '../domain/issue-read-access';
 import { IIssueRepository } from '../repositories/issue.repository';
 import { rollUpToParents } from './roll-up-parents';
 
@@ -19,6 +20,9 @@ export interface DeleteIssueRequest {
   isAdmin: boolean;
   /** Deleting a *bug* is restricted to admin/product (mirrors the old bug rule). */
   canDeleteBug: boolean;
+  /** The kinds the caller may read. Deleting is at least as strong as reading,
+   *  so an issue of any other kind answers exactly like a missing one. */
+  readableKinds: readonly IssueKind[];
 }
 
 @Injectable()
@@ -36,9 +40,11 @@ export class DeleteIssueUseCase implements IUsecaseExecute<DeleteIssueRequest, R
     actorType,
     isAdmin,
     canDeleteBug,
+    readableKinds,
   }: DeleteIssueRequest): Promise<Result<void>> {
     const issue = await this.issues.findById(id);
     if (!issue || issue.tenantId !== tenantId) return Result.fail('Issue not found');
+    if (!mayReadIssueOfKind(readableKinds, issue.kind)) return Result.fail('Issue not found');
     // A bug may only be deleted by admin/product (the broader board write roles can
     // create and edit bugs, but not delete them).
     if (issue.kind === IssueKind.BUG && !canDeleteBug) return Result.fail('Issue not found');

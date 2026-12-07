@@ -9,8 +9,8 @@ import {
   Query,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
-import { AuthUser, Roles } from '@core/decorators';
-import { JwtPayload, Role } from '@core/interfaces';
+import { AuthUser, Requires } from '@core/decorators';
+import { JwtPayload, Permission } from '@core/interfaces';
 import { EntityNotFoundException } from '@core/exceptions';
 import { IServiceListResponse, ServiceResponse } from '@core/helpers';
 import {
@@ -46,6 +46,7 @@ export class ProjectsController {
   ) {}
 
   @Get()
+  @Requires(Permission.PROJECT_READ)
   @ApiOperation({ summary: 'List active projects in your tenant' })
   async list(
     @AuthUser() auth: JwtPayload,
@@ -64,7 +65,7 @@ export class ProjectsController {
 
   // Declared before ':id' so it isn't captured as an id param.
   @Get('archived')
-  @Roles(Role.ADMIN, Role.PRODUCT)
+  @Requires(Permission.PROJECT_MANAGE)
   @ApiOperation({ summary: 'List archived projects (admin)' })
   async listArchived(
     @AuthUser() auth: JwtPayload,
@@ -82,7 +83,7 @@ export class ProjectsController {
   }
 
   @Post()
-  @Roles(Role.ADMIN, Role.TESTER, Role.PRODUCT)
+  @Requires(Permission.PROJECT_WRITE)
   @ApiOperation({ summary: 'Create a project' })
   async create(
     @AuthUser() auth: JwtPayload,
@@ -99,6 +100,7 @@ export class ProjectsController {
   }
 
   @Get(':id')
+  @Requires(Permission.PROJECT_READ)
   @ApiOperation({ summary: 'Get a project by id' })
   async findOne(
     @AuthUser() auth: JwtPayload,
@@ -110,7 +112,7 @@ export class ProjectsController {
   }
 
   @Patch(':id')
-  @Roles(Role.ADMIN, Role.TESTER, Role.PRODUCT)
+  @Requires(Permission.PROJECT_WRITE)
   @ApiOperation({ summary: 'Update a project (title/subtitle/owner/environment/pin)' })
   async update(
     @AuthUser() auth: JwtPayload,
@@ -123,7 +125,7 @@ export class ProjectsController {
   }
 
   @Post(':id/archive')
-  @Roles(Role.ADMIN, Role.PRODUCT)
+  @Requires(Permission.PROJECT_MANAGE)
   @ApiOperation({ summary: 'Archive (soft-delete) a project' })
   async archive(
     @AuthUser() auth: JwtPayload,
@@ -135,7 +137,12 @@ export class ProjectsController {
   }
 
   @Post(':id/share')
-  @Roles(Role.ADMIN, Role.TESTER, Role.PRODUCT)
+  // `project.manage`, not `project.write`: this publishes the project's test
+  // reports to the open internet, readable with no account — an administrative
+  // act on the project, not an edit of its contents. Every sibling share route
+  // (docs, teams, roadmaps) is gated on its own `*.manage` for that reason;
+  // this one sat a rung lower, so a role at Projects "Edit" could publish.
+  @Requires(Permission.PROJECT_MANAGE)
   @ApiOperation({ summary: 'Enable/disable the project’s public link' })
   async share(
     @AuthUser() auth: JwtPayload,
@@ -152,7 +159,7 @@ export class ProjectsController {
   }
 
   @Post(':id/restore')
-  @Roles(Role.ADMIN, Role.PRODUCT)
+  @Requires(Permission.PROJECT_MANAGE)
   @ApiOperation({ summary: 'Restore an archived project' })
   async restore(
     @AuthUser() auth: JwtPayload,
@@ -164,7 +171,7 @@ export class ProjectsController {
   }
 
   @Delete(':id')
-  @Roles(Role.ADMIN, Role.PRODUCT)
+  @Requires(Permission.PROJECT_MANAGE)
   @ApiOperation({ summary: 'Permanently delete a project (admin)' })
   async remove(
     @AuthUser() auth: JwtPayload,

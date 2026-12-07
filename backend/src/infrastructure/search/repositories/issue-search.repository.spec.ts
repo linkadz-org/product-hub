@@ -1,4 +1,5 @@
 import { normalizeSearchText } from '@module-shared/utils/search-text.util';
+import { IssueKind } from '@application/issues/domain/enums/issue.enums';
 import { buildIssueSearchFilter, mapIssueRowToHit } from './issue-search.repository';
 import { EXACT_MATCH_SCORE } from '../search-query.util';
 import { IssueDoc } from '../../issues/entities/issue.schema';
@@ -23,6 +24,25 @@ describe('buildIssueSearchFilter', () => {
   it('vẫn khớp không phân biệt hoa thường khi cả field lưu trữ lẫn q đều đi qua normalizeSearchText', () => {
     const f = buildIssueSearchFilter('t1', normalizeSearchText('AbC'));
     expect((f.searchText as RegExp).test(normalizeSearchText('Xyz AbC Def'))).toBe(true);
+  });
+
+  // Read filtering happens in the QUERY, not on the returned page, so the
+  // `countDocuments` over this same filter reports a total the caller can
+  // actually open.
+  it('không truyền kinds thì không ràng buộc kind — cả task lẫn bug', () => {
+    expect(buildIssueSearchFilter('t1', 'abc').kind).toBeUndefined();
+  });
+
+  it('truyền một kind thì thu hẹp truy vấn về đúng kind đó', () => {
+    expect(buildIssueSearchFilter('t1', 'abc', [IssueKind.BUG]).kind).toEqual({
+      $in: [IssueKind.BUG],
+    });
+  });
+
+  it('truyền cả hai kind vẫn ràng buộc rõ ràng, không im lặng bỏ qua', () => {
+    expect(buildIssueSearchFilter('t1', 'abc', [IssueKind.TASK, IssueKind.BUG]).kind).toEqual({
+      $in: [IssueKind.TASK, IssueKind.BUG],
+    });
   });
 });
 

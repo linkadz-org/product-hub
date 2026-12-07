@@ -37,6 +37,18 @@ export const getEnvFilePath = (nodeEnv?: string): string => {
   }
 };
 
+/**
+ * The one place that decides whether a NODE_ENV value means "production".
+ *
+ * Both spellings are first-class here: `getEnvFilePath` maps `prod` and
+ * `production` to the same `config/.env.prod`, `config/example.env.prod` ships
+ * `NODE_ENV=prod`, and every script in `scripts/` tests for both. Anything that
+ * needs to behave differently in production must ask this function rather than
+ * compare against one literal, so the two spellings cannot drift apart.
+ */
+export const isProductionNodeEnv = (nodeEnv: string | undefined): boolean =>
+  nodeEnv === 'prod' || nodeEnv === 'production';
+
 // Read NODE_ENV via a dynamic key (not the literal `process.env.NODE_ENV`) so
 // the `nest build` bundler can't statically inline the value at build time.
 const NODE_ENV = env['NODE' + '_ENV'];

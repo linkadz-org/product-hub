@@ -14,7 +14,7 @@ import {
   Users,
   Webhook,
 } from 'lucide-react';
-import { useAuth, type AuthState } from '@/lib/auth';
+import { useAuth } from '@/lib/auth';
 import { cn, deepEqual } from '@/lib/utils';
 import {
   Button,
@@ -55,6 +55,7 @@ import {
   defaultTeamIcon,
   fieldTypeHasOptions,
   TEST_RESULTS,
+  Permission,
 } from '@/types/enums';
 import type { CreatedApiKeyDto } from '@/types/dto';
 import { useApiKeys, useGenerateApiKey, useRevokeApiKey } from '@/features/api-keys/api';
@@ -79,38 +80,39 @@ import { CenteredPageLayout } from '@/layouts/shared';
 /**
  * Left-menu sections, in order. `key` is the `?tab=` value.
  *
- * `visible` mirrors the backend `@Roles` matrix for each section's API, so a
- * tab never renders a control that would just 403. Teams/webhooks/GitHub/
- * storage stay scoped to workspace management (admin, plus Product for
- * teams); API keys/MCP are also open to Developer, since those endpoints let
- * a caller manage their own key without touching anyone else's.
+ * `visible` asks for the exact permission that section's API requires, so a
+ * tab never renders a control that would just 403. They are four different
+ * permissions, not one "admin": Teams is `team.manage`, API keys and MCP are
+ * `apikey.manage` (which lets a caller manage their own key without touching
+ * anyone else's), Webhooks and Storage are `settings.manage`, and GitHub is
+ * `integration.manage` — inbound, and connecting it mints a signing secret.
  */
 const TABS: {
   key: string;
   labelKey: Parameters<typeof t>[0];
   icon: ComponentType<{ className?: string }>;
   Section: ComponentType;
-  visible: (auth: Pick<AuthState, 'isAdmin' | 'canManageDelivery' | 'canAccessIntegrations'>) => boolean;
+  visible: (has: (permission: Permission) => boolean) => boolean;
 }[] = [
-  { key: 'teams', labelKey: 'teams.title', icon: Users, Section: TeamsSection, visible: (a) => a.canManageDelivery },
-  { key: 'api-keys', labelKey: 'settings.apiKeys', icon: KeyRound, Section: ApiKeysSection, visible: (a) => a.canAccessIntegrations },
-  { key: 'mcp', labelKey: 'settings.mcp', icon: Plug, Section: McpSection, visible: (a) => a.canAccessIntegrations },
-  { key: 'webhooks', labelKey: 'settings.webhooks', icon: Webhook, Section: WebhooksSection, visible: (a) => a.isAdmin },
-  // Inbound, unlike the Webhooks tab above it: GitHub posts *to* us. Admin-only
-  // because connecting mints a signing secret.
-  { key: 'github', labelKey: 'settings.github', icon: GitBranch, Section: GitHubSection, visible: (a) => a.isAdmin },
-  { key: 'storage', labelKey: 'settings.storage', icon: Cloud, Section: CloudStorageSection, visible: (a) => a.isAdmin },
+  { key: 'teams', labelKey: 'teams.title', icon: Users, Section: TeamsSection, visible: (has) => has(Permission.TEAM_MANAGE) },
+  { key: 'api-keys', labelKey: 'settings.apiKeys', icon: KeyRound, Section: ApiKeysSection, visible: (has) => has(Permission.APIKEY_MANAGE) },
+  { key: 'mcp', labelKey: 'settings.mcp', icon: Plug, Section: McpSection, visible: (has) => has(Permission.APIKEY_MANAGE) },
+  { key: 'webhooks', labelKey: 'settings.webhooks', icon: Webhook, Section: WebhooksSection, visible: (has) => has(Permission.SETTINGS_MANAGE) },
+  // Inbound, unlike the Webhooks tab above it: GitHub posts *to* us.
+  { key: 'github', labelKey: 'settings.github', icon: GitBranch, Section: GitHubSection, visible: (has) => has(Permission.INTEGRATION_MANAGE) },
+  { key: 'storage', labelKey: 'settings.storage', icon: Cloud, Section: CloudStorageSection, visible: (has) => has(Permission.SETTINGS_MANAGE) },
 ];
 
 /** A team's own settings live at ?tab=team:<id>. */
 const TEAM_TAB = 'team:';
 
 export function AdminSettingsPage() {
-  // Teams and labels are delivery config, which Product owns too — the backend
-  // already says so (`@Roles(ADMIN, PRODUCT)` on every team endpoint). Each
-  // tab narrows further via its own `visible` check.
-  const { isAdmin, canManageDelivery, canAccessIntegrations } = useAuth();
-  const tabs = TABS.filter((s) => s.visible({ isAdmin, canManageDelivery, canAccessIntegrations }));
+  // Each tab asks for its own permission (see TABS) rather than sharing one
+  // "is an admin" flag — a role that may configure storage is not thereby a
+  // role that may connect GitHub.
+  const { has } = useAuth();
+  const tabs = TABS.filter((s) => s.visible(has));
+  const canManageTeams = has(Permission.TEAM_MANAGE);
   // Each team gets its own entry — statuses are per-team, so there's no
   // workspace-wide column editor any more.
   const { data: teams } = useTeams();
@@ -119,11 +121,11 @@ export function AdminSettingsPage() {
   // reload and is linkable — same pattern as the boards' ?view=.
   const [searchParams, setSearchParams] = useSearchParams();
   const param = searchParams.get('tab');
-  // Team config (statuses/labels/cycles) is ADMIN/PRODUCT territory, same as
-  // the team endpoints' own @Roles — a Developer's ?tab=team:<id> is ignored
-  // rather than mounting TeamSettingsSection for them.
+  // Team config (statuses/labels/cycles) is `team.manage`, same as the team
+  // endpoints themselves — a ?tab=team:<id> without it is ignored rather than
+  // mounting TeamSettingsSection.
   const activeTeam =
-    canManageDelivery && param?.startsWith(TEAM_TAB)
+    canManageTeams && param?.startsWith(TEAM_TAB)
       ? activeTeams.find((x) => x.id === param.slice(TEAM_TAB.length))
       : undefined;
   // Resolved against the *filtered* list, so hand-typing `?tab=webhooks` as a
@@ -136,7 +138,7 @@ export function AdminSettingsPage() {
     setSearchParams(next, { replace: true });
   };
 
-  if (!canManageDelivery && !canAccessIntegrations)
+  if (tabs.length === 0)
     return (
       <CenteredPageLayout>
         <div className="rounded-xl border border-dashed p-8 text-center text-muted-foreground">
@@ -177,7 +179,7 @@ export function AdminSettingsPage() {
             );
           })}
 
-          {canManageDelivery && activeTeams.length > 0 && (
+          {canManageTeams && activeTeams.length > 0 && (
             <>
               <span className="mt-3 hidden px-3 pb-1 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground md:block">
                 {t('navgroup.teams')}

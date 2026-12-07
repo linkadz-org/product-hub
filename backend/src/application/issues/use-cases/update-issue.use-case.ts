@@ -9,6 +9,8 @@ import { RecordActivityUseCase } from '@application/audit-log/use-cases';
 import { AuditActor, AuditEntity } from '@application/audit-log/domain/enums/audit.enums';
 import { UpdateIssueDto } from '../dtos/update-issue.dto';
 import { IssueEntity } from '../domain/entities/issue.entity';
+import { IssueKind } from '../domain/enums/issue.enums';
+import { mayReadIssueOfKind } from '../domain/issue-read-access';
 import { IIssueRepository } from '../repositories/issue.repository';
 import { resolveIssueAssignees } from './resolve-assignees';
 import { rollUpToParents } from './roll-up-parents';
@@ -24,6 +26,20 @@ export interface UpdateIssueRequest {
   /** Defaults to USER. MCP passes API so a bot is distinguishable from a person. */
   actorType?: AuditActor;
   isAdmin: boolean;
+  /**
+   * The kinds this caller may read — required, never optional.
+   *
+   * **A write gate on a split-read domain implies the corresponding read
+   * gate.** `issue.write` is one permission over two readable kinds, and this
+   * handler answers with the whole `IssueResponseDto`. `UpdateIssueDto` has
+   * no required field, so `PATCH /issues/:id` with an empty body mutates
+   * nothing and hands back the complete issue — a full read, not merely an
+   * existence oracle. A caller allowed to *edit* a bug they may not *read*
+   * therefore reads every bug in the workspace, one empty PATCH at a time.
+   * So every write on this domain narrows by the same `readableKinds` its
+   * read twin does, and refuses with the identical `'Issue not found'`.
+   */
+  readableKinds: readonly IssueKind[];
   dto: UpdateIssueDto;
 }
 
@@ -45,12 +61,19 @@ export class UpdateIssueUseCase
     requesterName,
     actorType,
     isAdmin,
+    readableKinds,
     dto,
   }: UpdateIssueRequest): Promise<Result<IssueEntity>> {
     const issue = await this.issues.findById(id);
     if (!issue || issue.tenantId !== tenantId) return Result.fail('Issue not found');
     // A personal task can only be edited by its owner (or an admin).
     if (!issue.isVisibleTo(requesterId, isAdmin)) return Result.fail('Issue not found');
+    // ...and the same answer when the caller may not read this *kind* — see
+    // `readableKinds` above. 'Not found', never 'forbidden', and refused
+    // *before* any mutation, so the four subjects a probe can try (a real
+    // bug, a ghost id, a deleted issue, another tenant's issue) are
+    // indistinguishable.
+    if (!mayReadIssueOfKind(readableKinds, issue.kind)) return Result.fail('Issue not found');
 
     // Before ANY mutation. setAssignees / setCycle / applyUpdate below all mutate
     // in place, so a snapshot taken later would diff the entity against itself.
@@ -69,9 +92,20 @@ export class UpdateIssueUseCase
       issue.setAssignees(resolved.getValue());
     }
 
+    // Moving an issue *off* a parent the caller may not read rewrites that
+    // hidden issue's sub-task list, and answering differently for it than for
+    // a ghost parent tells the caller it exists. The page already locks the
+    // field (`parentFieldState`); this is the same rule for the API.
+    if (dto.parentId !== undefined && issue.parentId && dto.parentId !== issue.parentId) {
+      const current = await this.issues.findById(issue.parentId);
+      if (current && current.tenantId === tenantId && !mayReadIssueOfKind(readableKinds, current.kind)) {
+        return Result.fail('Parent issue not found');
+      }
+    }
+
     if (dto.parentId !== undefined && dto.parentId !== '' && dto.parentId !== issue.parentId) {
       const ok = await this.parentIsSafe(
-        { tenantId, requesterId, isAdmin },
+        { tenantId, requesterId, isAdmin, readableKinds },
         issue.id.toString(),
         dto.parentId,
       );
@@ -152,11 +186,22 @@ export class UpdateIssueUseCase
    * tree (1–2 reads in practice), not the size of the subtree.
    */
   private async parentIsSafe(
-    scope: { tenantId: string; requesterId: string; isAdmin: boolean },
+    scope: {
+      tenantId: string;
+      requesterId: string;
+      isAdmin: boolean;
+      readableKinds: readonly IssueKind[];
+    },
     childId: string,
     parentId: string,
   ): Promise<Result<void>> {
     if (parentId === childId) return Result.fail('An issue cannot be its own parent');
+    // The new parent itself must be of a kind the caller may read; otherwise a
+    // success here confirms a hidden bug exists, and files work under it.
+    const parent = await this.issues.findById(parentId);
+    if (parent && !mayReadIssueOfKind(scope.readableKinds, parent.kind)) {
+      return Result.fail('Parent issue not found');
+    }
 
     const seen = new Set<string>([childId]);
     let cursor: string | undefined = parentId;

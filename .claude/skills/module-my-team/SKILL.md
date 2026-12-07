@@ -22,8 +22,13 @@ pick a team or view an "All teams" aggregate of every task team.
     (`useTeams`), team status columns (`useTeamStatuses`), and issues (`useIssues`), composes
     via `IssueBoardLayout`.
   - `workload.ts` — pure grouping logic: `groupByPerson(issues, columns, unassignedLabel)`
-    builds `PersonWorkload[]`; `doneKeyOf` derives the "complete" column (task boards use
-    `TaskStatus.DONE`; bug boards use their last column, e.g. `closed`).
+    builds `PersonWorkload[]`; **exported** `doneKeyOf(columns)` derives the "complete"
+    column (task boards use `TaskStatus.DONE`; bug boards use their last column, e.g.
+    `closed`). Despite living here, `doneKeyOf` is the app-wide definition of "done" —
+    [[module-roadmaps]] imports it from `@/features/my-team/workload` in
+    `useSprintMove.tsx`, `RoadmapSprintControls.tsx` and `RoadmapGanttView.tsx` so a
+    sprint banner and the board under it can never disagree about what shipped. Don't
+    inline a `=== 'done'` check anywhere; call this.
   - `TeamWorkloadView.tsx` — masonry/column layout of `WorkloadCard`s plus a `WorkloadSummary`
     bar chart (shown only when >1 person); columns are packed in JS (not CSS `columns`) so one
     card growing never reshuffles others.
@@ -56,6 +61,9 @@ None of its own — reads through:
   hardcoded here, always read from the team config.
 - [[module-tasks]] — the "All teams" aggregate is a task-only view (`kind: [IssueKind.TASK]`);
   bug teams have no comparable shared column vocabulary so they're viewed one at a time.
+- [[module-roadmaps]] — imports `doneKeyOf` from `workload.ts` (not the other way round) for
+  its sprint rollup / Gantt "task done" predicate; this feature therefore owns a definition
+  the roadmap depends on, so changing `doneKeyOf` changes the sprint banner too.
 - [[module-bugs]] — a bug team's board works identically via `kind=bug`, just with no
   `DONE` column (falls back to the last column) and no story points.
 
@@ -70,4 +78,4 @@ None of its own — reads through:
   only count/apply to `IssueKind.TASK` issues — a QC board isn't flagged for missing points.
 
 ## Related skills
-[[module-issues]] [[module-teams]] [[module-tasks]] [[module-bugs]] [[module-cycles]]
+[[module-issues]] [[module-teams]] [[module-tasks]] [[module-bugs]] [[module-cycles]] [[module-roadmaps]]

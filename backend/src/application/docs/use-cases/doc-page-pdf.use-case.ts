@@ -5,8 +5,12 @@ import { PdfService, PuppeteerPage } from '@module-shared/services/pdf.service';
 import { docPagePrintHtml, pdfFilename } from '../services/doc-page-print';
 import { IDocRepository } from '../repositories/doc.repository';
 import { IDocPageRepository } from '../repositories/doc-page.repository';
+import { SignFileLinksUseCase } from '@application/storage/use-cases/sign-file-links.use-case';
 
 /** A rendered page: the bytes, and what the browser should call the file. */
+/** How long the renderer has to load a signed image — it fetches them immediately. */
+const PDF_FILE_TTL_SECONDS = 10 * 60;
+
 export interface DocPagePdf {
   buffer: Buffer;
   filename: string;
@@ -52,6 +56,7 @@ export class ExportDocPagePdfUseCase
     @Inject(IDocRepository) private readonly docs: IDocRepository,
     @Inject(IDocPageRepository) private readonly pages: IDocPageRepository,
     private readonly pdf: PdfService,
+    private readonly fileLinks: SignFileLinksUseCase,
   ) {}
 
   async execute({
@@ -72,7 +77,7 @@ export class ExportDocPagePdfUseCase
     const doc = await this.docs.findById(docId);
     if (!doc || doc.tenantId !== tenantId) return Result.fail('Doc not found');
 
-    const html = docPagePrintHtml({
+    const printable = docPagePrintHtml({
       docTitle: doc.title,
       title: page.title,
       content: page.content,
@@ -90,6 +95,10 @@ export class ExportDocPagePdfUseCase
       attachments: page.attachments.map((a) => ({ name: a.name, size: a.size })),
       locale,
     });
+    // The renderer loads this with `setContent` and no session; the bucket is
+    // private, so its images must arrive as signed URLs. A few minutes is plenty
+    // — the render waits for every image before it prints.
+    const html = await this.fileLinks.execute(tenantId, printable, PDF_FILE_TTL_SECONDS);
 
     const buffer = await this.pdf.render(html, {
       headerText: doc.title,

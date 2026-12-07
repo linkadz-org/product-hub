@@ -18,6 +18,7 @@ import {
   useResolveDocComment,
   useUpdateDocComment,
 } from '../api';
+import { Permission } from '@/types/enums';
 
 export interface DocCommentsProps {
   docId: string;
@@ -328,13 +329,15 @@ function CommentRow({
   comment: CommentDto;
   isReply?: boolean;
 }) {
-  const { user, isAdmin } = useAuth();
+  const { user, has } = useAuth();
   const update = useUpdateDocComment(docId, pageId);
   const remove = useDeleteDocComment(docId, pageId);
   const editorValue = toEditorValue(comment.body);
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(editorValue);
-  const canEdit = !!user && (comment.authorId === user.id || isAdmin);
+  // `comment.moderate` is what the backend checks before letting anyone touch a
+  // comment they did not write (doc-comment.use-cases.ts:204,268,316).
+  const canEdit = !!user && (comment.authorId === user.id || has(Permission.COMMENT_MODERATE));
   const edited = comment.updatedAt && comment.updatedAt !== comment.createdAt;
 
   function save() {

@@ -45,6 +45,8 @@ import { rootsOf } from '@/features/issues/issueTree';
 import { ParentPropField } from '@/features/issues/ParentPropField';
 import { BacklogItemPropField } from '@/features/issues/BacklogItemPropField';
 import { SubtaskSection } from './SubtaskSection';
+import { Permission } from '@/types/enums';
+import { mayDeleteIssue } from '@/features/issues/deleteGate';
 
 /** Local calendar day (`YYYY-MM-DD`) — string-compared to the end date so
  * timezones never shift the overdue boundary. */
@@ -72,7 +74,10 @@ interface TaskDetailProps {
  * and a sub-task peek renders it inside a drawer.
  */
 export function TaskDetail({ taskId, onDeleted, menuTarget = 'header', dense = false }: TaskDetailProps) {
-  const { user, canManageDelivery: isAdmin, canEditDelivery: canWrite } = useAuth();
+  const { user, has, canEditDelivery: canWrite } = useAuth();
+  // Editing someone else's comment is `comment.moderate`, which is what the
+  // backend checks — not "manages teams".
+  const canModerate = has(Permission.COMMENT_MODERATE);
 
   const { data: task, isLoading } = useTask(taskId);
   const update = useUpdateTask();
@@ -161,7 +166,7 @@ export function TaskDetail({ taskId, onDeleted, menuTarget = 'header', dense = f
       createdAt={task.createdAt}
       createdLabel={t('tasks.createdThis')}
       canWrite={canWrite}
-      isAdmin={isAdmin}
+      canModerate={canModerate}
       currentUserId={user?.id}
       users={users}
       onSaveTitle={(title) => save({ title })}
@@ -218,16 +223,21 @@ export function TaskDetail({ taskId, onDeleted, menuTarget = 'header', dense = f
         canWrite
           ? [
               markAsItem,
-              {
-                label: t('common.delete'),
-                danger: true,
-                closeOnSelect: true,
-                icon: <Trash2 className="size-4" />,
-                onClick: () => {
-                  if (confirm(t('tasks.confirmDelete')))
-                    remove.mutate(task.id, { onSuccess: onDeleted });
-                },
-              },
+              // Delete needs `issue.delete`, not just `issue.write` (R13).
+              ...(mayDeleteIssue(has, IssueKind.TASK)
+                ? [
+                    {
+                      label: t('common.delete'),
+                      danger: true,
+                      closeOnSelect: true,
+                      icon: <Trash2 className="size-4" />,
+                      onClick: () => {
+                        if (confirm(t('tasks.confirmDelete')))
+                          remove.mutate(task.id, { onSuccess: onDeleted });
+                      },
+                    },
+                  ]
+                : []),
             ]
           : []
       }

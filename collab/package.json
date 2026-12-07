@@ -12,6 +12,7 @@
     "dev": "tsx watch src/index.ts",
     "build": "tsc -p tsconfig.json",
     "start": "node dist/index.js",
+    "test": "node --import tsx --test \"src/**/*.spec.ts\"",
     "sync": "tsx scripts/sync-shared.ts",
     "smoke": "tsx scripts/smoke-editorjs.ts",
     "verify": "tsx scripts/verify-sync.ts",

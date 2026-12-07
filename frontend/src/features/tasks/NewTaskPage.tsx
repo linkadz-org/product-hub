@@ -37,7 +37,27 @@ import { useCreateTask } from './api';
  * persists until then, so the post-creation activity timeline (which needs a
  * real task to hang comments on) is replaced by a short hint in its place.
  */
+/**
+ * Opened straight from a URL (a bookmark, a shared link) by someone whose role
+ * may not create this kind: say so up front instead of letting them fill the
+ * whole form and meet the API's refusal at the end.
+ */
 export function NewTaskPage() {
+  const { canCreateTask } = useAuth();
+  if (!canCreateTask) {
+    return (
+      <CenteredPageLayout>
+        <PageHeader title={t('tasks.new')} />
+        <div className="rounded-xl border border-dashed p-8 text-center text-muted-foreground">
+          {t('errors.permissionDenied')}
+        </div>
+      </CenteredPageLayout>
+    );
+  }
+  return <NewTaskPageForm />;
+}
+
+function NewTaskPageForm() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const { user } = useAuth();

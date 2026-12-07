@@ -46,11 +46,6 @@ function client(): S3Client {
   });
 }
 
-/** `http://host/bucket/uploads/2026-09-18/uuid-spec.pdf` → the object key. */
-function keyOf(publicUrl: string): string {
-  return new URL(publicUrl).pathname.replace(`/${config().s3Bucket}/`, '');
-}
-
 describeIf('StorageService.createUploadUrl (against a real S3 endpoint)', () => {
   const service = new StorageService();
   const pdf = Buffer.from('%PDF-1.4 presigned');
@@ -70,18 +65,24 @@ describeIf('StorageService.createUploadUrl (against a real S3 endpoint)', () => 
     });
     expect(res.status).toBe(200);
 
-    // The public URL is the durable one — the signature belongs to the PUT and
-    // must not leak into what gets stored on a comment or a doc.
-    expect(signed!.url).not.toContain('X-Amz-Signature');
+    // The key is what gets stored (as an app URL) — the signature belongs to the
+    // PUT and must not leak into a comment or a doc.
+    expect(signed!.key).toMatch(/^uploads\/\d{4}-\d{2}-\d{2}\/.+-spec\.pdf$/);
 
     // And the object landed under the type we signed for. Read with credentials:
     // whether the bucket is *publicly* readable is the admin's policy to set
     // (MinIO ships private), and has nothing to do with the upload working.
     const head = await client().send(
-      new HeadObjectCommand({ Bucket: config().s3Bucket, Key: keyOf(signed!.url) }),
+      new HeadObjectCommand({ Bucket: config().s3Bucket, Key: signed!.key }),
     );
     expect(head.ContentType).toBe('application/pdf');
     expect(head.ContentLength).toBe(pdf.length);
+
+    // And a member reads it back through a short-lived signed GET — the route
+    // `/v1/files/<key>` redirects to — even though the bucket is private.
+    const read = await fetch(await service.readUrl(config(), signed!.key, 60));
+    expect(read.status).toBe(200);
+    expect(Buffer.from(await read.arrayBuffer()).toString()).toBe(pdf.toString());
   }, 30_000);
 
   it('refuses a PUT that understates its size, so the tenant cap cannot be walked around', async () => {
@@ -144,7 +145,7 @@ describeIf('StorageService.createUploadUrl (against a real S3 endpoint)', () => 
       { key: upload!.key, uploadId: upload!.uploadId },
       etags,
     );
-    expect(done.url).toBe(upload!.url);
+    expect(done.key).toBe(upload!.key);
 
     // One object, the whole file, stored under the type the API chose — the parts
     // never carried one, so it could not have been talked out of it.

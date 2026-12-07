@@ -68,7 +68,7 @@ const EVENT_TEXT = 'changed status';
 const squash = (s: string | null | undefined) => (s ?? '').replace(/\s+/g, '');
 
 vi.mock('@/lib/auth', () => ({
-  useAuth: () => ({ user: { id: 'u1', name: 'Me' }, isAdmin: false }),
+  useAuth: () => ({ user: { id: 'u1', name: 'Me' }, canModerate: false }),
 }));
 
 vi.mock('@/features/activity/api', () => ({
@@ -120,7 +120,7 @@ async function mount(props: Record<string, unknown> = {}) {
         source: { kind: 'task', id: 'i1' },
         users: [],
         canWrite: true,
-        isAdmin: false,
+        canModerate: false,
         currentUserId: 'u1',
         ...props,
       } as never),

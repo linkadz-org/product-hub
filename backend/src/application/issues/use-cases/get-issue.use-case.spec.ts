@@ -1,6 +1,7 @@
 import { GetIssueUseCase } from './get-issue.use-case';
 import { IssueEntity } from '../domain/entities/issue.entity';
 import { IssueKind } from '../domain/enums/issue.enums';
+import { ALL_ISSUE_KINDS } from '../domain/issue-read-access';
 
 const makeIssue = (over: Partial<Parameters<typeof IssueEntity.create>[0]> = {}) =>
   IssueEntity.create({
@@ -26,7 +27,14 @@ const build = (byRef: Record<string, IssueEntity>) => {
 };
 
 describe('GetIssueUseCase parent resolution', () => {
-  const read = { tenantId: 't1', requesterId: 'u1', isAdmin: false };
+  // These fixtures are all bugs; the caller here may read both kinds, so the
+  // kind gate (covered in issues-kind-read.spec.ts) is out of the way.
+  const read = {
+    tenantId: 't1',
+    requesterId: 'u1',
+    isAdmin: false,
+    readableKinds: ALL_ISSUE_KINDS,
+  };
 
   it('resolves the parent so a sub-issue can name it', async () => {
     // The whole point: `parentId` on its own is an opaque id, so every surface
@@ -82,5 +90,22 @@ describe('GetIssueUseCase parent resolution', () => {
     const result = await useCase.execute({ id: 'BUG-3', ...read, isAdmin: true });
 
     expect(result.getValue().parent?.shortId).toBe('TSK-9');
+  });
+});
+
+describe('GetIssueUseCase sub-task tally', () => {
+  it('counts only the children of a kind the caller may read', async () => {
+    // The detail page lists the readable children and draws its bar from this
+    // tally; counting a hidden bug made the bar say "1 of 3" under a list of two.
+    const issue = makeIssue({ kind: IssueKind.TASK, shortId: 'ENG-2' });
+    const { useCase, issues } = build({ 'ENG-2': issue });
+    await useCase.execute({
+      id: 'ENG-2',
+      tenantId: 't1',
+      requesterId: 'u1',
+      isAdmin: false,
+      readableKinds: [IssueKind.TASK],
+    });
+    expect(issues.childRollups).toHaveBeenCalledWith('t1', [issue.id.toString()], [IssueKind.TASK]);
   });
 });

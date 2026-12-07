@@ -76,6 +76,7 @@ export const ko: Record<I18nKey, string> = {
   'home.viewAll': '전체 보기',
   'home.noProjects': '아직 프로젝트가 없습니다.',
 
+  'auth.permissionsFailed': '로그인은 되었지만 권한을 불러오지 못했습니다. 다시 시도해 주세요.',
   'auth.signIn': '로그인',
   'auth.signUp': '워크스페이스 만들기',
   'auth.email': '이메일',
@@ -532,6 +533,8 @@ export const ko: Record<I18nKey, string> = {
   'docs.collab.unreachable':
     '실시간 편집 서버에 아직 연결할 수 없습니다. 계속 시도 중입니다 — collab 서비스가 실행 중인지 확인하세요.',
   'docs.collab.liveHint': '변경 사항은 자동으로 저장되며 입력하는 즉시 모두에게 보입니다.',
+  'docs.collab.writeRevoked': '역할이 변경되어 이 페이지를 더 이상 편집할 수 없습니다. 읽기 전용으로 전환되었습니다.',
+  'docs.collab.accessRevoked': '이 페이지에 대한 접근 권한이 없어져 더 이상 변경 내용이 저장되지 않습니다.',
   'docs.collapseRail': '페이지 숨기기',
   'docs.expandRail': '페이지 보기',
   'docs.pagesLabel': '페이지',
@@ -671,6 +674,7 @@ export const ko: Record<I18nKey, string> = {
   'roadmaps.untitled': '제목 없음',
   'roadmaps.delete': '로드맵 삭제',
   'roadmaps.confirmDelete': '이 로드맵을 삭제할까요?',
+  'roadmaps.saveFailed': '로드맵을 저장하지 못해 변경 내용을 되돌렸습니다.',
   'roadmaps.confirmDeleteItem': '이 항목을 제거할까요?',
   'roadmaps.itemTitle': '제목',
   'roadmaps.itemTitlePlaceholder': '제목 없는 백로그 항목',
@@ -786,6 +790,9 @@ export const ko: Record<I18nKey, string> = {
   'issues.parentSet': '상위 지정',
   'issues.parentPick': '상위 이슈 선택',
   'issues.parentClear': '상위 해제',
+  'issues.deleteFailed': '삭제하지 못했습니다.',
+  'issues.parentHidden': '볼 수 없는 항목의 하위',
+  'issues.parentHiddenHint': '상위 항목을 볼 수 있는 권한이 없어 여기서 변경할 수 없습니다.',
   'issues.add': '이슈 추가',
   'issues.mySubtitle': '나에게 배정된 모든 것 — 태스크와 버그.',
   'issues.allTitle': '모든 이슈',
@@ -970,6 +977,172 @@ export const ko: Record<I18nKey, string> = {
   'milestones.unlockWeight': '가중치 잠금 해제',
   'milestones.krWeightHint': '목표에서 차지하는 비중입니다. 100%가 유지되도록 나머지가 조정됩니다.',
 
+  'nav.roles': '역할',
+
+  // Roles — 워크스페이스의 권한 모델.
+  'roles.title': '역할',
+  'roles.hint': '이 워크스페이스의 각 역할이 할 수 있는 일입니다. 구성원은 역할을 하나씩 갖습니다.',
+  'roles.listTitle': '이 워크스페이스의 역할',
+  'roles.listHint': '역할이 부여하는 권한을 수정하거나, 복제해서 새 역할을 만드세요.',
+  'roles.members': '구성원 {n}명',
+  'roles.member': '구성원 1명',
+  'roles.noMembers': '구성원 없음',
+  'roles.duplicate': '복제',
+  'roles.copyName': '{name} (사본)',
+  'roles.empty': '아직 역할이 없습니다.',
+  'roles.editTitle': '{name} 수정',
+  'roles.name': '역할 이름',
+  'roles.key': '역할 키',
+  'roles.keyHint':
+    '모든 구성원 문서에 저장되는 영구 식별자입니다. 영문 소문자, 숫자, 하이픈만 쓸 수 있으며 역할을 만든 뒤에는 바꿀 수 없습니다.',
+  'roles.description': '설명',
+  'roles.descriptionHint': '이 역할을 맡은 사람이 하는 일을 한 줄로 쉽게 적어 주세요.',
+  'roles.access': '접근 권한',
+  'roles.accessHint': '영역마다 단계를 하나씩 고릅니다. 각 단계는 아래 단계를 모두 포함합니다.',
+  'roles.switchesTitle': '기타 권한',
+  'roles.switchesHint': '켜거나 끄기만 하는 개별 권한입니다.',
+  'roles.advanced': '고급 — 개별 권한',
+  'roles.advancedHint': '이 역할에 저장된 실제 권한입니다. 여기서 하나를 바꾸면 해당 영역이 사용자 지정으로 바뀝니다.',
+  'roles.systemLock': '기본 제공 역할입니다. 권한은 수정할 수 있지만 삭제할 수는 없습니다.',
+  'roles.discardChanges': '변경 취소',
+  'roles.lockoutWarning':
+    '구성원이 있는 다른 역할 중 워크스페이스 설정 권한을 가진 역할이 없게 됩니다. 이대로 저장하면 워크스페이스 설정에 아무도 들어갈 수 없습니다.',
+  'roles.deleteTitle': '{name} 삭제',
+  'roles.deleteConfirm': '이 역할이 삭제됩니다. 되돌릴 수 없습니다.',
+  'roles.deleteInUse': '이 역할을 가진 구성원이 {n}명 있습니다. 이동할 역할을 고르세요.',
+  'errors.permissionDenied': '내 역할로는 할 수 없는 작업입니다. 권한이 필요하면 워크스페이스 관리자에게 요청하세요.',
+  'errors.issueKindNotReadable': '내 역할로는 이 종류의 이슈를 볼 수 없어 만들 수도 없습니다. 워크스페이스 관리자에게 권한을 요청하세요.',
+  'roles.noRole': '역할 없음',
+  'roles.deletedRole': '삭제된 역할',
+  'roles.noRoleBanner': '내 계정의 역할이 삭제되어 아무 권한이 없습니다. 워크스페이스 관리자에게 역할을 요청하세요.',
+  'roles.deleteInUseOne': '이 역할을 가진 구성원이 1명 있습니다. 이동할 역할을 고르세요.',
+  'roles.chooseReplacement': '역할 선택',
+  'roles.noReplacement': '구성원을 옮길 수 있는 다른 역할이 없습니다. 더 높은 권한을 가진 사람에게 삭제를 요청하세요.',
+  'roles.outOfReach': '이 역할에는 내가 가지지 않은 권한이 있어, 그 권한을 가진 사람만 변경할 수 있습니다.',
+  'roles.replacement': '구성원을 옮길 역할',
+  'roles.replacementRequired': '대체할 역할을 고르세요.',
+  'roles.deleteSystemLocked': '기본 제공 역할은 삭제할 수 없습니다.',
+  'roles.saveFailed': '역할을 저장하지 못했습니다.',
+  'roles.loadFailed': '이 워크스페이스의 역할을 불러오지 못했습니다.',
+  'roles.adminsOnly': '역할을 관리하려면 워크스페이스 설정 권한이 필요합니다.',
+
+  'roles.area.issue': '이슈 및 버그',
+  'roles.area.comment': '댓글',
+  'roles.area.report': '테스트 케이스',
+  'roles.area.project': '프로젝트',
+  'roles.area.doc': '문서',
+  'roles.area.roadmap': '로드맵',
+  'roles.area.okr': 'OKR',
+  'roles.area.team': '팀',
+  'roles.area.cycle': '스프린트',
+  'roles.area.user': '구성원',
+  'roles.area.view': '저장된 뷰',
+
+  'roles.level.none': '없음',
+  'roles.level.view': '보기',
+  'roles.level.edit': '편집',
+  'roles.level.full': '전체 권한',
+  'roles.level.write': '작성',
+  'roles.level.moderate': '관리·검토',
+  'roles.level.manage': '관리',
+  'roles.level.viewList': '목록 보기',
+  'roles.level.viewDetail': '상세 보기',
+  'roles.level.own': '내 것만',
+  'roles.level.share': '공유',
+  'roles.level.deleteTasks': '태스크 삭제',
+  'roles.level.deleteBugs': '버그 삭제',
+  'roles.level.custom': '사용자 지정',
+  'roles.customHint': '이 역할은 {permissions} 권한을 갖고 있어 어떤 단계와도 맞지 않습니다. 단계를 고르면 이 권한들이 대체됩니다.',
+
+  // 권한 이름 — 고급 목록과 켜기/끄기 스위치가 같은 문자열을 씁니다.
+
+  // Issues & bugs
+  'roles.permission.issue.read.task': '태스크 보기',
+  'roles.permission.issue.read.bug': '버그 보기',
+  'roles.permission.issue.write': '이슈 생성·수정',
+  'roles.permission.issue.delete': '태스크 삭제',
+  'roles.permission.issue.delete.bug': '버그 삭제',
+  'roles.permission.issue.personal.any': '다른 사람의 개인 이슈 열기',
+
+  // Comments
+  'roles.permission.comment.write': '댓글 작성',
+  'roles.permission.comment.moderate': '다른 사람의 댓글 수정·삭제',
+
+  // Test cases
+  'roles.permission.report.read': '테스트 케이스 보기',
+  'roles.permission.report.write': '테스트 케이스 생성·수정',
+  'roles.permission.report.delete': '테스트 케이스 삭제',
+
+  // Projects
+  'roles.permission.project.read': '프로젝트 보기',
+  'roles.permission.project.write': '프로젝트 생성·수정',
+  'roles.permission.project.manage': '프로젝트 보관·삭제',
+
+  // Documents
+  'roles.permission.doc.read': '문서 보기',
+  'roles.permission.doc.write': '문서 생성·수정',
+  'roles.permission.doc.manage': '문서 공유·삭제',
+
+  // Roadmap
+  'roles.permission.roadmap.read': '로드맵 보기',
+  'roles.permission.roadmap.write': '로드맵 항목 생성·수정',
+  'roles.permission.roadmap.manage': '로드맵 칼럼·공유 관리',
+  'roles.permission.roadmap.delete': '로드맵 삭제',
+
+  // OKRs
+  'roles.permission.okr.read': 'OKR 보기',
+  'roles.permission.okr.write': 'OKR 생성·수정',
+  'roles.permission.okr.delete': 'OKR 삭제',
+
+  // Teams
+  'roles.permission.team.read': '팀 보기',
+  'roles.permission.team.manage': '팀과 팀 상태 관리',
+
+  // Sprints
+  'roles.permission.cycle.read': '스프린트 보기',
+  'roles.permission.cycle.manage': '스프린트 계획·시작·종료',
+
+  // Members
+  'roles.permission.user.read': '멤버 목록 보기',
+  'roles.permission.user.read.detail': '멤버 프로필 보기',
+  'roles.permission.user.manage': '멤버 초대·수정·삭제',
+
+  // Saved views
+  'roles.permission.savedview.write': '내 저장된 뷰 생성·수정',
+  'roles.permission.savedview.share': '저장된 뷰 공유',
+  'roles.permission.savedview.manage': '다른 사람의 저장된 뷰 수정·삭제',
+
+  // Other permissions
+  'roles.permission.group.write': '폴더 관리',
+  'roles.permission.upload.create': '파일 업로드',
+  'roles.permission.issuelink.write': '이슈 연결',
+  'roles.permission.reaction.write': '반응 남기기',
+  'roles.permission.activity.read': '변경 이력 보기',
+  'roles.permission.mcp.read': 'MCP 접근 사용',
+  'roles.permission.apikey.manage': 'API 키 관리',
+  'roles.permission.access.audit.all': '다른 사람의 API 키·MCP 활동 보기',
+  'roles.permission.integration.manage': 'GitHub 연동',
+  'roles.permission.settings.manage': '워크스페이스 설정 변경',
+
+  'roles.error.ROLE_LAST_ADMIN':
+    '워크스페이스 설정에 아무도 들어갈 수 없게 됩니다. 이 역할에 워크스페이스 설정 권한을 남기거나, 구성원이 있는 다른 역할에 부여하세요.',
+  'roles.error.ROLE_SYSTEM_LOCKED': '기본 제공 역할은 수정만 가능하고 삭제할 수 없습니다.',
+  'roles.error.ROLE_IN_USE': '이 역할에는 아직 구성원이 있습니다. 옮길 대체 역할을 고르세요.',
+  'roles.error.ROLE_SELF_REPLACEMENT': '역할은 자기 자신을 대체할 수 없습니다. 다른 역할을 고르세요.',
+  'roles.error.ROLE_KEY_TAKEN': '같은 키를 가진 역할이 이미 있습니다.',
+  'roles.error.ROLE_KEY_INVALID': '역할 키에는 영문 소문자, 숫자, 하이픈만 쓸 수 있습니다.',
+  'roles.error.ROLE_ESCALATION':
+    '본인이 가진 권한만 부여할 수 있습니다. 해당 권한을 가진 사람에게 요청하세요.',
+  'roles.error.ROLE_OUT_OF_REACH':
+    '이 역할에는 내가 가지지 않은 권한이 있어 변경할 수 없습니다. 해당 권한을 가진 사람에게 요청하세요.',
+
+  'people.error.outOfReach': '이 사람의 역할에는 내가 가지지 않은 권한이 있어 계정을 변경할 수 없습니다. 해당 권한을 가진 사람에게 요청하세요.',
+  'people.error.escalation': '이 역할에는 내가 가지지 않은 권한이 있어 다른 사람에게 부여할 수 없습니다. 내 권한 범위 안의 역할을 선택하세요.',
+  'people.error.selfRole': '자신의 역할은 변경할 수 없습니다. 다른 관리자에게 요청하세요.',
+  'people.updateFailed': '구성원을 변경하지 못했습니다.',
+  'people.deleteFailed': '구성원을 삭제하지 못했습니다.',
+  'people.resetFailed': '비밀번호를 재설정하지 못했습니다.',
+  'people.inviteFailed': '구성원을 추가하지 못했습니다.',
   'nav.people': '구성원',
   'nav.settings': '설정',
 
@@ -985,6 +1158,12 @@ export const ko: Record<I18nKey, string> = {
   'people.empty': '아직 사용자가 없습니다.',
   'people.confirmDelete': '이 사용자를 삭제할까요?',
   'people.remove': '삭제',
+  'people.suspend': '접근 중지',
+  'people.reactivate': '접근 복구',
+  'people.suspended': '중지됨',
+  'people.confirmSuspend':
+    '이 계정의 접근을 중지할까요? 즉시 접근이 차단되지만 작성한 내용은 모두 남습니다.',
+  'people.suspendFailed': '처리하지 못했습니다. 다시 시도해 주세요.',
   'people.resetPassword': '비밀번호 재설정',
   'people.resetTitle': '{name}님의 비밀번호 재설정',
   'people.newPassword': '새 비밀번호',
@@ -1158,7 +1337,7 @@ export const ko: Record<I18nKey, string> = {
   'settings.storageS3Key': '액세스 키 ID',
   'settings.storageS3Secret': '시크릿 액세스 키',
   'settings.storageS3Endpoint': '엔드포인트 (선택, S3 호환용)',
-  'settings.storageS3PublicUrl': '공개 기본 URL (선택)',
+  'settings.storagePrivateHint': '파일은 로그인한 멤버에게만 앱을 통해 열리므로 버킷을 비공개로 둘 수 있습니다.',
   'settings.storageAzureContainer': '컨테이너',
   'settings.storageAzureConnection': '연결 문자열',
   'settings.storageMaxVideo': '최대 동영상 크기 (MB)',
@@ -1200,6 +1379,10 @@ export const ko: Record<I18nKey, string> = {
     '@BotFather로 봇을 만들어 그룹에 추가한 뒤 토큰을 붙여넣으세요. 채팅 ID는 봇이 글을 올릴 그룹이나 채널입니다.',
   'settings.webhookNotifications': '알림',
   'settings.webhookNotificationsHint': '이 채널로 보낼 이벤트를 고르세요.',
+  'settings.webhookAudience': '이 채널의 구성원',
+  'settings.webhookAudienceHint': '이 채팅방 사람들에게 맞는 역할을 고르세요. 그 역할이 볼 수 있는 알림만 보냅니다. 버그를 볼 수 없는 역할의 채널에는 버그 알림이 가지 않습니다.',
+  'settings.webhookAudiencePlaceholder': '역할 선택',
+  'settings.webhookAudienceMissing': '저장하기 전에 채널마다 역할을 선택하세요.',
   'settings.eventBugCreatedDesc': '새 버그가 신고되었을 때.',
   'settings.eventBugAssignedDesc': '버그가 누군가에게 배정되었을 때.',
   'settings.eventCommentMentionDesc': '댓글에서 @멘션되었을 때.',

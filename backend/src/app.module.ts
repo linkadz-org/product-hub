@@ -8,11 +8,12 @@ import { TransformInterceptor } from '@core/presentation/interceptors/transform.
 import { DomainExceptionsFilter } from '@core/presentation/filters/domain-exceptions.filter';
 import { AllExceptionsFilter } from '@core/presentation/filters/all-exceptions.filter';
 import { JwtAuthGuard } from '@core/presentation/guards/jwt-auth.guard';
-import { RolesGuard } from '@core/presentation/guards/roles.guard';
+import { PermissionGuard } from '@core/presentation/guards/permission.guard';
 
 import { MongooseInfrastructureModule } from '@infrastructure/database/mongoose/mongoose.module';
 import { PresentationModule } from '@presentation/presentation.module';
 import { SharedModule } from '@module-shared/shared.module';
+import { PermissionModule } from '@application/permissions/permission.module';
 
 @Module({
   imports: [
@@ -27,6 +28,10 @@ import { SharedModule } from '@module-shared/shared.module';
     }),
     SharedModule,
     MongooseInfrastructureModule,
+    // Global, so a future `APP_GUARD` (PermissionGuard, Task 8) can inject
+    // PermissionResolver from the root injector — must be imported above the
+    // guard providers below.
+    PermissionModule,
     PresentationModule,
   ],
   providers: [
@@ -38,9 +43,11 @@ import { SharedModule } from '@module-shared/shared.module';
     { provide: APP_FILTER, useClass: DomainExceptionsFilter },
     { provide: APP_FILTER, useClass: AllExceptionsFilter },
 
-    // Global guards (JWT first to populate request.user, then role check)
+    // Global guards (JWT first to populate request.user, then authorization —
+    // PermissionGuard checks @Public, then @Requires/@RequiresAny, then
+    // @AuthenticatedOnly, and denies anything that declares none of them)
     { provide: APP_GUARD, useClass: JwtAuthGuard },
-    { provide: APP_GUARD, useClass: RolesGuard },
+    { provide: APP_GUARD, useClass: PermissionGuard },
   ],
 })
 export class AppModule {}

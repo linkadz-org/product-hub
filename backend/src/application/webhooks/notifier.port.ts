@@ -1,6 +1,13 @@
+import { Permission } from '@core/interfaces';
 import { WebhookEvent } from '@application/app-settings/domain/webhook.types';
 
 export interface NotifyOptions {
+  /**
+   * The read permissions the message's content needs — all of them. A hook
+   * posts only when its audience role holds every one. Required: a call site
+   * that forgot it would otherwise reach every channel.
+   */
+  requires: Permission[];
   /** Workspace member ids to @mention — resolved per-hook to each provider's ID. */
   mentionUserIds?: string[];
   /**
@@ -20,6 +27,6 @@ export abstract class INotifier {
     tenantId: string,
     event: WebhookEvent,
     text: string,
-    opts?: NotifyOptions,
+    opts: NotifyOptions,
   ): Promise<void>;
 }

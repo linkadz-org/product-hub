@@ -5,6 +5,8 @@ import { TeamEntity } from '@application/teams/domain/entities/team.entity';
 import { TeamIssueType } from '@application/teams/domain/enums/team.enums';
 import { UserEntity } from '@application/users/domain/entities/user.entity';
 import { Result } from '@shared/logic/result';
+import { Permission } from '@core/interfaces';
+import { PermissionResolver } from '@application/permissions/permission-resolver.service';
 import { McpSearchIssuesUseCase, type McpActor } from './mcp.use-cases';
 
 describe('McpSearchIssuesUseCase', () => {
@@ -37,7 +39,13 @@ describe('McpSearchIssuesUseCase', () => {
     new UniqueEntityID('team-1'),
   ).getValue();
 
-  function setup(users = [person]) {
+  const DIRECTORY_READER = [
+    Permission.ISSUE_READ_TASK,
+    Permission.ISSUE_READ_BUG,
+    Permission.USER_READ,
+  ];
+
+  function setup(users = [person], permissions: Permission[] = DIRECTORY_READER) {
     const getTeams = {
       execute: jest.fn().mockResolvedValue(Result.ok([team])),
     };
@@ -64,6 +72,12 @@ describe('McpSearchIssuesUseCase', () => {
       getRoadmaps as never,
       issues as never,
       userRepository as never,
+      new PermissionResolver(
+        { findRoleKey: async () => 'custom' } as never,
+        {
+          findByKey: async () => ({ key: 'custom', permissions }),
+        } as never,
+      ),
     );
     return { useCase, getIssues, getRoadmaps, issues, userRepository };
   }
@@ -102,6 +116,16 @@ describe('McpSearchIssuesUseCase', () => {
     expect(result.error).toContain('Unknown assignee "Janet"');
     expect(result.error).toContain('Jane Doe');
     expect(getIssues.execute).not.toHaveBeenCalled();
+  });
+
+  it('does not list the workspace to an owner who may not read people', async () => {
+    const { useCase } = setup([person], [Permission.ISSUE_READ_TASK, Permission.ISSUE_READ_BUG]);
+
+    const result = await useCase.execute({ actor, dto: { assignee: 'Janet' } });
+
+    expect(result.isFailure).toBe(true);
+    expect(result.error).toContain('Unknown assignee "Janet"');
+    expect(result.error).not.toContain('Jane Doe');
   });
 
   it('leaves owner filtering unset when no assignee is requested', async () => {

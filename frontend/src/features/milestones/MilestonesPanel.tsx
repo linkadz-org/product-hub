@@ -5,7 +5,7 @@ import { Badge, Button, Dialog, Field, Input, ProgressBar } from '@/components/u
 import { CardGridSkeleton } from '@/components/Skeletons';
 import { t } from '@/i18n';
 import { PageHeader } from '@/layouts/headers/PageHeader';
-import { MILESTONE_STATUS_LABEL } from '@/types/enums';
+import { MILESTONE_STATUS_LABEL, Permission } from '@/types/enums';
 import { useCreateMilestone, useMilestones } from './api';
 
 /**
@@ -16,7 +16,10 @@ import { useCreateMilestone, useMilestones } from './api';
  * the topbar, so opening this tab swaps both the title and the primary action.
  */
 export function MilestonesPanel() {
-  const { user, canWrite } = useAuth();
+  const { user, has } = useAuth();
+  // Creating an OKR is `okr.write` (milestones.controller.ts:53) — not the
+  // roadmap write this panel used to borrow.
+  const canWrite = has(Permission.OKR_WRITE);
   const navigate = useNavigate();
   const { data, isLoading } = useMilestones();
   const create = useCreateMilestone();

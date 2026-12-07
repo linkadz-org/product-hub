@@ -1,3 +1,4 @@
+import { Permission } from '@core/interfaces';
 import { Result } from '@shared/logic/result';
 import { ApiKeyScope } from '@application/api-keys/domain/api-key.enums';
 import { AuditActor } from '@application/audit-log/domain/enums/audit.enums';
@@ -112,13 +113,25 @@ const ticket = (n: number) => ({
   createdAt: new Date('2026-11-01T00:00:00.000Z'),
 });
 
+/** A key owner who may do everything — the role gates are tested on their own. */
+const allPermissions = (granted: Permission[] = Object.values(Permission)) => ({
+  permissionsFor: jest.fn().mockResolvedValue(new Set(granted)),
+  can: jest.fn(async (_t: string, _u: string, p: Permission) => granted.includes(p)),
+});
+
 describe('McpGetBacklogItemUseCase', () => {
-  const build = (d: ReturnType<typeof deps>, issues = issuesOf([]), comments: unknown[] = []) =>
+  const build = (
+    d: ReturnType<typeof deps>,
+    issues = issuesOf([]),
+    comments: unknown[] = [],
+    perms = allPermissions(),
+  ) =>
     new McpGetBacklogItemUseCase(
       d.getRoadmaps as never,
       issues as never,
       { execute: jest.fn().mockResolvedValue(Result.ok([{ id: { toString: () => 'team-1' }, name: 'Core' }])) } as never,
       { execute: jest.fn().mockResolvedValue(Result.ok(comments)) } as never,
+      perms as never,
     );
 
   it('đọc một item theo ref, kèm description và nhãn cột', async () => {
@@ -178,6 +191,7 @@ describe('McpUpdateBacklogItemUseCase', () => {
       d.replaceItems as never,
       d.users as never,
       d.events as never,
+      allPermissions() as never,
     ).execute({ actor, dto: { item: 'RM-88', ...dto } });
 
   it('description được chuyển sang HTML, giữ xuống dòng', async () => {
@@ -253,6 +267,7 @@ describe('McpCreateBacklogItemUseCase — description', () => {
       d.addItem as never,
       d.users as never,
       d.events as never,
+      allPermissions() as never,
     ).execute({
       actor,
       dto: {
@@ -275,6 +290,7 @@ describe('McpCreateBacklogItemUseCase — assignee', () => {
       d.addItem as never,
       d.users as never,
       d.events as never,
+      allPermissions() as never,
     ).execute({ actor, dto: { title: 'Mới', assignee: 'Lucas' } });
     expect(d.addItem.execute.mock.calls[0][0].item.assignees).toEqual([
       { id: 'u2', name: 'Lucas Tran' },
@@ -290,6 +306,7 @@ describe('McpDeleteBacklogItemUseCase', () => {
       issues as never,
       d.users as never,
       d.events as never,
+      allPermissions() as never,
     );
 
   it('xoá đúng item đó, giữ các item khác, ghi lịch sử là API', async () => {
@@ -326,6 +343,7 @@ describe('McpAddBacklogItemCommentUseCase', () => {
       createComment as never,
       d.users as never,
       d.events as never,
+      allPermissions() as never,
     ).execute({
       actor,
       dto: { item: 'RM-88', body: 'Dòng 1\nDòng 2', mentions: ['Lucas'], images: ['https://e.com/a.mp4'] },
@@ -340,5 +358,68 @@ describe('McpAddBacklogItemCommentUseCase', () => {
     });
     expect(result.getValue()).toMatchObject({ itemShortId: 'RM-88', body: 'Dòng 1\nDòng 2' });
     expect(d.events.append).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('McpCreateBacklogItemUseCase — an unknown assignee and people the key may not read', () => {
+  const create = (perms: ReturnType<typeof allPermissions>) => {
+    const d = deps();
+    return new McpCreateBacklogItemUseCase(
+      d.getRoadmaps as never,
+      d.addItem as never,
+      d.users as never,
+      d.events as never,
+      perms as never,
+    ).execute({ actor, dto: { title: 'Mới', assignee: 'Nobody Here' } });
+  };
+
+  it('does not list the workspace back to a key whose owner may not read people', async () => {
+    const result = await create(
+      allPermissions(Object.values(Permission).filter((p) => p !== Permission.USER_READ)),
+    );
+    expect(result.isFailure).toBe(true);
+    expect(result.error).toBe('Unknown assignee "Nobody Here". Use their exact name or email.');
+  });
+
+  it('still suggests names to one who may', async () => {
+    const result = await create(allPermissions());
+    expect(result.isFailure).toBe(true);
+    expect(result.error).toContain('Lucas');
+  });
+});
+
+describe('backlog items and the issue kinds the key owner may read', () => {
+  const tasksOnly = () =>
+    allPermissions(Object.values(Permission).filter((p) => p !== Permission.ISSUE_READ_BUG));
+  const bug = { ...ticket(9), shortId: 'BUG-9', title: 'Secret crash', kind: 'bug' };
+
+  it('get_backlog_item asks only for the kinds the owner may read', async () => {
+    const d = deps();
+    const issues = issuesOf([ticket(1)]);
+    await new McpGetBacklogItemUseCase(
+      d.getRoadmaps as never,
+      issues as never,
+      { execute: jest.fn().mockResolvedValue(Result.ok([])) } as never,
+      { execute: jest.fn().mockResolvedValue(Result.ok([])) } as never,
+      tasksOnly() as never,
+    ).execute({ actor, dto: { item: 'RM-88' } });
+    expect(issues.execute.mock.calls[0][0].readableKinds).toEqual(['task']);
+  });
+
+  it('delete_backlog_item is still refused by a bug it may not read, without naming it', async () => {
+    const d = deps();
+    const result = await new McpDeleteBacklogItemUseCase(
+      d.getRoadmaps as never,
+      d.replaceItems as never,
+      issuesOf([ticket(7), bug]) as never,
+      d.users as never,
+      d.events as never,
+      tasksOnly() as never,
+    ).execute({ actor, dto: { item: 'RM-88' } });
+    expect(result.isFailure).toBe(true);
+    expect(result.error).toContain('TSK-7');
+    expect(result.error).toContain('and 1 more');
+    expect(result.error).not.toContain('Secret crash');
+    expect(d.replaceItems.execute).not.toHaveBeenCalled();
   });
 });

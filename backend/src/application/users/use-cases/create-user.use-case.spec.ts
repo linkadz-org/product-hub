@@ -1,11 +1,13 @@
 import { CreateUserUseCase } from './create-user.use-case';
 import { IUserRepository } from '../repositories/user.repository';
 import { PasswordService } from '@module-shared/services/password.service';
-import { Role } from '@core/interfaces';
+import { IRoleRepository } from '@application/roles/repositories/role.repository';
+import { Permission, Role } from '@core/interfaces';
 
 describe('CreateUserUseCase', () => {
   let users: jest.Mocked<IUserRepository>;
   let password: jest.Mocked<PasswordService>;
+  let roles: jest.Mocked<IRoleRepository>;
   let useCase: CreateUserUseCase;
 
   beforeEach(() => {
@@ -22,7 +24,15 @@ describe('CreateUserUseCase', () => {
       hash: jest.fn().mockResolvedValue('hashed'),
       compare: jest.fn(),
     } as unknown as jest.Mocked<PasswordService>;
-    useCase = new CreateUserUseCase(users, password);
+    roles = {
+      findByTenant: jest.fn(),
+      findByKey: jest.fn().mockResolvedValue({ key: Role.TESTER, permissions: [] }),
+      save: jest.fn(),
+      delete: jest.fn(),
+    } as unknown as jest.Mocked<IRoleRepository>;
+    // An actor holding every permission: the grant rule has its own spec
+    // (user-reach.spec.ts).
+    useCase = new CreateUserUseCase(users, password, roles, { permissionsFor: jest.fn(async () => new Set(Object.values(Permission))) } as never);
   });
 
   it('creates a user with a hashed password', async () => {
@@ -30,6 +40,7 @@ describe('CreateUserUseCase', () => {
 
     const result = await useCase.execute({
       tenantId: 't1',
+      actorUserId: 'admin',
       dto: { name: 'Jane', email: 'Jane@Acme.co', password: 'secret123', role: Role.TESTER },
     });
 
@@ -46,6 +57,7 @@ describe('CreateUserUseCase', () => {
 
     const result = await useCase.execute({
       tenantId: 't1',
+      actorUserId: 'admin',
       dto: { name: 'Jane', email: 'jane@acme.co', password: 'secret123' },
     });
 

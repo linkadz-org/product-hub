@@ -62,7 +62,7 @@ scratch tenant, runs the actual server in-process, and asserts that:
 - each client sees the other's identity and colour on the awareness channel —
   the same channel that carries caret and selection
 - `/presence` answers for the docs list without opening a socket
-- a `developer`'s edits are dropped, matching the REST `@Roles`
+- a `developer`'s edits are dropped, matching the REST write gate
 - a token for one workspace cannot open another workspace's page
 - `docpages.content` catches up, so PDF / public / MCP stay correct
 - a page seeded with every shape it can hold — checklist, mermaid, table headers,
@@ -98,8 +98,10 @@ document. Get the room name wrong and the connection is refused.
 | `src/http.ts` | `/health` and `/presence` |
 
 Authorization mirrors the API deliberately: `admin`, `tester` and `product` get
-a writable connection (the same set as `@Roles` on
-`PATCH /docs/:id/pages/:pageId`), everyone else connects read-only. Reading a doc
+a writable connection (the roles that hold `doc.write`, which is what
+`@Requires(Permission.DOC_WRITE)` on `PATCH /docs/:id/pages/:pageId` demands —
+collab has no permission resolver, so this role list is kept in sync by hand),
+everyone else connects read-only. Reading a doc
 was never gated, and a read-only connection is what lets a developer watch a
 spec being written.
 

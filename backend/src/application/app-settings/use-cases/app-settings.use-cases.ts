@@ -1,6 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { IUsecaseExecute } from '@core/interfaces';
 import { Result } from '@shared/logic/result';
+import { PermissionResolver } from '@application/permissions/permission-resolver.service';
 import { BUG_STATUSES } from '@application/bugs/domain/enums/bug.enums';
 import { TASK_STATUSES } from '@application/tasks/domain/enums/task.enums';
 import {
@@ -38,12 +39,18 @@ export class GetAppSettingsUseCase
   }
 }
 
+/** A hook names an audience role this workspace doesn't have. */
+export const WEBHOOK_AUDIENCE_UNKNOWN = 'WEBHOOK_AUDIENCE_UNKNOWN';
+
 @Injectable()
 export class UpdateWebhooksUseCase
   implements
     IUsecaseExecute<{ tenantId: string; dto: UpdateWebhooksDto }, Result<AppSettingsEntity>>
 {
-  constructor(@Inject(IAppSettingsRepository) private readonly repo: IAppSettingsRepository) {}
+  constructor(
+    @Inject(IAppSettingsRepository) private readonly repo: IAppSettingsRepository,
+    private readonly permissions: PermissionResolver,
+  ) {}
   async execute({
     tenantId,
     dto,
@@ -51,8 +58,18 @@ export class UpdateWebhooksUseCase
     tenantId: string;
     dto: UpdateWebhooksDto;
   }): Promise<Result<AppSettingsEntity>> {
+    const hooks = dto.webhooks ?? [];
+    // Refused rather than saved: a switched-on hook whose role is unknown would
+    // send nothing, and look configured while doing it. A switched-off one may
+    // leave the choice for later, but a role it does name must exist.
+    for (const hook of hooks) {
+      if (!hook.enabled && !hook.audienceRole) continue;
+      if ((await this.permissions.roleNameFor(tenantId, hook.audienceRole)) === null) {
+        return Result.fail(WEBHOOK_AUDIENCE_UNKNOWN);
+      }
+    }
     const settings = await loadOrDefault(this.repo, tenantId);
-    settings.setWebhooks(dto.webhooks ?? []);
+    settings.setWebhooks(hooks);
     await this.repo.save(settings);
     return Result.ok(settings);
   }

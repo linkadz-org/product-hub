@@ -1,7 +1,8 @@
 import { Result } from '@shared/logic/result';
-import { Role } from '@core/interfaces';
 import { IssueKind } from '@application/issues/domain/enums/issue.enums';
 import { ApiKeyScope } from '@application/api-keys/domain/api-key.enums';
+import { Permission } from '@core/interfaces';
+import { PermissionResolver } from '@application/permissions/permission-resolver.service';
 import {
   McpAddCommentUseCase,
   McpDeleteCommentUseCase,
@@ -13,9 +14,18 @@ import {
  * Pure unit tests for the MCP comment wrappers. Every collaborator is a hand-rolled
  * mock — no Nest container — so the two behaviours the spec pins down are exercised
  * on their own: add_comment resolving mention *names* to userIds before the DTO
- * reaches the create use-case, and delete_comment handing the create-use-case the
- * role resolved from the key owner.
+ * reaches the create use-case, and delete_comment resolving the issue ref to a
+ * uuid without forwarding any role string (moderation is resolved from the
+ * database inside the delete use-case).
  */
+
+/** A real resolver over a custom role holding exactly `perms`. */
+function resolverWith(...perms: Permission[]): PermissionResolver {
+  return new PermissionResolver(
+    { findRoleKey: async () => 'custom' } as never,
+    { findByKey: async () => ({ key: 'custom', permissions: perms }) } as never,
+  );
+}
 
 const REF = 'BUG-12';
 const UUID = 'uuid-of-bug-12';
@@ -43,7 +53,11 @@ const people = [
 ];
 
 describe('McpAddCommentUseCase', () => {
-  const build = (ownerRole = Role.TESTER, createdBody = 'Looks broken') => {
+  const build = (
+    ownerRole = 'tester',
+    createdBody = 'Looks broken',
+    permissions: Permission[] = [Permission.ISSUE_READ_BUG, Permission.USER_READ],
+  ) => {
     const createdComment = {
       id: { toString: () => 'comment-1' },
       authorName: 'Ada',
@@ -64,6 +78,7 @@ describe('McpAddCommentUseCase', () => {
       issues as never,
       users as never,
       events as never,
+      resolverWith(...permissions),
     );
     return { useCase, createComment, issues, events };
   };
@@ -133,7 +148,7 @@ describe('McpAddCommentUseCase', () => {
   it('accepts and returns comment text longer than 300 characters', async () => {
     const text = 'x'.repeat(600);
     const storedBody = `<p>${text}</p>`;
-    const { useCase, createComment } = build(Role.TESTER, storedBody);
+    const { useCase, createComment } = build('tester', storedBody);
 
     const result = await useCase.execute({ actor, dto: { issue: REF, body: text } });
 
@@ -155,6 +170,20 @@ describe('McpAddCommentUseCase', () => {
     expect(result.error).toContain('Jane Doe');
     expect(createComment.execute).not.toHaveBeenCalled();
   });
+
+  it('names nobody when the owner may not read people', async () => {
+    const { useCase, createComment } = build('tester', 'Looks broken', [Permission.ISSUE_READ_BUG]);
+
+    const result = await useCase.execute({
+      actor,
+      dto: { issue: REF, body: 'hi @Nobody', mentions: ['Nobody'] },
+    });
+
+    expect(result.isFailure).toBe(true);
+    expect(result.error).toContain('Nobody');
+    expect(result.error).not.toContain('Jane Doe');
+    expect(createComment.execute).not.toHaveBeenCalled();
+  });
 });
 
 describe('McpListCommentsUseCase', () => {
@@ -173,11 +202,12 @@ describe('McpListCommentsUseCase', () => {
       execute: jest.fn().mockResolvedValue(Result.ok({ issue: issueWithId })),
     };
     const getComments = { execute: jest.fn().mockResolvedValue(Result.ok([comment])) };
-    const users = { findById: jest.fn().mockResolvedValue({ role: Role.TESTER }) };
+    const users = { findById: jest.fn().mockResolvedValue({ role: 'tester' }) };
     const useCase = new McpListCommentsUseCase(
       getIssue as never,
       getComments as never,
       users as never,
+      resolverWith(Permission.ISSUE_READ_BUG),
     );
 
     const result = await useCase.execute({ actor, dto: { issue: REF } });
@@ -188,22 +218,23 @@ describe('McpListCommentsUseCase', () => {
 });
 
 describe('McpDeleteCommentUseCase', () => {
-  const build = (ownerRole: Role) => {
+  const build = () => {
     const deleteComment = { execute: jest.fn().mockResolvedValue(Result.ok<void>()) };
     const issues = { findByRef: jest.fn().mockResolvedValue(fakeIssue) };
-    const users = { findById: jest.fn().mockResolvedValue({ role: ownerRole, name: 'Ada' }) };
+    const users = { findById: jest.fn().mockResolvedValue({ role: 'product', name: 'Ada' }) };
     const events = { append: jest.fn().mockResolvedValue(undefined) };
     const useCase = new McpDeleteCommentUseCase(
       deleteComment as never,
       issues as never,
       users as never,
       events as never,
+      { permissionsFor: jest.fn().mockResolvedValue(new Set(Object.values(Permission))) } as never,
     );
     return { useCase, deleteComment };
   };
 
-  it('passes the role resolved from the key owner to the delete use-case', async () => {
-    const { useCase, deleteComment } = build(Role.PRODUCT);
+  it('resolves the ref to a uuid and forwards only the caller, never a role', async () => {
+    const { useCase, deleteComment } = build();
 
     const result = await useCase.execute({ actor, dto: { issue: REF, comment: 'comment-9' } });
 
@@ -214,29 +245,12 @@ describe('McpDeleteCommentUseCase', () => {
         issueId: UUID,
         commentId: 'comment-9',
         userId: 'u1',
-        role: Role.PRODUCT,
       }),
     );
+    // Moderation is the delete use-case's own call now: it resolves
+    // `comment.moderate` from the database. Forwarding a role string from
+    // here would be a second, staler source of truth.
+    expect(deleteComment.execute.mock.calls[0][0]).not.toHaveProperty('role');
     expect(result.getValue()).toEqual({ id: 'comment-9', issueShortId: REF });
-  });
-
-  it('defaults an owner with no role to TESTER when calling delete', async () => {
-    // A key owner deleted from the workspace resolves to null → TESTER.
-    const deleteComment = { execute: jest.fn().mockResolvedValue(Result.ok<void>()) };
-    const issues = { findByRef: jest.fn().mockResolvedValue(fakeIssue) };
-    const users = { findById: jest.fn().mockResolvedValue(null) };
-    const events = { append: jest.fn().mockResolvedValue(undefined) };
-    const useCase = new McpDeleteCommentUseCase(
-      deleteComment as never,
-      issues as never,
-      users as never,
-      events as never,
-    );
-
-    await useCase.execute({ actor, dto: { issue: REF, comment: 'comment-9' } });
-
-    expect(deleteComment.execute).toHaveBeenCalledWith(
-      expect.objectContaining({ role: Role.TESTER }),
-    );
   });
 });

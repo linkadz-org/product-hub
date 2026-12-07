@@ -34,6 +34,7 @@ import { issueSharedFilterParams, issueSharedFilters } from '@/features/issues/i
 import { t } from '@/i18n';
 import { cn } from '@/lib/utils';
 import { useAuth } from '@/lib/auth';
+import { mayDeleteIssue } from '@/features/issues/deleteGate';
 import { useUsers } from '@/features/users/api';
 import { useProjects } from '@/features/projects/api';
 import { useRoadmaps } from '@/features/roadmaps/api';
@@ -56,6 +57,7 @@ import {
   TeamIssueType,
   type TaskLabelConfig,
   type TeamStatusConfig,
+  Permission,
 } from '@/types/enums';
 import type { CycleDto, TaskDto, TeamDto } from '@/types/dto';
 import { useDeleteTask, useSetTaskStatus, useTasks } from './api';
@@ -75,7 +77,7 @@ interface MyTasksPageProps {
 }
 
 export function MyTasksPage({ teamId, teamName, titleIcon, shareTeam }: MyTasksPageProps = {}) {
-  const { user, canEditDelivery: canWrite, canManageDelivery } = useAuth();
+  const { user, has, canEditDelivery: canWrite, canManageDelivery, canCreateTask } = useAuth();
   const navigate = useNavigate();
   // Columns belong to the team that owns this board (default task team when standalone).
   const columns = useTeamStatuses(teamId, TeamIssueType.TASK);
@@ -181,7 +183,10 @@ export function MyTasksPage({ teamId, teamName, titleIcon, shareTeam }: MyTasksP
   const remove = useDeleteTask();
 
   // Only needed to label the filter options.
-  const { data: usersData } = useUsers({ limit: 100 }, canManageDelivery);
+  // The people list is GET /v1/users, which is @Requires(USER_READ) — not
+  // user.read.detail (that is GET /users/:id) and not team.manage, which used
+  // to leave the assignee picker and filter empty for tester and developer.
+  const { data: usersData } = useUsers({ limit: 100 }, has(Permission.USER_READ));
   const { data: projectsData } = useProjects({ limit: 100 });
   const { data: roadmaps } = useRoadmaps();
 
@@ -213,6 +218,7 @@ export function MyTasksPage({ teamId, teamName, titleIcon, shareTeam }: MyTasksP
   // inert (no checkboxes rendered) until `bulkEnabled`, so other boards are unchanged.
   const selection = useIssueSelection();
   const bulkEnabled = !!teamId && canWrite;
+  const canDeleteTask = mayDeleteIssue(has, IssueKind.TASK);
   const cyclesEnabled = !!shareTeam?.cyclesEnabled;
   const { data: cyclesData } = useCycles(cyclesEnabled ? teamId : undefined);
   const cycleOptions = cyclesEnabled ? buildCycleOptions(cyclesData) : undefined;
@@ -321,9 +327,9 @@ export function MyTasksPage({ teamId, teamName, titleIcon, shareTeam }: MyTasksP
         ],
       }}
       actions={
-        (canWrite && !teamId) || (shareTeam && canManageDelivery) ? (
+        (canCreateTask && !teamId) || (shareTeam && canManageDelivery) ? (
           <div className="flex items-center gap-2">
-            {canWrite && !teamId && (
+            {canCreateTask && !teamId && (
               <Button onClick={() => navigate(newTaskHref())}>+ {t('tasks.new')}</Button>
             )}
             {shareTeam && canManageDelivery && <TeamShareMenu team={shareTeam} />}
@@ -344,7 +350,7 @@ export function MyTasksPage({ teamId, teamName, titleIcon, shareTeam }: MyTasksP
       ) : visibleTasks.length === 0 ? (
         <div className="mx-4 rounded-xl border border-dashed p-8 text-center md:mx-8">
           <p className="text-muted-foreground">{t('tasks.none')}</p>
-          {canWrite && (
+          {canCreateTask && (
             <Button size="sm" className="mt-3" onClick={() => navigate(newTaskHref())}>
               {teamId ? t('issues.add') : t('tasks.new')}
             </Button>
@@ -388,9 +394,13 @@ export function MyTasksPage({ teamId, teamName, titleIcon, shareTeam }: MyTasksP
                     editLabel={t('common.edit')}
                     removeLabel={t('common.delete')}
                     onEdit={() => navigate(`/issues/${task.shortId || task.id}`)}
-                    onRemove={() => {
-                      if (confirm(t('tasks.confirmDelete'))) remove.mutate(task.id);
-                    }}
+                    onRemove={
+                      canDeleteTask
+                        ? () => {
+                            if (confirm(t('tasks.confirmDelete'))) remove.mutate(task.id);
+                          }
+                        : undefined
+                    }
                   />
                 )
               : undefined
@@ -437,6 +447,7 @@ export function MyTasksPage({ teamId, teamName, titleIcon, shareTeam }: MyTasksP
           visibleIds={visibleTasks.map((tk) => tk.id)}
           columns={columns}
           cycles={cycleOptions}
+          canDelete={canDeleteTask}
         />
       )}
     </IssueBoardLayout>

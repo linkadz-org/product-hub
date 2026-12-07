@@ -13,6 +13,7 @@ import {
   OKR_STATUS_LABEL,
   OKR_STATUSES,
   OkrStatus,
+  Permission,
 } from '@/types/enums';
 import type { KeyResult, Objective } from '@/types/dto';
 import { useDeleteMilestone, useMilestone, useReplaceObjectives, useUpdateMilestone } from './api';
@@ -88,7 +89,11 @@ function StatusChip({
 export function MilestoneDetailPage() {
   const { milestoneId } = useParams<{ milestoneId: string }>();
   const navigate = useNavigate();
-  const { isAdmin, canWrite } = useAuth();
+  const { has } = useAuth();
+  // Everything editable here is `okr.write` (milestones.controller.ts:53,77,90);
+  // deleting the objective is the separate, admin-only `okr.delete` (:103).
+  const canWrite = has(Permission.OKR_WRITE);
+  const canDelete = has(Permission.OKR_DELETE);
 
   const { data: milestone, isLoading } = useMilestone(milestoneId);
   const update = useUpdateMilestone();
@@ -242,7 +247,7 @@ export function MilestoneDetailPage() {
                 />
               </div>
             )}
-            {isAdmin && (
+            {canDelete && (
               <Button
                 variant="ghost"
                 size="sm"

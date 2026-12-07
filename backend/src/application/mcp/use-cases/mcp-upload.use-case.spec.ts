@@ -4,6 +4,8 @@ import { UploadMediaUseCase } from '@application/storage/use-cases/upload-media.
 import { McpUploadFileUseCase, MCP_UPLOAD_MAX_BYTES } from './mcp-upload.use-case';
 import type { McpActor } from './mcp.use-cases';
 
+const API = 'https://api.test/v1';
+
 /**
  * Pure unit tests for the one MCP tool that carries bytes. The storage use-case
  * is a mock: what matters here is the transport layer around it — base64 in,
@@ -45,11 +47,12 @@ describe('McpUploadFileUseCase', () => {
 
     const result = await useCase.execute({
       actor,
+      apiBase: API,
       dto: { name: 'shot.png', data: PNG_B64 },
     });
 
     expect(result.isSuccess).toBe(true);
-    expect(uploadMedia.execute).toHaveBeenCalledWith('t1', {
+    expect(uploadMedia.execute).toHaveBeenCalledWith('t1', API, {
       buffer: PNG_BYTES,
       contentType: 'image/png',
       originalName: 'shot.png',
@@ -63,10 +66,11 @@ describe('McpUploadFileUseCase', () => {
 
     await useCase.execute({
       actor,
+      apiBase: API,
       dto: { name: 'shot.png', data: `data:image/png;base64,${PNG_B64}` },
     });
 
-    expect(uploadMedia.execute.mock.calls[0][1].buffer).toEqual(PNG_BYTES);
+    expect(uploadMedia.execute.mock.calls[0][2].buffer).toEqual(PNG_BYTES);
   });
 
   // The name is usually all an assistant has — it read a file off disk, it has no
@@ -75,9 +79,9 @@ describe('McpUploadFileUseCase', () => {
   it('infers the content type from the file name when none is given', async () => {
     const { useCase, uploadMedia } = build();
 
-    await useCase.execute({ actor, dto: { name: 'spec.pdf', data: PNG_B64 } });
+    await useCase.execute({ actor, apiBase: API, dto: { name: 'spec.pdf', data: PNG_B64 } });
 
-    expect(uploadMedia.execute.mock.calls[0][1].contentType).toBe('application/pdf');
+    expect(uploadMedia.execute.mock.calls[0][2].contentType).toBe('application/pdf');
   });
 
   it('prefers an explicit contentType over the one the name implies', async () => {
@@ -85,16 +89,17 @@ describe('McpUploadFileUseCase', () => {
 
     await useCase.execute({
       actor,
+      apiBase: API,
       dto: { name: 'clip.mp4', data: PNG_B64, contentType: 'video/webm' },
     });
 
-    expect(uploadMedia.execute.mock.calls[0][1].contentType).toBe('video/webm');
+    expect(uploadMedia.execute.mock.calls[0][2].contentType).toBe('video/webm');
   });
 
   it('refuses a name it cannot type, instead of storing an unreadable blob', async () => {
     const { useCase, uploadMedia } = build();
 
-    const result = await useCase.execute({ actor, dto: { name: 'dump', data: PNG_B64 } });
+    const result = await useCase.execute({ actor, apiBase: API, dto: { name: 'dump', data: PNG_B64 } });
 
     expect(result.isFailure).toBe(true);
     expect(result.error).toContain('file extension');
@@ -104,7 +109,7 @@ describe('McpUploadFileUseCase', () => {
   it('refuses payloads that are not base64', async () => {
     const { useCase, uploadMedia } = build();
 
-    const result = await useCase.execute({ actor, dto: { name: 'shot.png', data: '<binary>' } });
+    const result = await useCase.execute({ actor, apiBase: API, dto: { name: 'shot.png', data: '<binary>' } });
 
     expect(result.isFailure).toBe(true);
     expect(result.error).toContain('base64');
@@ -117,7 +122,7 @@ describe('McpUploadFileUseCase', () => {
     const { useCase, uploadMedia } = build();
     const oversized = 'A'.repeat(Math.ceil(((MCP_UPLOAD_MAX_BYTES + 1024 * 1024) * 4) / 3));
 
-    const result = await useCase.execute({ actor, dto: { name: 'big.mp4', data: oversized } });
+    const result = await useCase.execute({ actor, apiBase: API, dto: { name: 'big.mp4', data: oversized } });
 
     expect(result.isFailure).toBe(true);
     expect(result.error).toContain('too big');
@@ -137,12 +142,12 @@ describe('McpUploadFileUseCase', () => {
     };
     const failing = new McpUploadFileUseCase(uploadMedia as unknown as UploadMediaUseCase);
 
-    const result = await failing.execute({ actor, dto: { name: 'shot.png', data: PNG_B64 } });
+    const result = await failing.execute({ actor, apiBase: API, dto: { name: 'shot.png', data: PNG_B64 } });
 
     expect(result.isFailure).toBe(true);
     expect(result.error).toContain('Settings → Storage');
     // The healthy path is untouched by the failure above.
-    expect((await useCase.execute({ actor, dto: { name: 'shot.png', data: PNG_B64 } })).isSuccess).toBe(
+    expect((await useCase.execute({ actor, apiBase: API, dto: { name: 'shot.png', data: PNG_B64 } })).isSuccess).toBe(
       true,
     );
   });

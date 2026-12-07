@@ -6,8 +6,11 @@ import {
   WebhookEvent,
   WebhookMemberMapping,
   WebhookProvider,
+  normalizeWebhook,
 } from '@application/app-settings/domain/webhook.types';
+import { Permission } from '@core/interfaces';
 import { IAppSettingsRepository } from '@application/app-settings/repositories/app-settings.repository';
+import { PermissionResolver } from '@application/permissions/permission-resolver.service';
 
 /** Hard ceiling on a single outbound POST so a hung channel never stalls a save. */
 const WEBHOOK_TIMEOUT_MS = 6000;
@@ -28,6 +31,7 @@ export class WebhookNotifier implements INotifier {
   constructor(
     @Inject(IAppSettingsRepository) private readonly settings: IAppSettingsRepository,
     config: ConfigService,
+    private readonly permissions: PermissionResolver,
   ) {
     this.baseUrl = (config.get<string>('APP_BASE_URL') ?? 'http://localhost:3001').replace(
       /\/$/,
@@ -39,20 +43,34 @@ export class WebhookNotifier implements INotifier {
     tenantId: string,
     event: WebhookEvent,
     text: string,
-    opts?: NotifyOptions,
+    opts: NotifyOptions,
   ): Promise<void> {
     try {
       const settings = await this.settings.findByTenant(tenantId);
       if (!settings) return;
-      const hooks = settings.webhooks.filter(
-        (w) => w.enabled && w.events.includes(event) && this.hasTarget(w),
+      const candidates = settings.webhooks
+        .map(normalizeWebhook)
+        .filter((w) => w.enabled && w.events.includes(event) && this.hasTarget(w));
+      const allowed = await Promise.all(
+        candidates.map((w) => this.audienceMayRead(tenantId, w, opts.requires)),
       );
-      const mentionIds = opts?.mentionUserIds ?? [];
-      const link = opts?.link ? `${this.baseUrl}${opts.link}` : '';
+      const hooks = candidates.filter((_, i) => allowed[i]);
+      const mentionIds = opts.mentionUserIds ?? [];
+      const link = opts.link ? `${this.baseUrl}${opts.link}` : '';
       await Promise.all(hooks.map((w) => this.post(w, text, mentionIds, link)));
     } catch (err) {
       this.logger.warn(`webhook notify failed: ${(err as Error).message}`);
     }
+  }
+
+  /** Whether this hook's audience role may read everything the message needs. */
+  private async audienceMayRead(
+    tenantId: string,
+    hook: WebhookConfig,
+    requires: Permission[],
+  ): Promise<boolean> {
+    const perms = await this.permissions.permissionsForRole(tenantId, hook.audienceRole);
+    return requires.every((p) => perms.has(p));
   }
 
   /** A hook can only fire once its destination is filled in. */

@@ -7,6 +7,7 @@ import {
   useState,
   type MouseEvent,
 } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import {
   Check,
@@ -61,6 +62,7 @@ import {
 import { DocLinkDialog } from './DocLinkDialog';
 import { DocPageStyles } from './DocPageStyles';
 import { DocVersionHistory } from './DocVersionHistory';
+import { toast } from 'sonner';
 
 interface DocPageEditorProps {
   page: DocPageDto;
@@ -76,6 +78,14 @@ type SaveState = 'idle' | 'dirty' | 'saving' | 'saved';
 
 /** Typing pauses this long before a save goes out. */
 const AUTOSAVE_MS = 900;
+
+/**
+ * How long after losing write access to read the page again. The collab server
+ * writes the body back to the page on a 2s pause in typing (`STORE_DEBOUNCE_MS`),
+ * so a read the instant the channel closes can predate the last words that were
+ * accepted; this second one lands after them.
+ */
+const REREAD_AFTER_REVOKE_MS = 3_000;
 
 /** How long the first sync may take before the page admits it can't reach the server. */
 const COLLAB_SLOW_MS = 8_000;
@@ -162,7 +172,7 @@ export function DocPageEditor({
   // Every signed-in role except Guest may comment, mirroring the backend's
   // @Roles on those routes — a developer can't edit a doc's body but can
   // absolutely argue with it.
-  const { user, canEditDelivery: canComment } = useAuth();
+  const { user, canEditDelivery: canComment, refreshPermissions } = useAuth();
 
   // ── Live collaboration ────────────────────────────────────────────────────
   /**
@@ -189,6 +199,46 @@ export function DocPageEditor({
    * moment is an edit to an empty document that then merges with the real one.
    */
   const collabReady = !!collab && collab.synced;
+  /**
+   * The server closed this page's channel: the role lost `doc.write`
+   * (`readOnly`), or the person lost `doc.read` altogether — suspended, or a
+   * role change (`accessRevoked`). Either way nothing typed from here on is
+   * kept, so the editor comes down at once (`collabLocked`, below) rather than
+   * after the permission round trip, and the page says why.
+   *
+   * What replaces it is read again from the server. The copy in hand was loaded
+   * when the page opened, so rendering it would make everything typed since —
+   * all of it saved — look lost until a reload.
+   */
+  const writeRevoked = !!collab?.readOnly;
+  const accessRevoked = !!collab?.accessRevoked;
+  const collabLocked = writeRevoked || accessRevoked || collab?.status === 'denied';
+  const qc = useQueryClient();
+  // Refs, not deps: `refreshPermissions` is a new function on every auth
+  // render, and re-running on it is what posted the warning twice.
+  const refreshRef = useRef(refreshPermissions);
+  refreshRef.current = refreshPermissions;
+  const revokeHandled = useRef(false);
+  const rereadTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => {
+    if (!(writeRevoked || accessRevoked) || revokeHandled.current) return;
+    revokeHandled.current = true;
+    toast.warning(t(accessRevoked ? 'docs.collab.accessRevoked' : 'docs.collab.writeRevoked'), {
+      id: 'docs-collab-revoked',
+    });
+    const reread = () => void qc.invalidateQueries({ queryKey: ['doc-page'] });
+    reread();
+    rereadTimer.current = setTimeout(reread, REREAD_AFTER_REVOKE_MS);
+    void refreshRef.current();
+  }, [writeRevoked, accessRevoked, qc]);
+  // Only on unmount: the flags above clear as soon as `canWrite` turns false
+  // and the session closes, which is before the second read is due.
+  useEffect(
+    () => () => {
+      if (rereadTimer.current) clearTimeout(rereadTimer.current);
+    },
+    [],
+  );
   /**
    * The provider keeps retrying an unreachable server forever, so without a
    * deadline the skeleton below is all anyone ever sees. Past it the skeleton
@@ -690,7 +740,7 @@ export function DocPageEditor({
               say than it used to, which is why "Live" stands in beside it and
               says the reassuring part instead. Writers only: a reader has no
               work in flight to reassure them about. */}
-          {collab && canWrite && <CollabLive status={collab.status} />}
+          {collab && canWrite && !collabLocked && <CollabLive status={collab.status} />}
           <SaveStatus status={status} />
           {/* Sits with the byline because that's where "when did this change"
               already lives — history is the long answer to the same question. */}
@@ -784,6 +834,10 @@ export function DocPageEditor({
                 is exactly what makes the page safe to translate. */}
             {edit.view ? (
               edit.view
+            ) : collabLocked ? (
+              // The channel is closed; see `collabLocked`. Never the REST
+              // editor here — `canWrite` can still read true for a moment.
+              <RichText html={page.content} className="doc-page-read" />
             ) : collab ? (
               /* The collaborative body. Note what's missing: no `value`, and no
                  `onChange` that queues a save. That absence *is* the feature —

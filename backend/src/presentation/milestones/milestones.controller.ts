@@ -9,8 +9,8 @@ import {
   Put,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
-import { AuthUser, Roles } from '@core/decorators';
-import { JwtPayload, Role } from '@core/interfaces';
+import { AuthUser, Requires } from '@core/decorators';
+import { JwtPayload, Permission } from '@core/interfaces';
 import { EntityNotFoundException } from '@core/exceptions';
 import {
   CreateMilestoneUseCase,
@@ -42,6 +42,7 @@ export class MilestonesController {
   ) {}
 
   @Get()
+  @Requires(Permission.OKR_READ)
   @ApiOperation({ summary: 'List milestones (OKRs)' })
   async list(@AuthUser() auth: JwtPayload): Promise<MilestoneResponseDto[]> {
     const result = await this.getMilestones.execute({ tenantId: auth.tenantId });
@@ -49,7 +50,7 @@ export class MilestonesController {
   }
 
   @Post()
-  @Roles(Role.ADMIN, Role.TESTER, Role.PRODUCT)
+  @Requires(Permission.OKR_WRITE)
   @ApiOperation({ summary: 'Create a milestone' })
   async create(
     @AuthUser() auth: JwtPayload,
@@ -61,6 +62,7 @@ export class MilestonesController {
   }
 
   @Get(':id')
+  @Requires(Permission.OKR_READ)
   @ApiOperation({ summary: 'Get a milestone' })
   async findOne(
     @AuthUser() auth: JwtPayload,
@@ -72,7 +74,7 @@ export class MilestonesController {
   }
 
   @Patch(':id')
-  @Roles(Role.ADMIN, Role.TESTER, Role.PRODUCT)
+  @Requires(Permission.OKR_WRITE)
   @ApiOperation({ summary: 'Update milestone meta' })
   async update(
     @AuthUser() auth: JwtPayload,
@@ -85,7 +87,7 @@ export class MilestonesController {
   }
 
   @Put(':id/objectives')
-  @Roles(Role.ADMIN, Role.TESTER, Role.PRODUCT)
+  @Requires(Permission.OKR_WRITE)
   @ApiOperation({ summary: 'Replace objectives + key results' })
   async putObjectives(
     @AuthUser() auth: JwtPayload,
@@ -98,7 +100,7 @@ export class MilestonesController {
   }
 
   @Delete(':id')
-  @Roles(Role.ADMIN)
+  @Requires(Permission.OKR_DELETE)
   @ApiOperation({ summary: 'Delete a milestone (admin)' })
   async remove(
     @AuthUser() auth: JwtPayload,

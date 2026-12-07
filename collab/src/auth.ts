@@ -2,45 +2,27 @@ import jwt from 'jsonwebtoken';
 import { ROOM_SEPARATOR } from './constants.js';
 import { env } from './env.js';
 
-/** Mirrors backend/libs/core/interfaces/role.enum.ts. */
-export const Role = {
-  ADMIN: 'admin',
-  TESTER: 'tester',
-  GUEST: 'guest',
-  PRODUCT: 'product',
-  DEVELOPER: 'developer',
-} as const;
-
-export type RoleValue = (typeof Role)[keyof typeof Role];
-
 /**
- * Who may change a doc page's body. Mirrors the API's
- * `@Roles(Role.ADMIN, Role.TESTER, Role.PRODUCT)` on `PATCH /docs/:id/pages/:pageId`
- * — the two must agree, or a developer who can't save over REST could still
- * type into the CRDT and have the mirror write it for them.
+ * The API's JwtPayload (backend/libs/core/interfaces/jwt-payload.interface.ts).
  *
- * Everyone else still connects, read-only: reading a doc has never been gated,
- * and a read-only connection is what makes "I can see you editing" work for a
- * developer watching a spec being written.
+ * `role` is the caller's tenant-scoped role *key* — `admin`, or `qa-lead` for a
+ * role a tenant made itself — so it is a plain string, not a fixed enum. It is
+ * carried for logging and **nothing authorizes on it**: what a key may do is
+ * whatever its role document in the tenant's `roles` collection says, which is
+ * `permissions.ts`'s job. A hardcoded set of key names used to live here and is
+ * exactly how this server drifted out of step with the API; see `authorize.ts`.
  */
-const WRITE_ROLES = new Set<string>([Role.ADMIN, Role.TESTER, Role.PRODUCT]);
-
-/** The API's JwtPayload (backend/libs/core/interfaces/jwt-payload.interface.ts). */
 export interface TokenPayload {
   userId: string;
   tenantId: string;
   email: string;
   name: string;
-  role: RoleValue;
+  role: string;
 }
 
 /** What every hook downstream knows about the connected editor. */
 export interface CollabContext extends TokenPayload {
   canWrite: boolean;
-}
-
-export function canWrite(role: string): boolean {
-  return WRITE_ROLES.has(role);
 }
 
 /**

@@ -1,6 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { IUsecaseExecute, Role } from '@core/interfaces';
+import { IUsecaseExecute, Permission, Role } from '@core/interfaces';
 import { Result } from '@shared/logic/result';
+import { PermissionResolver } from '@application/permissions/permission-resolver.service';
 import { IDocPageRepository } from '@application/docs/repositories/doc-page.repository';
 import { INotifier } from '@application/webhooks/notifier.port';
 import { WebhookEvent } from '@application/app-settings/domain/webhook.types';
@@ -114,6 +115,7 @@ export class CreateDocCommentUseCase
           .filter(Boolean)
           .join('\n'),
         {
+          requires: [Permission.DOC_READ],
           mentionUserIds: comment.mentions,
           link: `/docs/${docId}/${pageId}?comment=${comment.id.toString()}`,
         },
@@ -165,7 +167,13 @@ export interface UpdateDocCommentRequest {
   pageId: string;
   commentId: string;
   userId: string;
-  role: Role;
+  /**
+   * @deprecated No longer read. Moderation is decided by `comment.moderate`
+   * resolved from the database, never by the JWT's role string — a token
+   * lives 7 days, so a revoked role would keep moderating for a week. Kept
+   * only so the controllers still compile until they stop passing it.
+   */
+  role?: Role;
   dto: UpdateCommentDto;
 }
 
@@ -173,19 +181,29 @@ export interface UpdateDocCommentRequest {
 export class UpdateDocCommentUseCase
   implements IUsecaseExecute<UpdateDocCommentRequest, Result<CommentEntity>>
 {
-  constructor(@Inject(ICommentRepository) private readonly comments: ICommentRepository) {}
+  constructor(
+    @Inject(ICommentRepository) private readonly comments: ICommentRepository,
+    // Required, never `@Optional()`: an optional dependency on an authorization
+    // check is fail-open — a module that forgot to wire it would silently
+    // authorize everyone. `PermissionModule` is `@Global()` and exports this
+    // provider, so production DI always has it; any manual construction
+    // (tests included) must supply it too.
+    private readonly permissions: PermissionResolver,
+  ) {}
 
   async execute({
     tenantId,
     pageId,
     commentId,
     userId,
-    role,
     dto,
   }: UpdateDocCommentRequest): Promise<Result<CommentEntity>> {
     const comment = await this.comments.findById(tenantId, commentId);
     if (!comment || comment.docPageId !== pageId) return Result.fail('Comment not found');
-    if (comment.authorId !== userId && role !== Role.ADMIN && role !== Role.PRODUCT) {
+    if (
+      comment.authorId !== userId &&
+      !(await this.permissions.can(tenantId, userId, Permission.COMMENT_MODERATE))
+    ) {
       return Result.fail(COMMENT_FORBIDDEN);
     }
     const edited = comment.edit({ body: dto.body, mentions: dto.mentions, images: dto.images });
@@ -201,7 +219,13 @@ export interface ResolveDocCommentRequest {
   commentId: string;
   userId: string;
   userName: string;
-  role: Role;
+  /**
+   * @deprecated No longer read. Moderation is decided by `comment.moderate`
+   * resolved from the database, never by the JWT's role string — a token
+   * lives 7 days, so a revoked role would keep moderating for a week. Kept
+   * only so the controllers still compile until they stop passing it.
+   */
+  role?: Role;
   resolved: boolean;
 }
 
@@ -214,7 +238,15 @@ export interface ResolveDocCommentRequest {
 export class ResolveDocCommentUseCase
   implements IUsecaseExecute<ResolveDocCommentRequest, Result<CommentEntity>>
 {
-  constructor(@Inject(ICommentRepository) private readonly comments: ICommentRepository) {}
+  constructor(
+    @Inject(ICommentRepository) private readonly comments: ICommentRepository,
+    // Required, never `@Optional()`: an optional dependency on an authorization
+    // check is fail-open — a module that forgot to wire it would silently
+    // authorize everyone. `PermissionModule` is `@Global()` and exports this
+    // provider, so production DI always has it; any manual construction
+    // (tests included) must supply it too.
+    private readonly permissions: PermissionResolver,
+  ) {}
 
   async execute({
     tenantId,
@@ -222,7 +254,6 @@ export class ResolveDocCommentUseCase
     commentId,
     userId,
     userName,
-    role,
     resolved,
   }: ResolveDocCommentRequest): Promise<Result<CommentEntity>> {
     const target = await this.comments.findById(tenantId, commentId);
@@ -233,7 +264,10 @@ export class ResolveDocCommentUseCase
       : target;
     if (!root || root.docPageId !== pageId) return Result.fail('Comment not found');
 
-    if (root.authorId !== userId && role !== Role.ADMIN && role !== Role.PRODUCT) {
+    if (
+      root.authorId !== userId &&
+      !(await this.permissions.can(tenantId, userId, Permission.COMMENT_MODERATE))
+    ) {
       return Result.fail(COMMENT_RESOLVE_FORBIDDEN);
     }
     root.setResolved(resolved, { userId, name: userName });
@@ -247,25 +281,41 @@ export interface DeleteDocCommentRequest {
   pageId: string;
   commentId: string;
   userId: string;
-  role: Role;
+  /**
+   * @deprecated No longer read. Moderation is decided by `comment.moderate`
+   * resolved from the database, never by the JWT's role string — a token
+   * lives 7 days, so a revoked role would keep moderating for a week. Kept
+   * only so the controllers still compile until they stop passing it.
+   */
+  role?: Role;
 }
 
 @Injectable()
 export class DeleteDocCommentUseCase
   implements IUsecaseExecute<DeleteDocCommentRequest, Result<void>>
 {
-  constructor(@Inject(ICommentRepository) private readonly comments: ICommentRepository) {}
+  constructor(
+    @Inject(ICommentRepository) private readonly comments: ICommentRepository,
+    // Required, never `@Optional()`: an optional dependency on an authorization
+    // check is fail-open — a module that forgot to wire it would silently
+    // authorize everyone. `PermissionModule` is `@Global()` and exports this
+    // provider, so production DI always has it; any manual construction
+    // (tests included) must supply it too.
+    private readonly permissions: PermissionResolver,
+  ) {}
 
   async execute({
     tenantId,
     pageId,
     commentId,
     userId,
-    role,
   }: DeleteDocCommentRequest): Promise<Result<void>> {
     const comment = await this.comments.findById(tenantId, commentId);
     if (!comment || comment.docPageId !== pageId) return Result.fail('Comment not found');
-    if (comment.authorId !== userId && role !== Role.ADMIN && role !== Role.PRODUCT) {
+    if (
+      comment.authorId !== userId &&
+      !(await this.permissions.can(tenantId, userId, Permission.COMMENT_MODERATE))
+    ) {
       return Result.fail(COMMENT_DELETE_FORBIDDEN);
     }
     // Deleting a root takes its replies with it — a reply with no question above

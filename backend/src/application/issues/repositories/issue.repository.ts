@@ -2,6 +2,7 @@ import { CycleRollup } from '@application/cycles/domain/enums/cycle.enums';
 import { BurndownIssueRow } from '@application/cycles/domain/cycle-burndown';
 import type { BugStatDimension, RawBugStats } from '@application/mcp/domain/mcp-bug-stats';
 import { IssueEntity } from '../domain/entities/issue.entity';
+import { IssueKind } from '../domain/enums/issue.enums';
 import { StabilityIssueRow } from '../domain/bug-stability';
 import { ChildRollup } from '../domain/issue-progress';
 import { QueryIssueDto } from '../dtos/query-issue.dto';
@@ -60,8 +61,16 @@ export abstract class IIssueRepository {
    * No ownerId scoping, like its two neighbours: a private sub-task still counts
    * towards its parent's percentage, and only the number is exposed — never the
    * child.
+   *
+   * `kinds` narrows the count to those kinds. Reads pass the caller's readable
+   * kinds so the bar agrees with the sub-task list shown under it; the status
+   * cascade omits it, because a parent is only done when *every* child is.
    */
-  childRollups: (tenantId: string, parentIds: string[]) => Promise<Record<string, ChildRollup>>;
+  childRollups: (
+    tenantId: string,
+    parentIds: string[],
+    kinds?: readonly IssueKind[],
+  ) => Promise<Record<string, ChildRollup>>;
   /**
    * The same `{ total, done }`, but per **backlog item** — the issues linked to it
    * (`roadmapItemId`) *plus everything nested under those*, in one aggregation for

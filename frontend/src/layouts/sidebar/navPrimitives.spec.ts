@@ -35,18 +35,18 @@ describe('savedViewIcon', () => {
 
 describe('canDeleteSavedView', () => {
   it('true khi actor là chủ sở hữu view', () => {
-    expect(canDeleteSavedView(view({ ownerId: 'u-1' }), { id: 'u-1', isAdmin: false })).toBe(true);
+    expect(canDeleteSavedView(view({ ownerId: 'u-1' }), { id: 'u-1', canManageViews: false })).toBe(true);
   });
 
   it('true khi actor là admin, kể cả không phải chủ sở hữu (view shared)', () => {
-    expect(canDeleteSavedView(view({ ownerId: 'u-1' }), { id: 'u-2', isAdmin: true })).toBe(true);
+    expect(canDeleteSavedView(view({ ownerId: 'u-1' }), { id: 'u-2', canManageViews: true })).toBe(true);
   });
 
   it('false khi actor không phải chủ sở hữu và cũng không phải admin — mới là ca của một view shared bị xem bởi đồng nghiệp khác', () => {
-    expect(canDeleteSavedView(view({ ownerId: 'u-1' }), { id: 'u-2', isAdmin: false })).toBe(false);
+    expect(canDeleteSavedView(view({ ownerId: 'u-1' }), { id: 'u-2', canManageViews: false })).toBe(false);
   });
 
   it('false khi chưa đăng nhập (id undefined) và không phải admin', () => {
-    expect(canDeleteSavedView(view({ ownerId: 'u-1' }), { id: undefined, isAdmin: false })).toBe(false);
+    expect(canDeleteSavedView(view({ ownerId: 'u-1' }), { id: undefined, canManageViews: false })).toBe(false);
   });
 });

@@ -27,6 +27,7 @@ import { IntegrationsPresentationModule } from './integrations/integrations.modu
 import { SearchPresentationModule } from './search/search.module';
 import { SavedViewsPresentationModule } from './saved-views/saved-views.module';
 import { ActivityLogPresentationModule } from './activity-log/activity-log.module';
+import { RolesPresentationModule } from './roles/roles.module';
 
 /**
  * Mounts every feature's presentation module at a URL path prefix (routes end up
@@ -76,6 +77,7 @@ import { ActivityLogPresentationModule } from './activity-log/activity-log.modul
     SavedViewsPresentationModule,
     // Controller is @Controller('activity') → /v1/activity, so no RouterModule prefix.
     ActivityLogPresentationModule,
+    RolesPresentationModule,
     RouterModule.register([
       { path: 'health', module: HealthModule },
       { path: 'auth', module: AuthPresentationModule },
@@ -87,6 +89,7 @@ import { ActivityLogPresentationModule } from './activity-log/activity-log.modul
       { path: 'docs', module: DocsPresentationModule },
       { path: 'milestones', module: MilestonesPresentationModule },
       { path: 'platform', module: PlatformPresentationModule },
+      { path: 'roles', module: RolesPresentationModule },
     ]),
   ],
 })

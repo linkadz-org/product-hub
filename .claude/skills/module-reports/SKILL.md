@@ -1,6 +1,6 @@
 ---
 name: module-reports
-description: Use when working on Reports / Test-cases — feature test reports with heterogeneous document sections (overview/screenshot/cards/steps/bullets/ordered/testing) at backend/src/*/reports and frontend/src/features/reports. Related to [[module-bugs]] (bug.reportId links a bug to a test case), [[module-projects]], [[module-audit-log]], [[module-public]].
+description: Use when working on Reports / Test-cases — feature test reports with heterogeneous document sections (overview/screenshot/cards/steps/bullets/ordered/testing), indexed for global search, at backend/src/*/reports and frontend/src/features/reports. Related to [[module-bugs]] (bug.reportId links a bug to a test case), [[module-projects]], [[module-search]], [[module-activity-log]], [[module-public]].
 ---
 
 # Module: Reports / Test-cases
@@ -41,6 +41,11 @@ index on `tenantId+projectId+sections.cases.shortId` for fast case lookups):
   `featureId`, `module`, `statusVariant` (`FeatureStatus`: `testing|done|info`), `owner`,
   `reported`, `order` (drag-reorder position), `sections: ReportSection[]` (heterogeneous
   `Mixed[]` document body — cast in the schema since it doesn't type-check 1:1).
+- **Search-index fields**, both recomputed in `ReportRepository.toDocument()` and never set by
+  a use-case: `searchText` = `buildSearchText(title, subtitle, module)`, and
+  `casesSearchText: string[]` = one `buildSearchText(c.shortId, c.area)` per test case in
+  every `TESTING` section. Indexed as `{ tenantId, searchText }` and
+  `{ tenantId, casesSearchText }` — see [[module-search]].
 
 `ReportSection` is a discriminated union on `SectionType` (`overview | screenshot | cards |
 steps | bullets | ordered | testing`); only `testing` carries test cases:
@@ -81,9 +86,21 @@ steps | bullets | ordered | testing`); only `testing` carries test cases:
   (`application/projects/use-cases`) injects `IReportRepository` and calls `findByProject` to
   attach a project's reports to its unauthenticated share payload, bypassing the reports
   controller entirely.
-- **[[module-audit-log]]**: `SetTestCaseResultUseCase` writes an `AuditLogEntity`
-  (`entity: TESTCASE`, `reportId`, old/new result) on every real change; a no-op set is
-  intentionally not audited. `HistoryDialog.tsx` in the FE reads this trail.
+- **[[module-audit-log]] / [[module-activity-log]]**: `SetTestCaseResultUseCase` writes an
+  `AuditLogEntity` (`entity: TESTCASE`, `field: 'result'`, old/new value) on every real
+  change; a no-op set is intentionally not audited. Its `entityId` is the case's **own id**
+  (`SetResultOutcome.caseId`, i.e. `TestCaseData.id` — the same value a linked bug stores on
+  `issue.caseId`), while `reportId` stays populated separately; that's what lets an issue's
+  activity timeline pull in its related test case without dragging in the report's other
+  cases (`set-test-case-result.use-case.spec.ts` pins this). `HistoryDialog.tsx` reads the
+  project-scoped trail; the per-object timeline is [[module-activity-log]].
+- **[[module-search]]**: reports are a first-class hit type in `GET /v1/search`, and a
+  *test case* is its own hit kind. `ReportSearchRepository` / `TestCaseSearchRepository`
+  (`backend/src/infrastructure/search/repositories/report-search.repository.ts`) query
+  `searchText` / `casesSearchText`, then re-scan `sections` in memory to attach each matching
+  case's `shortId`, and drop reports whose project is soft-deleted
+  (`keepReportsOfLiveProjects`). A test-case hit's URL is
+  `/testing/:projectId/reports/:reportId#<case shortId>`.
 - **[[module-groups]]**: `groupId` files a report under a group; empty string means ungrouped.
   `GetReportsUseCase` supports filtering the list by `groupId`.
 - **[[module-storage]]**: a `ScreenshotSection`'s images are added via `MediaUploader`
@@ -104,7 +121,19 @@ steps | bullets | ordered | testing`); only `testing` carries test cases:
   a separate DTO type.
 - `ReportMapper.toResponseDto(s)` is the single place entity → flat DTO conversion happens;
   use it rather than hand-mapping.
+- **Search fields are derived, not stored state** — `searchText`/`casesSearchText` are
+  recomputed on every `toDocument()`. Never write them from a use-case, and if you add a
+  field worth searching, add it there (and mirror the same `buildSearchText(shortId, area)`
+  shape in `report-search.repository.ts`, which recomputes it in memory to pick the matching
+  case out of a report).
+- **Deep-link anchor**: `TestingTable` gives each row `id={c.shortId}`, and `ReportView` has
+  an effect on `useLocation().hash` that scrolls to that row and flashes
+  `ring-2 ring-primary` for 2s. It re-runs once `report` lands (the row doesn't exist on
+  first paint) and waits one `requestAnimationFrame` for the table to commit. An unmatched
+  hash does nothing — the report still opens. Keep the row `id` as the `shortId`; search
+  builds its URLs against it.
 
 ## Related skills
-[[module-bugs]] [[module-issues]] [[module-projects]] [[module-audit-log]] [[module-groups]]
-[[module-storage]] [[module-public]]
+[[module-bugs]] [[module-issues]] [[module-projects]] [[module-audit-log]]
+[[module-activity-log]] [[module-search]] [[module-groups]] [[module-storage]]
+[[module-public]]

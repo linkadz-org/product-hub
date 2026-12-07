@@ -13,7 +13,7 @@ import {
   type NavItem,
 } from '@/layouts/sidebar/menuConfig';
 import { t } from '@/i18n';
-import { FAVOURITE_KIND_LABEL, FavouriteKind } from '@/types/enums';
+import { FAVOURITE_KIND_LABEL, FavouriteKind, Permission } from '@/types/enums';
 import { useRemoveFavourite } from '@/features/favourites/api';
 import { useDeleteSavedView } from '@/features/saved-views/api';
 import { groupSavedViews, isSavedViewActive, savedViewHref } from '@/features/saved-views/scope';
@@ -380,8 +380,10 @@ export function SidebarCreateMenu({
   onNewTeam: () => void;
   onNavigate: () => void;
 }) {
-  const { canManageDelivery } = useAuth();
+  const { canManageDelivery, canCreateTask } = useAuth();
   const navigate = useNavigate();
+  // Nothing this person may create from here — no empty menu behind a "+".
+  if (!canCreateTask && !canManageDelivery) return null;
   return (
     <Menu
       align="right"
@@ -396,15 +398,19 @@ export function SidebarCreateMenu({
         </span>
       }
       items={[
-        {
-          label: t('tasks.new'),
-          icon: <Icon name="tasks" size={16} />,
-          closeOnSelect: true,
-          onClick: () => {
-            navigate('/tasks/new');
-            onNavigate();
-          },
-        },
+        ...(canCreateTask
+          ? [
+              {
+                label: t('tasks.new'),
+                icon: <Icon name="tasks" size={16} />,
+                closeOnSelect: true,
+                onClick: () => {
+                  navigate('/tasks/new');
+                  onNavigate();
+                },
+              },
+            ]
+          : []),
         ...(canManageDelivery
           ? [
               {
@@ -998,19 +1004,19 @@ export function savedViewIcon(view: SavedViewDto): IconName {
 /**
  * Whether *this* viewer's row should offer the delete action — mirrors the
  * backend's own gate (`canMutateSavedView` in
- * `saved-view.use-cases.ts`: owner or admin, no other exception) exactly, so
- * the button is only ever shown where clicking it would succeed. A shared
- * view's row, opened by someone who isn't its owner and isn't an admin, never
- * gets the button — showing it there would just be a 403 on click. Pure and
+ * `saved-view.use-cases.ts:30`: the owner, or a holder of `savedview.manage`,
+ * no other exception) exactly, so the button is only ever shown where clicking
+ * it would succeed. A shared view's row, opened by someone who is neither its
+ * owner nor a view manager, never gets the button — showing it there would just be a 403 on click. Pure and
  * exported for the same reason as `savedViewIcon`/`isSavedViewActive`: this
  * project doesn't render-test components, so the one thing worth getting
  * wrong here (the permission check) has to be unit-testable on its own.
  */
 export function canDeleteSavedView(
   view: Pick<SavedViewDto, 'ownerId'>,
-  actor: { id?: string; isAdmin: boolean },
+  actor: { id?: string; canManageViews: boolean },
 ): boolean {
-  return view.ownerId === actor.id || actor.isAdmin;
+  return view.ownerId === actor.id || actor.canManageViews;
 }
 
 /**
@@ -1039,10 +1045,13 @@ export function SavedViewNavItem({
   onNavigate: () => void;
 }) {
   const { pathname, search } = useLocation();
-  const { user, isAdmin } = useAuth();
+  const { user, has } = useAuth();
   const remove = useDeleteSavedView();
   const active = isSavedViewActive(pathname, search, view);
-  const canDelete = !collapsed && canDeleteSavedView(view, { id: user?.id, isAdmin });
+  const canDelete = !collapsed && canDeleteSavedView(view, {
+      id: user?.id,
+      canManageViews: has(Permission.SAVEDVIEW_MANAGE),
+    });
 
   if (collapsed) {
     return (
