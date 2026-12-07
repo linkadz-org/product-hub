@@ -17,12 +17,15 @@ import { PermissionResolver } from '@application/permissions/permission-resolver
 import { ValidationException } from '@core/exceptions';
 import { MCP_CLIENT_HEADER, UNKNOWN_MCP_CLIENT } from '@application/mcp/domain/enums/mcp.enums';
 import {
+  McpAddBacklogItemCommentDto,
   McpAddCommentDto,
   McpCreateBacklogItemDto,
   McpCreateDocDto,
   McpCreateIssueDto,
   McpLinkIssuesDto,
   McpListBacklogItemsDto,
+  McpUpdateBacklogItemCommentDto,
+  McpUpdateBacklogItemDto,
   McpSearchIssuesDto,
   McpSetStatusDto,
   McpUpdateCommentDto,
@@ -40,16 +43,21 @@ import {
 import { CycleBurndownResponseDto } from '@application/cycles/dtos/cycle.dtos';
 import {
   McpBacklogItemBriefDto,
+  McpBacklogItemCommentResultDto,
+  McpBacklogItemDetailDto,
   McpBacklogItemResponseDto,
   McpCommentDto,
   McpCommentResultDto,
   McpContextResponseDto,
+  McpDeletedBacklogItemCommentDto,
+  McpDeletedBacklogItemDto,
   McpDeletedCommentResponseDto,
   McpDeletedIssueResponseDto,
   McpDocResponseDto,
   McpIssueDetailResponseDto,
   McpIssueLinkDto,
   McpIssueResponseDto,
+  McpIssueSearchResultDto,
   McpLinkResultDto,
   McpUnlinkResultDto,
   McpUpdatedDocResponseDto,
@@ -64,10 +72,13 @@ import {
 import {
   GetMcpContextUseCase,
   McpActor,
+  McpAddBacklogItemCommentUseCase,
   McpAddCommentUseCase,
   McpCreateBacklogItemUseCase,
   McpCreateDocUseCase,
   McpCreateIssueUseCase,
+  McpDeleteBacklogItemCommentUseCase,
+  McpDeleteBacklogItemUseCase,
   McpDeleteCommentUseCase,
   McpDeleteIssueUseCase,
   McpGetBugStatsUseCase,
@@ -76,6 +87,10 @@ import {
   McpGetTeamVelocityUseCase,
   McpLinkIssuesUseCase,
   McpListBacklogItemsUseCase,
+  McpGetBacklogItemUseCase,
+  McpUpdateBacklogItemUseCase,
+  McpListBacklogItemCommentsUseCase,
+  McpUpdateBacklogItemCommentUseCase,
   McpListCommentsUseCase,
   McpListCyclesUseCase,
   McpListLinksUseCase,
@@ -207,6 +222,13 @@ export class McpController {
     // Required, never `@Optional()` — an optional authorization dependency is
     // fail-open.
     private readonly permissions: PermissionResolver,
+    private readonly getBacklogItem: McpGetBacklogItemUseCase,
+    private readonly updateBacklogItem: McpUpdateBacklogItemUseCase,
+    private readonly deleteBacklogItem: McpDeleteBacklogItemUseCase,
+    private readonly listBacklogItemComments: McpListBacklogItemCommentsUseCase,
+    private readonly addBacklogItemComment: McpAddBacklogItemCommentUseCase,
+    private readonly updateBacklogItemComment: McpUpdateBacklogItemCommentUseCase,
+    private readonly deleteBacklogItemComment: McpDeleteBacklogItemCommentUseCase,
   ) {}
 
   @Get('context')
@@ -260,7 +282,12 @@ export class McpController {
     // `…/v1/mcp/uploads/url` minus this route's own tail — the ticket hangs off
     // the controller root, and deriving it beats hardcoding a host.
     const baseUrl = requestBaseUrl(req, '/v1/mcp/uploads/url').replace(/\/uploads\/url$/, '');
-    const result = await this.createUploadUrl.execute({ actor, dto, baseUrl });
+    const result = await this.createUploadUrl.execute({
+      actor,
+      dto,
+      baseUrl,
+      apiBase: apiRootUrl(req),
+    });
     if (result.isFailure) throw new ValidationException(result.error as string);
     return result.getValue();
   }
@@ -287,6 +314,107 @@ export class McpController {
     const actor = actorOf(req);
     await guardRead(actor, this.permissions, Permission.ROADMAP_READ);
     const result = await this.listBacklogItems.execute({ actor, dto: query });
+    if (result.isFailure) throw new ValidationException(result.error as string);
+    return result.getValue();
+  }
+
+  @Get('backlog-items/:item')
+  @ApiOperation({
+    summary: 'Read one backlog item in full — description, every ticket and comment (API key)',
+  })
+  async backlogItem(
+    @Req() req: McpRequest,
+    @Param('item') item: string,
+  ): Promise<McpBacklogItemDetailDto> {
+    const actor = actorOf(req);
+    await guardRead(actor, this.permissions, Permission.ROADMAP_READ);
+    const result = await this.getBacklogItem.execute({ actor, dto: { item } });
+    if (result.isFailure) throw new ValidationException(result.error as string);
+    return result.getValue();
+  }
+
+  @Patch('backlog-items/:item')
+  @ApiOperation({ summary: 'Edit a backlog item — only the fields sent change (API key)' })
+  async updateBacklogItemRoute(
+    @Req() req: McpRequest,
+    @Param('item') item: string,
+    @Body() dto: McpUpdateBacklogItemDto,
+  ): Promise<McpBacklogItemDetailDto> {
+    const actor = actorOf(req);
+    await guardWrite(actor, Permission.ROADMAP_WRITE, this.permissions);
+    const result = await this.updateBacklogItem.execute({ actor, dto: { ...dto, item } });
+    if (result.isFailure) throw new ValidationException(result.error as string);
+    return result.getValue();
+  }
+
+  @Delete('backlog-items/:item')
+  @ApiOperation({ summary: 'Delete a backlog item — refused while tickets are filed under it (API key)' })
+  async removeBacklogItem(
+    @Req() req: McpRequest,
+    @Param('item') item: string,
+  ): Promise<McpDeletedBacklogItemDto> {
+    const actor = actorOf(req);
+    await guardDelete(actor, Permission.ROADMAP_WRITE, this.permissions);
+    const result = await this.deleteBacklogItem.execute({ actor, dto: { item } });
+    if (result.isFailure) throw new ValidationException(result.error as string);
+    return result.getValue();
+  }
+
+  @Get('backlog-items/:item/comments')
+  @ApiOperation({ summary: 'List a backlog item’s comment thread (API key)' })
+  async backlogItemComments(
+    @Req() req: McpRequest,
+    @Param('item') item: string,
+  ): Promise<McpCommentDto[]> {
+    const actor = actorOf(req);
+    await guardRead(actor, this.permissions, Permission.ROADMAP_READ);
+    const result = await this.listBacklogItemComments.execute({ actor, dto: { item } });
+    if (result.isFailure) throw new ValidationException(result.error as string);
+    return result.getValue();
+  }
+
+  @Post('backlog-items/:item/comments')
+  @ApiOperation({ summary: 'Comment on a backlog item — mentions accept names (API key)' })
+  async commentOnBacklogItem(
+    @Req() req: McpRequest,
+    @Param('item') item: string,
+    @Body() dto: McpAddBacklogItemCommentDto,
+  ): Promise<McpBacklogItemCommentResultDto> {
+    const actor = actorOf(req);
+    await guardWrite(actor, Permission.COMMENT_WRITE, this.permissions);
+    const result = await this.addBacklogItemComment.execute({ actor, dto: { ...dto, item } });
+    if (result.isFailure) throw new ValidationException(result.error as string);
+    return result.getValue();
+  }
+
+  @Patch('backlog-items/:item/comments/:comment')
+  @ApiOperation({ summary: 'Edit a backlog item comment — author or admin/product only (API key)' })
+  async editBacklogItemComment(
+    @Req() req: McpRequest,
+    @Param('item') item: string,
+    @Param('comment') comment: string,
+    @Body() dto: McpUpdateBacklogItemCommentDto,
+  ): Promise<McpBacklogItemCommentResultDto> {
+    const actor = actorOf(req);
+    await guardWrite(actor, Permission.COMMENT_WRITE, this.permissions);
+    const result = await this.updateBacklogItemComment.execute({
+      actor,
+      dto: { ...dto, item, comment },
+    });
+    if (result.isFailure) throw new ValidationException(result.error as string);
+    return result.getValue();
+  }
+
+  @Delete('backlog-items/:item/comments/:comment')
+  @ApiOperation({ summary: 'Delete a backlog item comment — author or admin/product only (API key)' })
+  async removeBacklogItemComment(
+    @Req() req: McpRequest,
+    @Param('item') item: string,
+    @Param('comment') comment: string,
+  ): Promise<McpDeletedBacklogItemCommentDto> {
+    const actor = actorOf(req);
+    await guardDelete(actor, Permission.COMMENT_WRITE, this.permissions);
+    const result = await this.deleteBacklogItemComment.execute({ actor, dto: { item, comment } });
     if (result.isFailure) throw new ValidationException(result.error as string);
     return result.getValue();
   }
@@ -375,11 +503,11 @@ export class McpController {
   }
 
   @Get('issues')
-  @ApiOperation({ summary: 'Search issues — check for a duplicate before creating' })
+  @ApiOperation({ summary: 'Search issues, one page at a time — with the total and page count' })
   async search(
     @Req() req: McpRequest,
     @Query() query: McpSearchIssuesDto,
-  ): Promise<McpIssueResponseDto[]> {
+  ): Promise<McpIssueSearchResultDto> {
     const actor = actorOf(req);
     await guardRead(actor, this.permissions, ...ISSUE_READS_WITH_TEAM_NAME);
     const result = await this.searchIssues.execute({ actor, dto: query });

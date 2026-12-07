@@ -1,4 +1,4 @@
-import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { ApiProperty, ApiPropertyOptional, OmitType, PartialType } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import {
   ArrayMaxSize,
@@ -172,15 +172,37 @@ export class McpUploadFileDto {
  * is only used to write the example command, and the real name, type and size
  * come off the multipart body when the ticket is spent.
  */
+/**
+ * The ceiling on a direct-to-storage MCP upload: the largest per-type cap a
+ * tenant can set in Settings → Storage (2000MB). The tenant's own cap is the real
+ * gate; this only stops a number no setting could ever allow. One S3 PUT takes
+ * up to 5GB, so the provider is not what binds here.
+ */
+export const MCP_DIRECT_UPLOAD_MAX_BYTES = 2000 * 1024 * 1024;
+
 export class McpCreateUploadUrlDto {
   @ApiPropertyOptional({
     example: 'checkout-500.png',
-    description: 'File name, used only to render the ready-to-run command',
+    description:
+      'File name WITH its extension — it renders the command, and with `size` it sets the stored type',
   })
   @IsOptional()
   @IsString()
   @MaxLength(200)
   name?: string;
+
+  /**
+   * The file's exact size in bytes. Given (with `name`), the URL is signed by
+   * the storage provider and the bytes go straight there — past the CDN in front
+   * of the API, which refuses any request body over ~100MB. Without it the URL is
+   * the API's own ticket route, and that ceiling applies.
+   */
+  @ApiPropertyOptional({ example: 52428800, description: 'Exact size in bytes — enables direct upload' })
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(MCP_DIRECT_UPLOAD_MAX_BYTES)
+  size?: number;
 }
 
 /** Read one issue in full — the ref (`ENG-14`) or its uuid. */
@@ -189,6 +211,16 @@ export class McpGetIssueDto {
   @IsString()
   @IsNotEmpty()
   issue: string;
+
+  @ApiPropertyOptional({
+    minimum: 1,
+    description: 'Page of a reply too long to send at once — the reply says when there is more',
+  })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  page?: number;
 }
 
 /**
@@ -310,6 +342,16 @@ export class McpListCommentsDto {
   @IsString()
   @IsNotEmpty()
   issue: string;
+
+  @ApiPropertyOptional({
+    minimum: 1,
+    description: 'Page of a reply too long to send at once — the reply says when there is more',
+  })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  page?: number;
 }
 
 /**
@@ -346,7 +388,7 @@ export class McpAddCommentDto {
 
   @ApiPropertyOptional({
     type: [String],
-    description: 'Image URLs from upload_file, shown under the comment body',
+    description: 'Image or video URLs from upload_file / create_upload_url, shown under the comment body',
   })
   @IsOptional()
   @IsArray()
@@ -387,7 +429,7 @@ export class McpUpdateCommentDto {
 
   @ApiPropertyOptional({
     type: [String],
-    description: 'Image URLs — REPLACES the comment’s images ([] clears them)',
+    description: 'Image or video URLs — REPLACES the comment’s media ([] clears them)',
   })
   @IsOptional()
   @IsArray()
@@ -483,6 +525,119 @@ export class McpCreateBacklogItemDto {
   @IsOptional()
   @IsString()
   endDate?: string;
+
+  @ApiPropertyOptional({
+    type: [String],
+    description: 'Image or video URLs from upload_file / create_upload_url, appended to the description',
+  })
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  images?: string[];
+
+  @ApiPropertyOptional({
+    description:
+      'Owner name(s) or email(s), comma-separated. On update this REPLACES the set; "" clears it.',
+  })
+  @IsOptional()
+  @IsString()
+  assignee?: string;
+}
+
+/** Read one backlog item in full — description included. */
+export class McpGetBacklogItemDto {
+  @ApiProperty({ description: 'Backlog item ref (RM-12) or id' })
+  @IsString()
+  @IsNotEmpty()
+  item: string;
+
+  @ApiPropertyOptional({
+    minimum: 1,
+    description: 'Page of a reply too long to send at once — the reply says when there is more',
+  })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  page?: number;
+}
+
+/**
+ * Edit one backlog item. Every field is optional and only what is sent changes;
+ * `description` REPLACES the body, and `images` are appended to whichever body
+ * the item ends up with. The item stays on its roadmap — `phase` moves it
+ * between that roadmap's columns.
+ */
+export class McpUpdateBacklogItemDto extends PartialType(
+  OmitType(McpCreateBacklogItemDto, ['roadmap'] as const),
+) {
+  // Optional at the DTO layer because the REST route supplies it from the `:item`
+  // path segment; the JSON-RPC tool requires it via its own zod schema.
+  @ApiPropertyOptional({ description: 'Backlog item ref (RM-12) or id' })
+  @IsOptional()
+  @IsString()
+  item?: string;
+}
+
+/**
+ * Delete a backlog item. Refused while tickets are still filed under it — they
+ * would keep pointing at an item that no longer exists.
+ */
+export class McpDeleteBacklogItemDto {
+  @ApiProperty({ description: 'Backlog item ref (RM-12) or id' })
+  @IsString()
+  @IsNotEmpty()
+  item: string;
+}
+
+/** Every comment on a backlog item (thread order). */
+export class McpListBacklogItemCommentsDto {
+  @ApiProperty({ description: 'Backlog item ref (RM-12) or id' })
+  @IsString()
+  @IsNotEmpty()
+  item: string;
+
+  @ApiPropertyOptional({
+    minimum: 1,
+    description: 'Page of a reply too long to send at once — the reply says when there is more',
+  })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  page?: number;
+}
+
+/** Comment (or reply) on a backlog item — the same thread the item page shows. */
+export class McpAddBacklogItemCommentDto extends OmitType(McpAddCommentDto, ['issue'] as const) {
+  // Supplied by the REST `:item` path segment; required in the JSON-RPC schema.
+  @ApiPropertyOptional({ description: 'Backlog item ref (RM-12) or id' })
+  @IsOptional()
+  @IsString()
+  item?: string;
+}
+
+/** Edit a backlog-item comment by its id (author or admin/product only). */
+export class McpUpdateBacklogItemCommentDto extends OmitType(McpUpdateCommentDto, [
+  'issue',
+] as const) {
+  @ApiPropertyOptional({ description: 'Backlog item ref (RM-12) or id' })
+  @IsOptional()
+  @IsString()
+  item?: string;
+}
+
+/** Delete a backlog-item comment by its id (author or admin/product only). */
+export class McpDeleteBacklogItemCommentDto {
+  @ApiProperty({ description: 'Backlog item ref (RM-12) or id' })
+  @IsString()
+  @IsNotEmpty()
+  item: string;
+
+  @ApiProperty({ description: 'Comment id (from list_backlog_item_comments/get_backlog_item)' })
+  @IsString()
+  @IsNotEmpty()
+  comment: string;
 }
 
 /**
@@ -617,13 +772,20 @@ export class McpSearchIssuesDto {
   @IsString()
   backlog?: string;
 
-  @ApiPropertyOptional({ default: 20, minimum: 1, maximum: 50 })
+  @ApiPropertyOptional({ default: 50, minimum: 1, maximum: 100 })
   @IsOptional()
   @Type(() => Number)
   @IsInt()
   @Min(1)
-  @Max(50)
-  limit?: number = 20;
+  @Max(100)
+  limit?: number = 50;
+
+  @ApiPropertyOptional({ default: 1, minimum: 1, description: 'Page of results — the reply says how many there are' })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  page?: number = 1;
 }
 
 /** Browse a roadmap's backlog items, so an assistant can pick one to link/file under. */
@@ -632,6 +794,16 @@ export class McpListBacklogItemsDto {
   @IsOptional()
   @IsString()
   roadmap?: string;
+
+  @ApiPropertyOptional({
+    minimum: 1,
+    description: 'Page of a reply too long to send at once — the reply says when there is more',
+  })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  page?: number;
 }
 
 /** Create a typed relation between two issues (task↔task or bug↔bug). */

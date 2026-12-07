@@ -200,6 +200,7 @@ describe('MCP writes record one actor name per key', () => {
       addItem as never,
       users() as never,
       events() as never,
+      { permissionsFor: jest.fn().mockResolvedValue(new Set(Object.values(Permission))) } as never,
     );
     const result = await uc.execute({ actor, dto: { title: 'x' } as never });
     expect(result.isSuccess).toBe(true);

@@ -177,6 +177,13 @@ export class McpUploadUrlDto {
 
   @ApiProperty({ description: 'The command to run, field name and quoting already right' })
   curl: string;
+
+  @ApiProperty({
+    description:
+      'Where the file will live — known up front on a direct upload (the PUT replies with no ' +
+      'body); empty on the ticket route, whose JSON reply carries it',
+  })
+  url: string;
 }
 
 /** One subtask line under an issue detail — enough to quote and address it. */
@@ -194,7 +201,7 @@ export class McpSubtaskDto {
   status: string;
 }
 
-/** One comment line — a flattened, excerpted view for a tool reply. Replies carry
+/** One comment for a tool reply — the whole body, as readable text. Replies carry
  *  their root's id in `parentId` so a one-level thread reads back correctly. */
 export class McpCommentDto {
   @ApiProperty()
@@ -203,8 +210,13 @@ export class McpCommentDto {
   @ApiProperty()
   authorName: string;
 
-  @ApiProperty({ description: 'Plain-text excerpt of the body (up to 1,000 chars)' })
-  excerpt: string;
+  @ApiProperty({
+    description: 'The full body as text — line breaks kept, links and media as their URLs',
+  })
+  body: string;
+
+  @ApiProperty({ type: [String], description: 'Image/video URLs attached under the comment' })
+  images: string[];
 
   @ApiProperty({ description: 'Root comment id when this is a reply; empty for top-level' })
   parentId: string;
@@ -230,14 +242,62 @@ export class McpCommentResultDto {
   @ApiProperty()
   authorName: string;
 
-  @ApiProperty({ description: 'Plain-text excerpt of the body (up to 1,000 chars)' })
-  excerpt: string;
+  @ApiProperty({ description: 'The full body as text — line breaks kept' })
+  body: string;
 
   @ApiProperty({ description: 'Root comment id when this is a reply; empty for top-level' })
   parentId: string;
 
   @ApiProperty({ description: 'In-app path to the issue, e.g. /issues/ENG-14' })
   link: string;
+}
+
+/** What add/update_backlog_item_comment hand back — enough to confirm and to link. */
+export class McpBacklogItemCommentResultDto {
+  @ApiProperty()
+  id: string;
+
+  @ApiProperty({ description: 'The backlog item the comment lives on' })
+  itemId: string;
+
+  @ApiProperty({ description: 'Backlog item ref, e.g. RM-12' })
+  itemShortId: string;
+
+  @ApiProperty()
+  authorName: string;
+
+  @ApiProperty({ description: 'The full body as text — line breaks kept' })
+  body: string;
+
+  @ApiProperty({ description: 'Root comment id when this is a reply; empty for top-level' })
+  parentId: string;
+
+  @ApiProperty({ description: 'In-app path to the item' })
+  link: string;
+}
+
+/** The trace delete_backlog_item_comment hands back. */
+export class McpDeletedBacklogItemCommentDto {
+  @ApiProperty()
+  id: string;
+
+  @ApiProperty({ description: 'Backlog item ref the comment was on' })
+  itemShortId: string;
+}
+
+/** The trace delete_backlog_item hands back — enough to confirm what went. */
+export class McpDeletedBacklogItemDto {
+  @ApiProperty()
+  id: string;
+
+  @ApiProperty({ example: 'RM-6' })
+  shortId: string;
+
+  @ApiProperty()
+  title: string;
+
+  @ApiProperty()
+  roadmapTitle: string;
 }
 
 /** The trace delete_comment hands back — enough to confirm what went. */
@@ -250,9 +310,9 @@ export class McpDeletedCommentResponseDto {
 }
 
 /**
- * A full read of one issue: its flat fields, its subtasks, and its most recent
- * comments (`commentCount` is the total; `comments` is capped to the latest few,
- * with `list_comments` for the whole thread).
+ * A full read of one issue: its flat fields, every subtask and the whole comment
+ * thread. Nothing is capped here — a reply too long to send at once is paged by
+ * the MCP tool instead.
  */
 export class McpIssueDetailResponseDto {
   @ApiProperty()
@@ -303,7 +363,7 @@ export class McpIssueDetailResponseDto {
   @ApiProperty({ description: "Parent issue's title ('' when top-level)" })
   parentTitle: string;
 
-  @ApiProperty({ type: [McpSubtaskDto], description: 'Subtasks (capped); see subtaskCount for total' })
+  @ApiProperty({ type: [McpSubtaskDto], description: 'Every subtask visible to the key' })
   subtasks: McpSubtaskDto[];
 
   @ApiProperty({ description: 'Total subtasks on the issue' })
@@ -317,7 +377,7 @@ export class McpIssueDetailResponseDto {
   })
   attachments: McpUploadedFileDto[];
 
-  @ApiProperty({ type: [McpCommentDto], description: 'Latest comments (capped); see commentCount for total' })
+  @ApiProperty({ type: [McpCommentDto], description: 'The whole thread, oldest first' })
   comments: McpCommentDto[];
 
   @ApiProperty({ description: 'Total comments on the issue' })
@@ -469,4 +529,103 @@ export class McpBacklogItemResponseDto {
 
   @ApiProperty({ description: 'In-app path, e.g. /roadmaps/<id>/items/<itemId>' })
   link: string;
+}
+
+/** One backlog item in full — what get_backlog_item and update_backlog_item hand back. */
+export class McpBacklogItemDetailDto {
+  @ApiProperty()
+  id: string;
+
+  @ApiProperty({ example: 'RM-6' })
+  shortId: string;
+
+  @ApiProperty()
+  roadmapId: string;
+
+  @ApiProperty()
+  roadmapTitle: string;
+
+  @ApiProperty()
+  title: string;
+
+  @ApiProperty({ description: 'Body as stored — HTML, the same markup the item page renders' })
+  description: string;
+
+  @ApiProperty({ description: 'Column key' })
+  phase: string;
+
+  @ApiProperty({ description: 'Column label, e.g. "Now"' })
+  phaseLabel: string;
+
+  @ApiProperty()
+  status: string;
+
+  @ApiProperty()
+  difficulty: string;
+
+  @ApiProperty()
+  reach: number;
+
+  @ApiProperty()
+  impact: number;
+
+  @ApiProperty()
+  confidence: number;
+
+  @ApiProperty()
+  effort: number;
+
+  @ApiProperty({ description: 'RICE, derived from reach × impact × confidence ÷ effort' })
+  riceScore: number;
+
+  @ApiProperty({ description: 'YYYY-MM-DD, empty when unset' })
+  startDate: string;
+
+  @ApiProperty({ description: 'YYYY-MM-DD, empty when unset' })
+  endDate: string;
+
+  @ApiProperty({ type: [String] })
+  assigneeNames: string[];
+
+  @ApiProperty({ description: 'Linked OKR, empty when unlinked' })
+  okrLabel: string;
+
+  @ApiProperty({ description: 'Who added the item, empty for legacy items' })
+  createdByName: string;
+
+  @ApiProperty({ description: 'Card cover — the first image in the description' })
+  imageUrl: string;
+
+  @ApiProperty({ description: 'In-app path, e.g. /roadmaps/<id>/items/<itemId>' })
+  link: string;
+
+  @ApiProperty({ description: 'Human summary of what changed — update_backlog_item only' })
+  changed: string;
+
+  @ApiProperty({
+    type: [McpIssueResponseDto],
+    description: 'Every task/bug filed under the item — get_backlog_item only',
+  })
+  tickets: McpIssueResponseDto[];
+
+  @ApiProperty({
+    type: [McpCommentDto],
+    description: 'The item’s whole comment thread, oldest first — get_backlog_item only',
+  })
+  comments: McpCommentDto[];
+}
+
+/** One page of search_issues — the issues plus where that page sits. */
+export class McpIssueSearchResultDto {
+  @ApiProperty({ type: [McpIssueResponseDto] })
+  issues: McpIssueResponseDto[];
+
+  @ApiProperty({ description: 'Every issue the search matches, across all pages' })
+  total: number;
+
+  @ApiProperty()
+  page: number;
+
+  @ApiProperty()
+  pageCount: number;
 }

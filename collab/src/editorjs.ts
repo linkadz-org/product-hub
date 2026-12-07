@@ -57,6 +57,9 @@ export type HtmlEditorBlock =
         // on a table nobody has resized.
         colWidths?: number[];
         rowHeights?: number[];
+        // A table dragged out wider than the page, as % of it (> 100) — the
+        // `<table>`'s own `width`. Absent on a table that fits.
+        tableWidth?: number;
       };
     }
   | {
@@ -319,6 +322,20 @@ export function isRichHtml(value: string): boolean {
 }
 
 /**
+ * A stored value as editor HTML. Plain text — an old comment, or a description
+ * an API client wrote before it was converted on the way in — is escaped and
+ * split a paragraph per line; fed through as-is it would lose every line break
+ * and read `<` as markup. Rich HTML passes through untouched.
+ */
+export function plainTextToHtml(value: string): string {
+  if (!value || isRichHtml(value)) return value;
+  return value
+    .split('\n')
+    .map((line) => (line ? `<p>${escapeHtml(line)}</p>` : '<p></p>'))
+    .join('');
+}
+
+/**
  * Turn pasted non-breaking spaces back into ordinary ones, in place.
  *
  * Word processors join words with `&nbsp;` — Google Docs does it throughout — and
@@ -383,7 +400,7 @@ export function htmlToBlocks(html: string): HtmlEditorBlock[] {
   if (!html) return [];
 
   const doc = new DOMParser().parseFromString(
-    `<!doctype html><body><div id="__root">${html}</div></body>`,
+    `<!doctype html><body><div id="__root">${plainTextToHtml(html)}</div></body>`,
     'text/html',
   );
   const root = doc.getElementById('__root');
@@ -507,14 +524,17 @@ export function htmlToBlocks(html: string): HtmlEditorBlock[] {
         parseLength((c as HTMLElement).style?.width, '%'),
       );
       const rowHeights = rowEls.map((tr) => parseLength((tr as HTMLElement).style?.height, 'px'));
+      const tableWidth = parseLength((el as HTMLElement).style?.width, '%');
+      const sizedCols = colWidths.length > 1 && colWidths.every((w) => w > 0);
       blocks.push({
         type: 'table',
         data: {
           withHeadings: hasTh,
           ...(hasThColumn ? { withHeadingsColumn: true } : {}),
           content,
-          ...(colWidths.length > 1 && colWidths.every((w) => w > 0) ? { colWidths } : {}),
+          ...(sizedCols ? { colWidths } : {}),
           ...(rowHeights.some((h) => h > 0) ? { rowHeights } : {}),
+          ...(sizedCols && tableWidth > 100 ? { tableWidth } : {}),
         },
       });
       continue;
@@ -655,8 +675,11 @@ function renderBlock(b: HtmlEditorBlock): string {
     const cols = widths.length
       ? `<colgroup>${widths.map((w) => `<col style="width:${w}%">`).join('')}</colgroup>`
       : '';
+    // Wider than the page only with widths to spread across it; the read view
+    // scrolls it sideways (`lib/enhanceTables`).
+    const tableWidth = widths.length && (b.data.tableWidth ?? 0) > 100 ? b.data.tableWidth : 100;
     const open = widths.length
-      ? '<table style="table-layout:fixed;width:100%">'
+      ? `<table style="table-layout:fixed;width:${tableWidth}%">`
       : '<table>';
     // A header cell is written as a real `<th>` with a `scope`, not as a styled
     // `<td>`: it's what a screen reader needs to announce "Revenue, Q3" instead

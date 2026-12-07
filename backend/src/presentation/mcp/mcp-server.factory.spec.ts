@@ -105,3 +105,64 @@ describe('McpServerFactory.describeBugStats — scope line date filter', () => {
     expect(out).toContain('whole workspace');
   });
 });
+
+describe('McpServerFactory.create — backlog item tools', () => {
+  const actor: McpActor = {
+    tenantId: 't1',
+    keyId: 'k1',
+    keyName: 'CI',
+    userId: 'u1',
+    scope: ApiKeyScope.READ_WRITE,
+    clientName: 'claude-code/1.0',
+  };
+  const tools = () =>
+    (
+      factory().create({ actor, apiUrl: 'https://api.example.com/v1/mcp' }) as unknown as {
+        _registeredTools: Record<string, { inputSchema: { shape: Record<string, unknown> } }>;
+      }
+    )._registeredTools;
+
+  it('đọc được một RM item đầy đủ (kèm description)', () => {
+    expect(tools().get_backlog_item.inputSchema.shape).toHaveProperty('item');
+  });
+
+  it('sửa được description và gắn ảnh vào RM item', () => {
+    const shape = tools().update_backlog_item.inputSchema.shape;
+    expect(shape).toHaveProperty('description');
+    expect(shape).toHaveProperty('images');
+    expect(tools().create_backlog_item.inputSchema.shape).toHaveProperty('images');
+  });
+
+  it('gán người phụ trách khi tạo và khi sửa RM item', () => {
+    expect(tools().create_backlog_item.inputSchema.shape).toHaveProperty('assignee');
+    expect(tools().update_backlog_item.inputSchema.shape).toHaveProperty('assignee');
+  });
+
+  it('có đủ tool xoá RM item và comment trên RM item', () => {
+    const all = tools();
+    for (const name of [
+      'delete_backlog_item',
+      'list_backlog_item_comments',
+      'add_backlog_item_comment',
+      'update_backlog_item_comment',
+      'delete_backlog_item_comment',
+    ]) {
+      expect(all).toHaveProperty(name);
+    }
+    expect(all.add_backlog_item_comment.inputSchema.shape).toHaveProperty('mentions');
+  });
+
+  it('mọi tool đọc dài đều nhận `page` thay vì cắt bớt', () => {
+    const all = tools();
+    for (const name of [
+      'get_issue',
+      'list_comments',
+      'search_issues',
+      'get_backlog_item',
+      'list_backlog_items',
+      'list_backlog_item_comments',
+    ]) {
+      expect(all[name].inputSchema.shape).toHaveProperty('page');
+    }
+  });
+});

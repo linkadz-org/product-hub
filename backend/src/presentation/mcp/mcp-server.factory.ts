@@ -12,25 +12,33 @@ import {
   RoadmapItemStatus,
 } from '@application/roadmaps/domain/enums/roadmap.enums';
 import {
+  McpAddBacklogItemCommentDto,
   McpAddCommentDto,
   McpCreateBacklogItemDto,
   McpCreateDocDto,
   McpCreateIssueDto,
+  McpDeleteBacklogItemCommentDto,
+  McpDeleteBacklogItemDto,
   McpDeleteCommentDto,
   McpDeleteIssueDto,
+  McpGetBacklogItemDto,
   McpGetIssueDto,
   McpLinkIssuesDto,
+  McpListBacklogItemCommentsDto,
   McpListBacklogItemsDto,
   McpListCommentsDto,
   McpListLinksDto,
   McpSearchIssuesDto,
   McpSetStatusDto,
   McpUnlinkIssuesDto,
+  McpUpdateBacklogItemCommentDto,
+  McpUpdateBacklogItemDto,
   McpUpdateCommentDto,
   McpUpdateDocDto,
   McpUpdateIssueDto,
   McpUploadFileDto,
   McpCreateUploadUrlDto,
+  MCP_DIRECT_UPLOAD_MAX_BYTES,
 } from '@application/mcp/dtos/mcp.dtos';
 import {
   McpBugStatsDto,
@@ -40,16 +48,21 @@ import {
 } from '@application/mcp/dtos/mcp-analytics.dtos';
 import {
   McpBacklogItemBriefDto,
+  McpBacklogItemCommentResultDto,
+  McpBacklogItemDetailDto,
   McpBacklogItemResponseDto,
   McpCommentDto,
   McpCommentResultDto,
   McpContextResponseDto,
+  McpDeletedBacklogItemCommentDto,
+  McpDeletedBacklogItemDto,
   McpDeletedCommentResponseDto,
   McpDeletedIssueResponseDto,
   McpDocResponseDto,
   McpIssueDetailResponseDto,
   McpIssueLinkDto,
   McpIssueResponseDto,
+  McpIssueSearchResultDto,
   McpLinkResultDto,
   McpUnlinkResultDto,
   McpUpdatedDocResponseDto,
@@ -68,17 +81,22 @@ import {
 import {
   GetMcpContextUseCase,
   McpActor,
+  McpAddBacklogItemCommentUseCase,
   McpAddCommentUseCase,
   McpCreateBacklogItemUseCase,
   McpCreateDocUseCase,
   McpCreateIssueUseCase,
+  McpDeleteBacklogItemCommentUseCase,
+  McpDeleteBacklogItemUseCase,
   McpDeleteCommentUseCase,
   McpDeleteIssueUseCase,
+  McpGetBacklogItemUseCase,
   McpGetBugStatsUseCase,
   McpGetCycleBurndownUseCase,
   McpGetIssueUseCase,
   McpGetTeamVelocityUseCase,
   McpLinkIssuesUseCase,
+  McpListBacklogItemCommentsUseCase,
   McpListBacklogItemsUseCase,
   McpListCommentsUseCase,
   McpListCyclesUseCase,
@@ -86,6 +104,8 @@ import {
   McpSearchIssuesUseCase,
   McpSetStatusUseCase,
   McpUnlinkIssuesUseCase,
+  McpUpdateBacklogItemCommentUseCase,
+  McpUpdateBacklogItemUseCase,
   McpUpdateCommentUseCase,
   McpUpdateDocUseCase,
   McpUpdateIssueUseCase,
@@ -101,6 +121,7 @@ import {
   ISSUE_READS_WITH_TEAM_NAME,
   ReadRequirement,
 } from './mcp-scope';
+import { pageOf } from './mcp-paging';
 
 /** Version advertised to the client during the MCP handshake. */
 const SERVER_VERSION = '1.0.0';
@@ -199,6 +220,14 @@ function gatedDelete<T>(
   );
 }
 
+/** The `page` argument every long read takes — nothing is cut, a long reply pages. */
+const pageArg = z
+  .number()
+  .int()
+  .min(1)
+  .optional()
+  .describe('Page of a long reply (default 1). Nothing is truncated — the reply ends by saying when there is a next page.');
+
 /** The error-handling wrapper each `register*` is handed. */
 type Run = <T>(
   call: (actor: McpActor) => Promise<Result<T>>,
@@ -251,6 +280,13 @@ export class McpServerFactory {
      * would hand every MCP key the write reach of an admin.
      */
     private readonly permissions: PermissionResolver,
+    private readonly getBacklogItem: McpGetBacklogItemUseCase,
+    private readonly updateBacklogItem: McpUpdateBacklogItemUseCase,
+    private readonly deleteBacklogItem: McpDeleteBacklogItemUseCase,
+    private readonly listBacklogItemComments: McpListBacklogItemCommentsUseCase,
+    private readonly addBacklogItemComment: McpAddBacklogItemCommentUseCase,
+    private readonly updateBacklogItemComment: McpUpdateBacklogItemCommentUseCase,
+    private readonly deleteBacklogItemComment: McpDeleteBacklogItemCommentUseCase,
     config: ConfigService,
   ) {
     this.appUrl = (config.get<string>('APP_BASE_URL') ?? 'http://localhost:3001').replace(/\/$/, '');
@@ -294,6 +330,13 @@ export class McpServerFactory {
     this.registerDeleteComment(server, run);
     this.registerCreateBacklogItem(server, run);
     this.registerListBacklogItems(server, run);
+    this.registerGetBacklogItem(server, run);
+    this.registerUpdateBacklogItem(server, run);
+    this.registerDeleteBacklogItem(server, run);
+    this.registerListBacklogItemComments(server, run);
+    this.registerAddBacklogItemComment(server, run);
+    this.registerUpdateBacklogItemComment(server, run);
+    this.registerDeleteBacklogItemComment(server, run);
     this.registerCreateDoc(server, run);
     this.registerUpdateDoc(server, run);
     this.registerLinkIssues(server, run);
@@ -347,8 +390,9 @@ export class McpServerFactory {
           'instead whenever the file is on disk — this tool carries the whole file through the ' +
           'conversation, which is slow, costly, and caps out around 7MB. This one is for the case ' +
           'where you already hold the bytes and there is no shell. Uploading does NOT attach ' +
-          'anything: pass the returned URL to `update_issue` (`attachments`, for a bug) or ' +
-          '`add_comment` (`images`) to make it show up. Accepted: images, video, PDF, Office ' +
+          'anything: pass the returned URL to `update_issue` (`attachments`, for a bug), ' +
+          '`add_comment` (`images`) or `create_backlog_item`/`update_backlog_item` (`images`) to ' +
+          'make it show up. Accepted: images, video, PDF, Office ' +
           'documents, csv/txt/md.',
         inputSchema: {
           name: z
@@ -381,7 +425,12 @@ export class McpServerFactory {
    * body, so every byte is read into the assistant's context on the way past —
    * a real screenshot can cost more context than the conversation it belongs to,
    * and past ~7MB it does not fit at all. This hands back a URL instead: one
-   * `curl -F` sends the file straight from disk to storage.
+   * `curl` sends the file straight from disk to storage.
+   *
+   * With `size` it is a URL signed by the storage provider itself, so a recording
+   * skips the CDN in front of the API (which 413s any body over ~100MB). The
+   * description leans hard on passing it — an assistant left to choose sends the
+   * bare name, and then a long screen capture fails for no reason it can see.
    *
    * The reply is a command, not a description of one. An assistant asked to
    * "POST multipart" invents the field name; given the line to run, it runs it.
@@ -396,9 +445,14 @@ export class McpServerFactory {
           'Prefer this over `upload_file` for anything real — a screenshot, a recording, a log. It ' +
           'returns a short-lived URL you upload to with one shell command, so the file goes from ' +
           'disk to storage without passing through the conversation (which is what makes ' +
-          '`upload_file` lossy for big or high-resolution files). Run the returned `curl` line; it ' +
-          'replies with JSON whose `url` is the stored file. Uploading does NOT attach anything: ' +
-          'pass that `url` to `update_issue` (`attachments`, for a bug) or `add_comment` (`images`).',
+          '`upload_file` lossy for big or high-resolution files). ALWAYS pass `name` and `size` ' +
+          '(exact bytes: `wc -c < file`): the URL then goes straight to storage, so videos up to ' +
+          'the workspace’s video limit (as high as 2000MB) upload in one go. Without `size` the ' +
+          'upload goes through the API, which a proxy caps at ~100MB. Run the returned `curl` line ' +
+          'unchanged apart from the path; it prints the stored file’s `url` (or replies with JSON ' +
+          'carrying it). Uploading does NOT attach anything: ' +
+          'pass that `url` to `update_issue` (`attachments`, for a bug), `add_comment` (`images`) or ' +
+          '`create_backlog_item`/`update_backlog_item` (`images`).',
         // NOT read-only, despite returning only a URL: it mints a short-lived
         // upload credential, is gated on `upload.create`, and a read-only key
         // is refused it. Advertising `readOnlyHint` here told clients a write
@@ -411,20 +465,36 @@ export class McpServerFactory {
           name: z
             .string()
             .optional()
-            .describe('The file you are about to send — used to write the example command'),
+            .describe('The file you are about to send, WITH its extension (demo.mp4) — the extension sets its type'),
+          size: z
+            .number()
+            .int()
+            .positive()
+            .max(MCP_DIRECT_UPLOAD_MAX_BYTES)
+            .optional()
+            .describe('Exact size in bytes (`wc -c < file`). Pass it — it lifts the ~100MB proxy limit'),
         },
       },
       (dto) =>
         run<McpUploadUrlDto>(
           (actor) =>
             gated(actor, Permission.UPLOAD_CREATE, this.permissions, () =>
-              this.createUploadUrl.execute({ actor, dto, baseUrl: apiUrl }),
+              this.createUploadUrl.execute({ actor, dto, baseUrl: apiUrl, apiBase: apiRootOf(apiUrl) }),
             ),
           (t) =>
-            `Upload URL ready (valid ${Math.round(t.expiresInSeconds / 60)} minutes, up to ` +
-            `${describeSize(t.maxBytes)}). Run:\n\n  ${t.curl}\n\n` +
-            'Replace the path with the real file. The reply is JSON — take its `url` and attach it ' +
-            'with update_issue `attachments` or add_comment `images`. Nothing is attached until you do.',
+            t.url
+              ? `Direct upload URL ready (valid ${Math.round(t.expiresInSeconds / 60)} minutes, ` +
+                `straight to storage). Run:\n\n  ${t.curl}\n\n` +
+                'Replace the path with the real file — it must be exactly the `size` you gave, or ' +
+                `storage answers 403. On success it prints the file's URL:\n\n  ${t.url}\n\n` +
+                'Attach that with update_issue `attachments` or add_comment `images`. Nothing is ' +
+                'attached until you do.'
+              : `Upload URL ready (valid ${Math.round(t.expiresInSeconds / 60)} minutes, up to ` +
+                `${describeSize(t.maxBytes)}, though a proxy refuses bodies over ~100MB — pass ` +
+                '`size` for bigger files). Run:\n\n  ' +
+                `${t.curl}\n\n` +
+                'Replace the path with the real file. The reply is JSON — take its `url` and attach it ' +
+                'with update_issue `attachments` or add_comment `images`. Nothing is attached until you do.',
         ),
     );
   }
@@ -456,17 +526,20 @@ export class McpServerFactory {
             .string()
             .optional()
             .describe('Backlog item ref (e.g. RM-6) or id — returns the tickets linked to it'),
-          limit: z.number().int().min(1).max(50).optional().describe('Default 20'),
+          limit: z.number().int().min(1).max(100).optional().describe('Issues per page — default 50, max 100'),
+          page: z
+            .number()
+            .int()
+            .min(1)
+            .optional()
+            .describe('Page of the results (default 1) — the reply says how many pages there are'),
         },
         annotations: { readOnlyHint: true },
       },
       (dto) =>
-        run<McpIssueResponseDto[]>(
+        run<McpIssueSearchResultDto>(
           (actor) => gatedRead(actor, this.permissions, [...ISSUE_READS_WITH_TEAM_NAME], () => this.searchIssues.execute({ actor, dto })),
-          (issues) =>
-            issues.length
-              ? `${issues.length} issue(s):\n\n${issues.map((i) => this.describeIssue(i)).join('\n\n')}`
-              : 'No matching issues.',
+          (r) => this.describeSearch(r, dto.limit ?? 50),
         ),
     );
   }
@@ -486,7 +559,7 @@ export class McpServerFactory {
         inputSchema: {
           kind: z.nativeEnum(IssueKind).describe('task = work to do, bug = a defect'),
           title: z.string().min(1),
-          description: z.string().optional().describe('Plain text or HTML'),
+          description: z.string().optional().describe('Markdown, HTML or plain text — line breaks are kept; ![alt](url) embeds an uploaded image'),
           team: z.string().optional().describe('Team name or id — must own this kind of issue'),
           status: z
             .string()
@@ -543,19 +616,20 @@ export class McpServerFactory {
         description:
           'Read a single task or bug by its reference — each team mints its own prefix, so refs look ' +
           'like "ENG-14" or "QC-8" (list_workspace shows each team) — or by id. Returns its status, team, ' +
-          'assignees, description, labels, its subtasks and recent comment excerpts (up to 1,000 ' +
-          'characters each; the total is ' +
-          'commentCount; use list_comments for the whole thread). Call this before update_issue or ' +
-          'delete_issue so you edit from the current state.',
+          'assignees, description, labels, attachments, EVERY subtask and EVERY comment in full — ' +
+          'nothing is truncated. A very long issue is split into pages; the reply ends by saying ' +
+          'so, and you pass `page` for the rest. Call this before update_issue or delete_issue so ' +
+          'you edit from the current state.',
         inputSchema: {
           issue: z.string().describe('Issue ref — the owning team’s prefix and number, e.g. ENG-14 or QC-8 — or id'),
+          page: pageArg,
         },
         annotations: { readOnlyHint: true },
       },
       (dto) =>
         run<McpIssueDetailResponseDto>(
           (actor) => gatedRead(actor, this.permissions, [...ISSUE_READS_WITH_TEAM_NAME], () => this.getIssue.execute({ actor, dto })),
-          (issue) => this.describeIssueDetail(issue),
+          (issue) => pageOf(this.describeIssueDetail(issue), 'get_issue', dto.page),
         ),
     );
   }
@@ -576,7 +650,13 @@ export class McpServerFactory {
         inputSchema: {
           issue: z.string().describe('Issue ref — the owning team’s prefix and number, e.g. ENG-14 or QC-8 — or id'),
           title: z.string().optional(),
-          description: z.string().optional().describe('Plain text or HTML — replaces the description'),
+          description: z
+            .string()
+            .optional()
+            .describe(
+              'Markdown, HTML or plain text — REPLACES the description; line breaks are kept and ' +
+                '![alt](url) embeds an uploaded image',
+            ),
           assignee: z
             .string()
             .optional()
@@ -673,10 +753,11 @@ export class McpServerFactory {
         description:
           'Read the full comment thread on a task or bug by its ref ("ENG-14") or id. Each line shows ' +
           'the comment id (pass it to update_comment/delete_comment), the author, when it was posted ' +
-          'and an excerpt of up to 1,000 characters; replies are shown indented under the comment ' +
-          'they answer.',
+          'and the whole body, with its images/videos as URLs; replies are shown indented under the ' +
+          'comment they answer. Every comment comes back — a long thread pages (`page`).',
         inputSchema: {
           issue: z.string().describe('Issue ref — the owning team’s prefix and number, e.g. ENG-14 or QC-8 — or id'),
+          page: pageArg,
         },
         annotations: { readOnlyHint: true },
       },
@@ -685,7 +766,11 @@ export class McpServerFactory {
           (actor) => gatedRead(actor, this.permissions, [ISSUE_READS], () => this.listComments.execute({ actor, dto })),
           (comments) =>
             comments.length
-              ? `${comments.length} comment(s):\n\n${this.describeComments(comments)}`
+              ? pageOf(
+                  `${comments.length} comment(s):\n\n${this.describeComments(comments)}`,
+                  'list_comments',
+                  dto.page,
+                )
               : 'No comments yet.',
         ),
     );
@@ -707,7 +792,7 @@ export class McpServerFactory {
           body: z
             .string()
             .min(1)
-            .describe('Comment text — Markdown, HTML or plain text. ```code``` and **bold** render.'),
+            .describe('Comment text — Markdown, HTML or plain text. ```code``` and **bold** render, line breaks are kept.'),
           replyTo: z.string().optional().describe('Comment id to reply to'),
           mentions: z
             .array(z.string())
@@ -716,7 +801,7 @@ export class McpServerFactory {
           images: z
             .array(z.string())
             .optional()
-            .describe('Image URLs from upload_file, shown under the comment'),
+            .describe('Image or video URLs from create_upload_url / upload_file, shown under the comment'),
         },
       },
       (dto) =>
@@ -740,7 +825,7 @@ export class McpServerFactory {
         inputSchema: {
           issue: z.string().describe('Issue ref — the owning team’s prefix and number, e.g. ENG-14 or QC-8 — or id'),
           comment: z.string().describe('Comment id to edit'),
-          body: z.string().optional().describe('New body — Markdown, HTML or plain text'),
+          body: z.string().optional().describe('New body — Markdown, HTML or plain text; line breaks are kept'),
           mentions: z
             .array(z.string())
             .optional()
@@ -748,7 +833,7 @@ export class McpServerFactory {
           images: z
             .array(z.string())
             .optional()
-            .describe('Image URLs — REPLACES the comment’s images ([] clears)'),
+            .describe('Image/video URLs — REPLACES the comment’s media ([] clears)'),
         },
       },
       (dto) =>
@@ -792,11 +877,11 @@ export class McpServerFactory {
         description:
           'Add an item to a product roadmap backlog (an opportunity or idea, not delivery work). ' +
           'Roadmap and column accept titles ("Now", "Next"). RICE inputs are scored 1–5 and default ' +
-          'to 3. Omit `roadmap` when the workspace only has one.',
+          'to 3. Omit `roadmap` when the workspace only has one. `assignee` sets who owns it.',
         inputSchema: {
           title: z.string().min(1),
           roadmap: z.string().optional().describe('Roadmap title or id'),
-          description: z.string().optional(),
+          description: z.string().optional().describe('Markdown, HTML or plain text — line breaks are kept; ![alt](url) embeds an uploaded image'),
           phase: z.string().optional().describe('Column key or label — Now / Next / Later'),
           status: z.nativeEnum(RoadmapItemStatus).optional(),
           difficulty: z.nativeEnum(RoadmapDifficulty).optional(),
@@ -806,6 +891,14 @@ export class McpServerFactory {
           effort: z.number().min(1).max(5).optional(),
           startDate: z.string().optional().describe('YYYY-MM-DD'),
           endDate: z.string().optional().describe('YYYY-MM-DD'),
+          assignee: z
+            .string()
+            .optional()
+            .describe('Person name or email; several, comma-separated'),
+          images: z
+            .array(z.string())
+            .optional()
+            .describe('Image or video URLs from create_upload_url / upload_file — added to the description'),
         },
       },
       (dto) =>
@@ -830,9 +923,12 @@ export class McpServerFactory {
         description:
           'Browse the roadmap backlog — each item’s ref (RM-…), title, column, status and RICE score. ' +
           'Use it to pick an item to file a ticket under (create_issue `backlogItemId`) or to answer ' +
-          '"what’s on the roadmap". Pass `roadmap` to one board, or omit it to list them all.',
+          '"what’s on the roadmap". Pass `roadmap` to one board, or omit it to list them all. ' +
+          'No descriptions here — get_backlog_item reads one item in full. Every item comes back; ' +
+          'a long backlog pages (`page`).',
         inputSchema: {
           roadmap: z.string().optional().describe('Roadmap title or id — omit to list every roadmap'),
+          page: pageArg,
         },
         annotations: { readOnlyHint: true },
       },
@@ -841,8 +937,239 @@ export class McpServerFactory {
           (actor) => gatedRead(actor, this.permissions, [Permission.ROADMAP_READ], () => this.listBacklogItems.execute({ actor, dto })),
           (items) =>
             items.length
-              ? `${items.length} backlog item(s):\n\n${items.map((i) => this.describeBacklogItem(i)).join('\n\n')}`
+              ? pageOf(
+                  `${items.length} backlog item(s):\n\n${items.map((i) => this.describeBacklogItem(i)).join('\n\n')}`,
+                  'list_backlog_items',
+                  dto.page,
+                )
               : 'No backlog items.',
+        ),
+    );
+  }
+
+  private registerGetBacklogItem(server: McpServer, run: Run): void {
+    registerTool<McpGetBacklogItemDto>(
+      server,
+      'get_backlog_item',
+      {
+        title: 'Read a roadmap backlog item',
+        description:
+          'Read one roadmap backlog item in full by its ref (RM-12) or id — description, column, ' +
+          'status, RICE inputs, dates, assignees, OKR, EVERY task/bug filed under it and EVERY ' +
+          'comment in full. The description comes back as the HTML the item page renders. Nothing ' +
+          'is truncated — a long item pages (`page`). Call this before update_backlog_item so you ' +
+          'edit from the current text.',
+        inputSchema: {
+          item: z.string().describe('Backlog item ref, e.g. RM-12, or id'),
+          page: pageArg,
+        },
+        annotations: { readOnlyHint: true },
+      },
+      (dto) =>
+        run<McpBacklogItemDetailDto>(
+          (actor) => gatedRead(actor, this.permissions, [Permission.ROADMAP_READ], () => this.getBacklogItem.execute({ actor, dto })),
+          (item) => pageOf(this.describeBacklogItemDetail(item), 'get_backlog_item', dto.page),
+        ),
+    );
+  }
+
+  private registerUpdateBacklogItem(server: McpServer, run: Run): void {
+    registerTool<McpUpdateBacklogItemDto>(
+      server,
+      'update_backlog_item',
+      {
+        title: 'Update a roadmap backlog item',
+        description:
+          'Patch a roadmap backlog item — only the fields you pass change. `description` REPLACES the ' +
+          'body (read it with get_backlog_item first to keep what is there); Markdown is converted ' +
+          'and line breaks are kept, so this is also how to reformat an item whose text ran ' +
+          'together. `images` are appended to the description. `phase` moves the item between ' +
+          'its roadmap’s columns (key or label); it cannot change roadmap. `assignee` REPLACES ' +
+          'the whole set of owners — include the current ones to keep them; "" clears.',
+        inputSchema: {
+          item: z.string().describe('Backlog item ref, e.g. RM-12, or id'),
+          title: z.string().min(1).optional(),
+          description: z
+            .string()
+            .optional()
+            .describe(
+              'Markdown, HTML or plain text — REPLACES the description; line breaks are kept and ' +
+                '![alt](url) embeds an uploaded image',
+            ),
+          images: z
+            .array(z.string())
+            .optional()
+            .describe('Image or video URLs from create_upload_url / upload_file — appended to the description'),
+          phase: z.string().optional().describe('Column key or label — Now / Next / Later'),
+          status: z.nativeEnum(RoadmapItemStatus).optional(),
+          difficulty: z.nativeEnum(RoadmapDifficulty).optional(),
+          reach: z.number().min(1).max(5).optional(),
+          impact: z.number().min(1).max(5).optional(),
+          confidence: z.number().min(1).max(5).optional(),
+          effort: z.number().min(1).max(5).optional(),
+          startDate: z.string().optional().describe("YYYY-MM-DD; '' clears"),
+          endDate: z.string().optional().describe("YYYY-MM-DD; '' clears"),
+          assignee: z
+            .string()
+            .optional()
+            .describe('Names/emails, comma-separated — REPLACES the whole set; "" unassigns everyone'),
+        },
+      },
+      (dto) =>
+        run<McpBacklogItemDetailDto>(
+          (actor) => gated(actor, Permission.ROADMAP_WRITE, this.permissions, () => this.updateBacklogItem.execute({ actor, dto })),
+          (item) =>
+            `Updated ${item.shortId} (${item.changed})\n\n${this.describeBacklogItemDetail(item, false)}`,
+        ),
+    );
+  }
+
+  private registerDeleteBacklogItem(server: McpServer, run: Run): void {
+    registerTool<McpDeleteBacklogItemDto>(
+      server,
+      'delete_backlog_item',
+      {
+        title: 'Delete a roadmap backlog item',
+        description:
+          'Permanently delete a roadmap backlog item by ref (RM-12) or id. This cannot be undone. ' +
+          'It is REFUSED while tasks/bugs are still filed under it — the reply lists them so you can ' +
+          'unlink them (update_issue with backlogItem "") or delete them first. Requires a key with ' +
+          'delete access.',
+        inputSchema: {
+          item: z.string().describe('Backlog item ref, e.g. RM-12, or id'),
+        },
+        annotations: { destructiveHint: true },
+      },
+      (dto) =>
+        run<McpDeletedBacklogItemDto>(
+          (actor) => gatedDelete(actor, Permission.ROADMAP_WRITE, this.permissions, () => this.deleteBacklogItem.execute({ actor, dto })),
+          (item) => `Deleted ${item.shortId || item.id} — ${item.title} (from ${item.roadmapTitle})`,
+        ),
+    );
+  }
+
+  private registerListBacklogItemComments(server: McpServer, run: Run): void {
+    registerTool<McpListBacklogItemCommentsDto>(
+      server,
+      'list_backlog_item_comments',
+      {
+        title: 'List a backlog item’s comments',
+        description:
+          'Read the full comment thread on a roadmap backlog item (RM-12). Each comment shows its id ' +
+          '(pass it to update/delete_backlog_item_comment), the author, the date and the whole body ' +
+          'with its images/videos as URLs; replies are indented under their root. Every comment ' +
+          'comes back — a long thread pages (`page`).',
+        inputSchema: {
+          item: z.string().describe('Backlog item ref, e.g. RM-12, or id'),
+          page: pageArg,
+        },
+        annotations: { readOnlyHint: true },
+      },
+      (dto) =>
+        run<McpCommentDto[]>(
+          (actor) => gatedRead(actor, this.permissions, [Permission.ROADMAP_READ], () => this.listBacklogItemComments.execute({ actor, dto })),
+          (comments) =>
+            comments.length
+              ? pageOf(
+                  `${comments.length} comment(s):\n\n${this.describeComments(comments)}`,
+                  'list_backlog_item_comments',
+                  dto.page,
+                )
+              : 'No comments yet.',
+        ),
+    );
+  }
+
+  private registerAddBacklogItemComment(server: McpServer, run: Run): void {
+    registerTool<McpAddBacklogItemCommentDto>(
+      server,
+      'add_backlog_item_comment',
+      {
+        title: 'Comment on a backlog item',
+        description:
+          'Post a comment on a roadmap backlog item (RM-12) — the same thread its item page shows. ' +
+          'Set `replyTo` to a comment id to reply. `mentions` takes people by name or email; they ' +
+          'are pinged, so write the @name in the body AND list them here.',
+        inputSchema: {
+          item: z.string().describe('Backlog item ref, e.g. RM-12, or id'),
+          body: z
+            .string()
+            .min(1)
+            .describe('Comment text — Markdown, HTML or plain text. ```code``` and **bold** render, line breaks are kept.'),
+          replyTo: z.string().optional().describe('Comment id to reply to'),
+          mentions: z
+            .array(z.string())
+            .optional()
+            .describe('People to notify, by name or email'),
+          images: z
+            .array(z.string())
+            .optional()
+            .describe('Image or video URLs from create_upload_url / upload_file, shown under the comment'),
+        },
+      },
+      (dto) =>
+        run<McpBacklogItemCommentResultDto>(
+          (actor) => gated(actor, Permission.COMMENT_WRITE, this.permissions, () => this.addBacklogItemComment.execute({ actor, dto })),
+          (c) => `Commented on ${c.itemShortId} [${c.id}]\n\n${this.url(c.link)}`,
+        ),
+    );
+  }
+
+  private registerUpdateBacklogItemComment(server: McpServer, run: Run): void {
+    registerTool<McpUpdateBacklogItemCommentDto>(
+      server,
+      'update_backlog_item_comment',
+      {
+        title: 'Edit a backlog item comment',
+        description:
+          'Edit a comment on a roadmap backlog item by its id (from list_backlog_item_comments or ' +
+          'get_backlog_item). Only its author, or an admin/product key owner, may edit it. ' +
+          '`mentions` and `images` REPLACE their sets; omit them to leave them unchanged.',
+        inputSchema: {
+          item: z.string().describe('Backlog item ref, e.g. RM-12, or id'),
+          comment: z.string().describe('Comment id to edit'),
+          body: z.string().optional().describe('New body — Markdown, HTML or plain text; line breaks are kept'),
+          mentions: z
+            .array(z.string())
+            .optional()
+            .describe('Names/emails — REPLACES the mention set ([] clears)'),
+          images: z
+            .array(z.string())
+            .optional()
+            .describe('Image/video URLs — REPLACES the comment’s media ([] clears)'),
+        },
+      },
+      (dto) =>
+        run<McpBacklogItemCommentResultDto>(
+          (actor) => gated(actor, Permission.COMMENT_WRITE, this.permissions, () => this.updateBacklogItemComment.execute({ actor, dto })),
+          (c) => `Updated comment on ${c.itemShortId}\n\n${this.url(c.link)}`,
+        ),
+    );
+  }
+
+  private registerDeleteBacklogItemComment(server: McpServer, run: Run): void {
+    registerTool<McpDeleteBacklogItemCommentDto>(
+      server,
+      'delete_backlog_item_comment',
+      {
+        title: 'Delete a backlog item comment',
+        description:
+          'Permanently delete a comment on a roadmap backlog item by its id. This cannot be undone. ' +
+          'Only its author, or an admin/product key owner, may delete it. Requires a key with ' +
+          'delete access.',
+        inputSchema: {
+          item: z.string().describe('Backlog item ref, e.g. RM-12, or id'),
+          comment: z.string().describe('Comment id to delete'),
+        },
+        annotations: { destructiveHint: true },
+      },
+      (dto) =>
+        run<McpDeletedBacklogItemCommentDto>(
+          (actor) =>
+            gatedDelete(actor, Permission.COMMENT_WRITE, this.permissions, () =>
+              this.deleteBacklogItemComment.execute({ actor, dto }),
+            ),
+          (c) => `Deleted comment on ${c.itemShortId}`,
         ),
     );
   }
@@ -1162,9 +1489,7 @@ export class McpServerFactory {
     const subtasks = i.subtaskCount
       ? [
           '',
-          i.subtasks.length < i.subtaskCount
-            ? `Subtasks (showing ${i.subtasks.length} of ${i.subtaskCount}):`
-            : `Subtasks (${i.subtaskCount}):`,
+          `Subtasks (${i.subtaskCount}):`,
           ...i.subtasks.map((s) => `  ${s.shortId} · ${s.title} · ${s.status}`),
         ]
       : ['', 'No subtasks.'];
@@ -1182,9 +1507,7 @@ export class McpServerFactory {
     const comments = i.commentCount
       ? [
           '',
-          i.comments.length < i.commentCount
-            ? `Comments (latest ${i.comments.length} of ${i.commentCount} — list_comments for all):`
-            : `Comments (${i.commentCount}):`,
+          `Comments (${i.commentCount}):`,
           ...this.describeComments(i.comments).split('\n'),
         ]
       : ['', 'No comments.'];
@@ -1193,18 +1516,41 @@ export class McpServerFactory {
     );
   }
 
-  /** A comment thread as text — replies indented one level under their root. */
+  /** A comment thread as text — replies indented one level under their root.
+   *  The whole body, every line of it indented, then the media under it. */
   private describeComments(comments: McpCommentDto[]): string {
     return comments
       .map((c) => {
         const indent = c.parentId ? '    ↳ ' : '  ';
+        const pad = ' '.repeat(indent.length + 2);
         const when = c.createdAt ? new Date(c.createdAt).toISOString().slice(0, 10) : '';
-        return (
-          `${indent}[${c.id}] ${c.authorName}${when ? ` · ${when}` : ''}` +
-          (c.excerpt ? `\n${indent}  ${c.excerpt}` : '')
-        );
+        const lines = [
+          ...(c.body ? c.body.split('\n') : []),
+          ...c.images.map((url) => `[attached: ${url}]`),
+        ];
+        return [
+          `${indent}[${c.id}] ${c.authorName}${when ? ` · ${when}` : ''}`,
+          ...lines.map((line) => (line ? `${pad}${line}` : '')),
+        ].join('\n');
       })
       .join('\n');
+  }
+
+  /** One page of search results, saying where it sits in the whole match. */
+  private describeSearch(r: McpIssueSearchResultDto, limit: number): string {
+    if (!r.total) return 'No matching issues.';
+    if (!r.issues.length) {
+      return `There is no page ${r.page} — ${r.total} issue(s) match, ${r.pageCount} page(s).`;
+    }
+    const from = (r.page - 1) * limit + 1;
+    const to = from + r.issues.length - 1;
+    const where =
+      r.pageCount > 1
+        ? `Issues ${from}–${to} of ${r.total} (page ${r.page} of ${r.pageCount})`
+        : `${r.total} issue(s)`;
+    const more =
+      r.page < r.pageCount ? `\n\n— More: call search_issues again with page: ${r.page + 1}. —` : '';
+    return `${where}:\n\n${r.issues.map((i) => this.describeIssue(i)).join('\n\n')}${more}`;
   }
 
   private describeIssue(i: McpIssueResponseDto): string {
@@ -1221,6 +1567,43 @@ export class McpServerFactory {
     return [
       `${i.shortId} · ${i.title}`,
       `  ${i.roadmapTitle} → ${i.phase} · ${i.status} · RICE ${i.riceScore}`,
+      `  ${this.url(i.link)}`,
+    ].join('\n');
+  }
+
+  /** `related` = false for a write's echo, which never loads tickets or comments —
+   *  printing "No tickets" there would state something that was never checked. */
+  private describeBacklogItemDetail(i: McpBacklogItemDetailDto, related = true): string {
+    const facts = [
+      `${i.shortId} · ${i.title}`,
+      `  ${i.roadmapTitle} → ${i.phaseLabel} · ${i.status} · ${i.difficulty}`,
+      `  RICE ${i.riceScore} (reach ${i.reach} · impact ${i.impact} · confidence ` +
+        `${i.confidence} · effort ${i.effort})`,
+      i.startDate || i.endDate ? `  dates: ${i.startDate || '?'} → ${i.endDate || '?'}` : '',
+      i.assigneeNames.length ? `  assignees: ${i.assigneeNames.join(', ')}` : '',
+      i.okrLabel ? `  OKR: ${i.okrLabel}` : '',
+      i.createdByName ? `  added by ${i.createdByName}` : '',
+    ].filter(Boolean);
+    const tickets = i.tickets.length
+      ? [
+          '',
+          `Tickets filed under it (${i.tickets.length}):`,
+          ...i.tickets.map(
+            (t) =>
+              `  ${t.shortId} · ${t.title} · ${t.kind} · ${t.teamName || 'no team'} · ${t.status}` +
+              (t.assigneeNames.length ? ` · ${t.assigneeNames.join(', ')}` : ''),
+          ),
+        ]
+      : ['', 'No tickets filed under it.'];
+    const comments = i.comments.length
+      ? ['', `Comments (${i.comments.length}):`, ...this.describeComments(i.comments).split('\n')]
+      : ['', 'No comments.'];
+    return [
+      ...facts,
+      '',
+      i.description || 'No description.',
+      ...(related ? [...tickets, ...comments] : []),
+      '',
       `  ${this.url(i.link)}`,
     ].join('\n');
   }

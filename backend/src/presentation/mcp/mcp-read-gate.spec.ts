@@ -74,6 +74,8 @@ const req = {
 const READ_ROUTES: [route: string, dep: DepName, call: (c: McpController) => Promise<unknown>][] = [
   ['GET /mcp/context', 'getContext', (c) => c.context(req)],
   ['GET /mcp/backlog-items', 'listBacklogItems', (c) => c.backlogItems(req, {} as never)],
+  ['GET /mcp/backlog-items/:item', 'getBacklogItem', (c) => c.backlogItem(req, 'RM-1')],
+  ['GET /mcp/backlog-items/:item/comments', 'listBacklogItemComments', (c) => c.backlogItemComments(req, 'RM-1')],
   ['GET /mcp/cycles', 'listCycles', (c) => c.cycles(req, {} as never)],
   ['GET /mcp/cycles/:cycle/burndown', 'cycleBurndown', (c) => c.cycleBurndownRoute(req, 'C1', 'Eng')],
   ['GET /mcp/velocity', 'velocity', (c) => c.velocityRoute(req, {} as never)],

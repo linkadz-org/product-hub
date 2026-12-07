@@ -82,6 +82,8 @@ const READ_TOOLS: [tool: string, useCase: string, args: unknown][] = [
   ['get_issue', 'getIssue', { issue: 'ENG-1' }],
   ['list_comments', 'listComments', { issue: 'ENG-1' }],
   ['list_backlog_items', 'listBacklogItems', {}],
+  ['get_backlog_item', 'getBacklogItem', { item: 'RM-1' }],
+  ['list_backlog_item_comments', 'listBacklogItemComments', { item: 'RM-1' }],
   ['list_links', 'listLinks', { issue: 'ENG-1' }],
   ['list_cycles', 'listCycles', { team: 'Eng' }],
   ['get_cycle_burndown', 'cycleBurndown', { team: 'Eng', cycle: 'C1' }],
@@ -103,6 +105,9 @@ const WRITE_TOOLS: [tool: string, useCase: string][] = [
   ['add_comment', 'addComment'],
   ['update_comment', 'updateComment'],
   ['create_backlog_item', 'createBacklogItem'],
+  ['update_backlog_item', 'updateBacklogItem'],
+  ['add_backlog_item_comment', 'addBacklogItemComment'],
+  ['update_backlog_item_comment', 'updateBacklogItemComment'],
   ['create_doc', 'createDoc'],
   ['update_doc', 'updateDoc'],
   ['link_issues', 'linkIssues'],
@@ -122,6 +127,8 @@ const WRITE_TOOLS: [tool: string, useCase: string][] = [
 const DELETE_TOOLS: [tool: string, useCase: string][] = [
   ['delete_issue', 'deleteIssue'],
   ['delete_comment', 'deleteComment'],
+  ['delete_backlog_item', 'deleteBacklogItem'],
+  ['delete_backlog_item_comment', 'deleteBacklogItemComment'],
   ['unlink_issues', 'unlinkIssues'],
 ];
 
