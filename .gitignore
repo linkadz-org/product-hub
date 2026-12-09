@@ -69,6 +69,7 @@ cursor
 /design/
 /docs/*
 !/docs/images/
+!/docs/superpowers/
 /features/
 /enhancement/
 /fixes/
