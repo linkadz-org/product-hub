@@ -301,6 +301,8 @@ an account.
 
 ## Phases (five, agreed 2026-12-09) and what Lucas sees at each stop
 
+All five phases are built on one branch, `feat/ai-gateway` (Lucas, 2026-12-09); each phase stops for Lucas to see the result before the next starts on the same branch.
+
 | Phase | Scope | Lucas sees | Stop |
 |---|---|---|---|
 | **P1** (~1 wk) | Gateway skeleton (1 replica), AI key kind, `secretBox`, Lucas's own Anthropic account added by script, pass-through, metering, `ai_requests` + `ai_usage_daily`, hook (copy-paste) + `POST /v1/ai/sessions`, issue AI-cost block. Verify the session-id hypothesis first. AI-key minting temporarily gated on `apikey.manage`. | His own Claude Code through `team-ai…`; "AI cost: $x" on a real ENG ticket. | **Yes** |
