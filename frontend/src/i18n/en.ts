@@ -658,6 +658,14 @@ export const en = {
   'roadmaps.timelineMode': 'Timeline view',
   'roadmaps.timelineGantt': 'Gantt',
   'roadmaps.timelineCalendar': 'Calendar',
+  'roadmaps.sortEndDate': 'Sort by end date',
+  'roadmaps.sortEndDateInOrder': 'Already in end date order',
+  'roadmaps.sortEndDateTitle': 'Sort by end date?',
+  'roadmaps.sortEndDateBody':
+    'The {count} backlog items on this timeline will be rearranged so the earliest end date is at the top. Items with no end date set go last. Linked tasks and bugs keep their order under each item.',
+  'roadmaps.sortEndDateShared':
+    'This changes the saved order for everyone, on the board and any shared link too. It can’t be undone in one step.',
+  'roadmaps.sortEndDateConfirm': 'Rearrange',
   /** The board filtered down to nothing. Separate from the sprint-scope empty
    *  state because the way out is different: drop the filter, not the sprint. */
   'roadmaps.filteredEmpty': 'No items match these filters',
