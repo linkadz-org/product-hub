@@ -13,6 +13,8 @@ export interface UserDoc {
   // Tenant-scoped role key — not the fixed `Role` enum. See UserProps.
   role: string;
   avatarUrl: string | null;
+  expertise: string[];
+  profileNote: string;
   isActive: boolean;
   inboxSeenAt: Date | null;
   lastActiveAt: Date | null;
@@ -76,6 +78,9 @@ export const UserSchema = new Schema<UserDoc>(
     isActive: { type: Boolean, default: true },
     // Avatar image URL from cloud storage; null (the default) shows initials.
     avatarUrl: { type: String, default: null },
+    // Absent on accounts that predate them and read as empty — no backfill.
+    expertise: { type: [String], default: [] },
+    profileNote: { type: String, default: '' },
     inboxSeenAt: { type: Date, default: null },
     // Last time this account made an authenticated request ("last online" in
     // Settings → People). Written *only* by `touchLastActive`, never by a normal

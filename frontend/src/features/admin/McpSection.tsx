@@ -53,6 +53,7 @@ const ENTITY_ICON: Record<McpEntity, IconName> = {
   [McpEntity.BACKLOG_ITEM]: 'roadmap',
   [McpEntity.DOC]: 'docs',
   [McpEntity.COMMENT]: 'comment',
+  [McpEntity.MEMBER]: 'people',
 };
 
 /** The verb a history row leads with, read from the event's `tool`. Robots now

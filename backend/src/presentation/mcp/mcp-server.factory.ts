@@ -36,6 +36,7 @@ import {
   McpUpdateCommentDto,
   McpUpdateDocDto,
   McpUpdateIssueDto,
+  McpUpdateMemberProfileDto,
   McpUploadFileDto,
   McpCreateUploadUrlDto,
   MCP_DIRECT_UPLOAD_MAX_BYTES,
@@ -64,6 +65,7 @@ import {
   McpIssueResponseDto,
   McpIssueSearchResultDto,
   McpLinkResultDto,
+  McpMemberDto,
   McpUnlinkResultDto,
   McpUpdatedDocResponseDto,
   McpUploadedFileDto,
@@ -109,6 +111,8 @@ import {
   McpUpdateCommentUseCase,
   McpUpdateDocUseCase,
   McpUpdateIssueUseCase,
+  McpListMembersUseCase,
+  McpUpdateMemberProfileUseCase,
   McpUploadFileUseCase,
   McpCreateUploadUrlUseCase,
 } from '@application/mcp/use-cases';
@@ -121,6 +125,11 @@ import {
   ISSUE_READS_WITH_TEAM_NAME,
   ReadRequirement,
 } from './mcp-scope';
+import {
+  MAX_EXPERTISE,
+  MAX_EXPERTISE_LENGTH,
+  MAX_PROFILE_NOTE_LENGTH,
+} from '@application/users/dtos/update-user-profile.dto';
 import { pageOf } from './mcp-paging';
 
 /** Version advertised to the client during the MCP handshake. */
@@ -287,6 +296,8 @@ export class McpServerFactory {
     private readonly addBacklogItemComment: McpAddBacklogItemCommentUseCase,
     private readonly updateBacklogItemComment: McpUpdateBacklogItemCommentUseCase,
     private readonly deleteBacklogItemComment: McpDeleteBacklogItemCommentUseCase,
+    private readonly listMembers: McpListMembersUseCase,
+    private readonly updateMemberProfile: McpUpdateMemberProfileUseCase,
     config: ConfigService,
   ) {
     this.appUrl = (config.get<string>('APP_BASE_URL') ?? 'http://localhost:3001').replace(/\/$/, '');
@@ -316,6 +327,8 @@ export class McpServerFactory {
     };
 
     this.registerListWorkspace(server, run);
+    this.registerListMembers(server, run);
+    this.registerUpdateMemberProfile(server, run);
     this.registerCreateUploadUrl(server, run, holder.apiUrl);
     this.registerUploadFile(server, run, apiRootOf(holder.apiUrl));
     this.registerSearchIssues(server, run);
@@ -361,13 +374,73 @@ export class McpServerFactory {
         description:
           'Teams (with the exact status keys their boards accept), roadmaps (with their column keys) ' +
           'and the people who can be assigned. Call this before creating anything so you use real ' +
-          'names — bugs go to bug teams, tasks to task teams.',
+          'names — bugs go to bug teams, tasks to task teams. For who is good at what, call list_members.',
         annotations: { readOnlyHint: true },
       },
       () =>
         run<McpContextResponseDto>(
           (actor) => gatedRead(actor, this.permissions, [], () => this.getContext.execute({ actor })),
           (ctx) => this.describeWorkspace(ctx),
+        ),
+    );
+  }
+
+  private registerListMembers(server: McpServer, run: Run): void {
+    registerTool<{ page?: number }>(
+      server,
+      'list_members',
+      {
+        title: 'List people and what they cover',
+        description:
+          'Everybody who can take work, with the areas each person covers and a note on their ' +
+          'strengths. Call this BEFORE dividing or assigning tasks, and match each task to the ' +
+          'person whose areas fit it. Someone with no areas set is unknown, not unsuitable — say so ' +
+          'instead of guessing. To see how much a person already has, use search_issues with ' +
+          '`assignee`. Suspended accounts are left out.',
+        inputSchema: { page: pageArg },
+        annotations: { readOnlyHint: true },
+      },
+      (dto) =>
+        run<McpMemberDto[]>(
+          (actor) => gatedRead(actor, this.permissions, [Permission.USER_READ], () => this.listMembers.execute({ actor })),
+          (members) =>
+            members.length
+              ? pageOf(members.map(describeMember).join('\n'), 'list_members', dto?.page)
+              : 'No active people in this workspace.',
+        ),
+    );
+  }
+
+  private registerUpdateMemberProfile(server: McpServer, run: Run): void {
+    registerTool<McpUpdateMemberProfileDto>(
+      server,
+      'update_member_profile',
+      {
+        title: 'Edit what a person covers',
+        description:
+          'Set the areas a person covers and/or the note on their strengths, as list_members shows ' +
+          'them. `expertise` REPLACES the whole list, so include the areas to keep; a field left out ' +
+          'is unchanged. Omit `person` to edit the key owner’s own profile; editing anybody else ' +
+          'needs "user.manage". Everyone in the workspace can read this, so keep it to working ' +
+          'strengths.',
+        inputSchema: {
+          person: z.string().optional().describe('Name, email or id — omit for the key owner'),
+          expertise: z
+            .array(z.string().max(MAX_EXPERTISE_LENGTH))
+            .max(MAX_EXPERTISE)
+            .optional()
+            .describe('Areas they cover, e.g. ["Budget", "Ad status"] — REPLACES the list; [] clears it'),
+          profileNote: z
+            .string()
+            .max(MAX_PROFILE_NOTE_LENGTH)
+            .optional()
+            .describe('Note on their strengths — an empty string clears it'),
+        },
+      },
+      (dto) =>
+        run<McpMemberDto>(
+          (actor) => gated(actor, Permission.USER_READ, this.permissions, () => this.updateMemberProfile.execute({ actor, dto })),
+          (member) => `Updated profile:\n${describeMember(member)}`,
         ),
     );
   }
@@ -1779,6 +1852,14 @@ interface ToolConfig {
   /** Zod shape — the SDK turns it into the JSON Schema the client is shown. */
   inputSchema?: Record<string, unknown>;
   annotations?: { readOnlyHint?: boolean; destructiveHint?: boolean };
+}
+
+/** One person as `list_members` prints them. Note lines are indented so a
+ *  multi-line note can't be mistaken for the next person. */
+function describeMember(m: McpMemberDto): string {
+  const areas = m.expertise.length ? m.expertise.join(', ') : '(none set)';
+  const note = m.profileNote ? `\n  Note: ${m.profileNote.replace(/\r?\n/g, '\n    ')}` : '';
+  return `- ${m.name} <${m.email}> [${m.role}]\n  Areas: ${areas}${note}`;
 }
 
 /** A byte count as a person reads it — "412 KB", "3.1 MB". */

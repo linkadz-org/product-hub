@@ -90,6 +90,9 @@ the two upload tools: storing bytes creates no workspace record, so the event is
   (`McpHttpController`). Session pinned via `mcp-session-id` header + the API key that opened
   it; `x-api-key` checked via `ApiKeyGuard` on **every** request so revoking a key kills its
   sessions immediately.
+- `GET /v1/mcp/members` (`list_members`: who covers what, read before dividing work; needs
+  `user.read`, leaves out suspended accounts) · `PATCH /v1/mcp/members/:person`
+  (`update_member_profile`: own profile, or anybody's with `user.manage`).
 - `GET /v1/mcp/context` — teams/statuses/roadmaps/people this key can file into.
 - Issues: `GET /mcp/issues` (search — also `?parent=` lists subtasks) · `POST /mcp/issues`
   (create; `parent` nests a subtask) · `GET /mcp/issues/:issue` (read one, with comments +

@@ -91,6 +91,7 @@ const DOMAIN_READ_ROUTES: [
   ['GET /mcp/backlog-items', 'listBacklogItems', 'roadmap.read', (c) => c.backlogItems(req, {} as never)],
   ['GET /mcp/backlog-items/:item', 'getBacklogItem', 'roadmap.read', (c) => c.backlogItem(req, 'RM-1')],
   ['GET /mcp/backlog-items/:item/comments', 'listBacklogItemComments', 'roadmap.read', (c) => c.backlogItemComments(req, 'RM-1')],
+  ['GET /mcp/members', 'listMembers', 'user.read', (c) => c.members(req)],
   ['GET /mcp/cycles', 'listCycles', 'cycle.read', (c) => c.cycles(req, {} as never)],
   ['GET /mcp/cycles/:cycle/burndown', 'cycleBurndown', 'cycle.read', (c) => c.cycleBurndownRoute(req, 'C1', 'Eng')],
   ['GET /mcp/velocity', 'velocity', 'cycle.read', (c) => c.velocityRoute(req, {} as never)],
@@ -429,6 +430,7 @@ const DOMAIN_READ_TOOLS: [tool: string, useCase: string, permission: string, arg
   ['get_cycle_burndown', 'cycleBurndown', 'cycle.read', { team: 'Eng', cycle: 'C1' }],
   ['get_team_velocity', 'velocity', 'cycle.read', { team: 'Eng' }],
   ['get_bug_stats', 'bugStats', 'issue.read.bug', {}],
+  ['list_members', 'listMembers', 'user.read', {}],
 ];
 
 describe('MCP tools — a read needs the domain permission, not just mcp.read', () => {

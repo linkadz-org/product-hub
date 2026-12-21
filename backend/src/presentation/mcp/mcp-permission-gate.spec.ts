@@ -78,6 +78,7 @@ async function callTool(
  *  own registry above, so it cannot fall behind `create()`. */
 const READ_TOOLS: [tool: string, useCase: string, args: unknown][] = [
   ['list_workspace', 'getContext', {}],
+  ['list_members', 'listMembers', {}],
   ['search_issues', 'searchIssues', { q: 'login' }],
   ['get_issue', 'getIssue', { issue: 'ENG-1' }],
   ['list_comments', 'listComments', { issue: 'ENG-1' }],
@@ -111,6 +112,7 @@ const WRITE_TOOLS: [tool: string, useCase: string][] = [
   ['create_doc', 'createDoc'],
   ['update_doc', 'updateDoc'],
   ['link_issues', 'linkIssues'],
+  ['update_member_profile', 'updateMemberProfile'],
 ];
 
 /**

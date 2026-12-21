@@ -9,6 +9,7 @@ export enum McpEntity {
   DOC = 'doc',
   COMMENT = 'comment',
   LINK = 'link',
+  MEMBER = 'member',
 }
 
 /**
@@ -33,6 +34,7 @@ export enum McpTool {
   UPDATE_DOC = 'update_doc',
   LINK_ISSUES = 'link_issues',
   UNLINK_ISSUES = 'unlink_issues',
+  UPDATE_MEMBER_PROFILE = 'update_member_profile',
 }
 
 /** Header the MCP server identifies itself with, e.g. `claude-code/1.2.3`. */

@@ -10,6 +10,8 @@ export class UserMapper {
       name: user.name,
       role: user.role,
       avatarUrl: user.avatarUrl ?? null,
+      expertise: user.expertise,
+      profileNote: user.profileNote,
       isActive: user.isActive,
       lastActiveAt: user.lastActiveAt ?? null,
       createdAt: user.createdAt,

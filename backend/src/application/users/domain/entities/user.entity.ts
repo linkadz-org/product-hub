@@ -23,6 +23,8 @@ export class UserEntity extends AggregateRoot<UserProps> {
       passwordHash: string;
       role?: string;
       avatarUrl?: string | null;
+      expertise?: string[];
+      profileNote?: string;
       /** Absent means active; see `UserProps.isActive`. */
       isActive?: boolean;
       inboxSeenAt?: Date | null;
@@ -58,6 +60,8 @@ export class UserEntity extends AggregateRoot<UserProps> {
           passwordHash: props.passwordHash,
           role: props.role || 'tester',
           avatarUrl: props.avatarUrl ?? null,
+          expertise: props.expertise ?? [],
+          profileNote: props.profileNote ?? '',
           isActive: props.isActive !== false,
           inboxSeenAt: props.inboxSeenAt ?? null,
           lastActiveAt: props.lastActiveAt ?? null,
@@ -97,6 +101,12 @@ export class UserEntity extends AggregateRoot<UserProps> {
   }
   get avatarUrl(): string | null | undefined {
     return this.props.avatarUrl;
+  }
+  get expertise(): string[] {
+    return this.props.expertise ?? [];
+  }
+  get profileNote(): string {
+    return this.props.profileNote ?? '';
   }
   get inboxSeenAt(): Date | null | undefined {
     return this.props.inboxSeenAt;
@@ -155,6 +165,28 @@ export class UserEntity extends AggregateRoot<UserProps> {
   setAvatar(url: string | null): void {
     const next = url?.trim();
     this.props.avatarUrl = next ? next : null;
+    this.touch();
+  }
+
+  /**
+   * Change the areas and/or the note. A field left out is kept. Areas are
+   * trimmed, blanks dropped, and a repeat in different case counts as a repeat.
+   */
+  updateProfile(changes: { expertise?: string[]; profileNote?: string }): void {
+    if (changes.expertise !== undefined) {
+      const seen = new Set<string>();
+      this.props.expertise = changes.expertise
+        .map((area) => area.trim())
+        .filter((area) => {
+          const key = area.toLowerCase();
+          if (!key || seen.has(key)) return false;
+          seen.add(key);
+          return true;
+        });
+    }
+    if (changes.profileNote !== undefined) {
+      this.props.profileNote = changes.profileNote.trim();
+    }
     this.touch();
   }
 

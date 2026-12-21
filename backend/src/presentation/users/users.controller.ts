@@ -9,6 +9,7 @@ import {
   Put,
   Query,
   BadRequestException,
+  ForbiddenException,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { AuthenticatedOnly, AuthUser, Requires } from '@core/decorators';
@@ -28,6 +29,8 @@ import {
   GetUserUseCase,
   UpdateUserUseCase,
   UpdateMyAvatarUseCase,
+  UpdateUserProfileUseCase,
+  PROFILE_NOT_YOURS,
   DeleteUserUseCase,
   ChangePasswordUseCase,
   ResetUserPasswordUseCase,
@@ -42,6 +45,7 @@ import { ChangePasswordDto } from '@application/users/dtos/change-password.dto';
 import { SetUserActiveDto } from '@application/users/dtos/set-user-active.dto';
 import { ResetPasswordDto } from '@application/users/dtos/reset-password.dto';
 import { UpdateAvatarDto } from '@application/users/dtos/update-avatar.dto';
+import { UpdateUserProfileDto } from '@application/users/dtos/update-user-profile.dto';
 import { ReplacePersonalStatusesDto } from '@application/users/dtos/personal-statuses.dto';
 import { UserResponseDto } from '@application/users/dtos/user.response.dto';
 import { TaskStatusConfig } from '@application/tasks/domain/enums/task.enums';
@@ -57,6 +61,7 @@ export class UsersController {
     private readonly getUser: GetUserUseCase,
     private readonly updateUser: UpdateUserUseCase,
     private readonly updateMyAvatar: UpdateMyAvatarUseCase,
+    private readonly updateUserProfile: UpdateUserProfileUseCase,
     private readonly deleteUser: DeleteUserUseCase,
     private readonly changePassword: ChangePasswordUseCase,
     private readonly resetUserPassword: ResetUserPasswordUseCase,
@@ -94,6 +99,17 @@ export class UsersController {
     });
     if (result.isFailure) throw new EntityNotFoundException(result.error as string);
     return UserMapper.toResponseDto(result.getValue());
+  }
+
+  // Self-service profile: the areas you cover and a note on your strengths.
+  @Put('me/profile')
+  @AuthenticatedOnly()
+  @ApiOperation({ summary: 'Edit the areas and note on your own profile' })
+  putMyProfile(
+    @AuthUser() auth: JwtPayload,
+    @Body() dto: UpdateUserProfileDto,
+  ): Promise<UserResponseDto> {
+    return this.saveProfile(auth, auth.userId, dto);
   }
 
   // Personal-board columns are private to each user. Both routes read the owner
@@ -257,6 +273,19 @@ export class UsersController {
     return UserMapper.toResponseDto(result.getValue());
   }
 
+  // Its own path, like `:id/active`: describing what somebody is good at is not
+  // a name/role change and grants nothing.
+  @Patch(':id/profile')
+  @Requires(Permission.USER_MANAGE)
+  @ApiOperation({ summary: "Edit the areas and note on another user's profile" })
+  updateProfile(
+    @AuthUser() auth: JwtPayload,
+    @Param('id') id: string,
+    @Body() dto: UpdateUserProfileDto,
+  ): Promise<UserResponseDto> {
+    return this.saveProfile(auth, id, dto);
+  }
+
   @Delete(':id')
   @Requires(Permission.USER_MANAGE)
   @ApiOperation({ summary: 'Delete a user' })
@@ -277,6 +306,25 @@ export class UsersController {
       throw new EntityNotFoundException(msg);
     }
     return { ok: true };
+  }
+
+  private async saveProfile(
+    auth: JwtPayload,
+    id: string,
+    dto: UpdateUserProfileDto,
+  ): Promise<UserResponseDto> {
+    const result = await this.updateUserProfile.execute({
+      id,
+      tenantId: auth.tenantId,
+      actorUserId: auth.userId,
+      dto,
+    });
+    if (result.isFailure) {
+      const msg = result.error as string;
+      if (msg === PROFILE_NOT_YOURS) throw new ForbiddenException(msg);
+      throw new EntityNotFoundException(msg);
+    }
+    return UserMapper.toResponseDto(result.getValue());
   }
 
   /**

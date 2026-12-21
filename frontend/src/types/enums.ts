@@ -239,6 +239,7 @@ export enum McpEntity {
   BACKLOG_ITEM = 'backlog-item',
   DOC = 'doc',
   COMMENT = 'comment',
+  MEMBER = 'member',
 }
 
 /** What an API key may do through MCP — a ceiling independent of the owner's

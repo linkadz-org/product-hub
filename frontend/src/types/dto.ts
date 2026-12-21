@@ -83,6 +83,10 @@ export interface UserDto {
   roleName?: string | null;
   /** Avatar image URL, or null/absent for the initials fallback. */
   avatarUrl?: string | null;
+  /** Areas this person covers — what work is divided by. */
+  expertise?: string[];
+  /** Free-text note on their strengths. */
+  profileNote?: string;
   /** False when the account is suspended: it cannot sign in and resolves no
    *  permission, while everything it authored stays intact and attributed.
    *  Absent means active — documents predating the field are not suspended. */
@@ -118,6 +122,8 @@ export interface MeDto {
   /** Tenant-scoped role key, not the fixed `Role` enum — see `UserDto.role`. */
   role: string;
   avatarUrl?: string | null;
+  expertise?: string[];
+  profileNote?: string;
   lastActiveAt?: string | null;
   createdAt: string;
   updatedAt: string;
