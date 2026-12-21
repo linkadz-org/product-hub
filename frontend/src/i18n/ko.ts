@@ -1172,6 +1172,8 @@ export const ko: Record<I18nKey, string> = {
   'people.confirmSuspend':
     '이 계정의 접근을 중지할까요? 즉시 접근이 차단되지만 작성한 내용은 모두 남습니다.',
   'people.suspendFailed': '처리하지 못했습니다. 다시 시도해 주세요.',
+  'people.editProfile': '프로필 편집',
+  'people.editProfileTitle': '{name}님의 프로필',
   'people.resetPassword': '비밀번호 재설정',
   'people.resetTitle': '{name}님의 비밀번호 재설정',
   'people.newPassword': '새 비밀번호',
@@ -1208,6 +1210,15 @@ export const ko: Record<I18nKey, string> = {
   'profile.accountMenu': '계정 메뉴',
   'profile.appearance': '화면 테마',
   'profile.logout': '로그아웃',
+  // What a person covers — read when dividing work (also over MCP)
+  'profile.expertiseTitle': '담당 분야',
+  'profile.expertise': '분야',
+  'profile.expertisePlaceholder': '분야를 입력하고 Enter (예: 예산)',
+  'profile.expertiseHint': '누가 어떤 작업을 맡을지 정할 때 사용됩니다. 워크스페이스의 모든 구성원이 볼 수 있습니다.',
+  'profile.expertiseTooLong': '분야는 각각 60자 이내로 입력하세요.',
+  'profile.note': '메모',
+  'profile.notePlaceholder': '가장 잘하는 일, 맡고 싶은 일…',
+  'profile.saveFailed': '프로필을 저장하지 못했습니다. 다시 시도해 주세요.',
   'profile.passwordHint': '로그인에 사용하는 비밀번호를 변경합니다.',
   // Avatar — pick/change/remove your photo (compressed in-browser before upload)
   'profile.addPhoto': '사진 추가',

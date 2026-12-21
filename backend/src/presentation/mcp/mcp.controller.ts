@@ -31,6 +31,7 @@ import {
   McpUpdateCommentDto,
   McpUpdateDocDto,
   McpUpdateIssueDto,
+  McpUpdateMemberProfileDto,
   McpUploadFileDto,
   McpCreateUploadUrlDto,
 } from '@application/mcp/dtos/mcp.dtos';
@@ -59,6 +60,7 @@ import {
   McpIssueResponseDto,
   McpIssueSearchResultDto,
   McpLinkResultDto,
+  McpMemberDto,
   McpUnlinkResultDto,
   McpUpdatedDocResponseDto,
   McpUploadedFileDto,
@@ -100,6 +102,8 @@ import {
   McpUpdateCommentUseCase,
   McpUpdateDocUseCase,
   McpUpdateIssueUseCase,
+  McpListMembersUseCase,
+  McpUpdateMemberProfileUseCase,
   McpUploadFileUseCase,
   McpCreateUploadUrlUseCase,
 } from '@application/mcp/use-cases';
@@ -229,6 +233,8 @@ export class McpController {
     private readonly addBacklogItemComment: McpAddBacklogItemCommentUseCase,
     private readonly updateBacklogItemComment: McpUpdateBacklogItemCommentUseCase,
     private readonly deleteBacklogItemComment: McpDeleteBacklogItemCommentUseCase,
+    private readonly listMembers: McpListMembersUseCase,
+    private readonly updateMemberProfile: McpUpdateMemberProfileUseCase,
   ) {}
 
   @Get('context')
@@ -237,6 +243,32 @@ export class McpController {
     const actor = actorOf(req);
     await guardRead(actor, this.permissions);
     const result = await this.getContext.execute({ actor });
+    if (result.isFailure) throw new ValidationException(result.error as string);
+    return result.getValue();
+  }
+
+  @Get('members')
+  @ApiOperation({ summary: 'Who covers what — read before dividing work (API key)' })
+  async members(@Req() req: McpRequest): Promise<McpMemberDto[]> {
+    const actor = actorOf(req);
+    await guardRead(actor, this.permissions, Permission.USER_READ);
+    const result = await this.listMembers.execute({ actor });
+    if (result.isFailure) throw new ValidationException(result.error as string);
+    return result.getValue();
+  }
+
+  @Patch('members/:person')
+  // `user.read` opens the route; whether this person is theirs to edit is the
+  // use-case's call — see `UpdateUserProfileUseCase`.
+  @ApiOperation({ summary: 'Edit the areas / note on a member’s profile (API key)' })
+  async editMember(
+    @Req() req: McpRequest,
+    @Param('person') person: string,
+    @Body() dto: McpUpdateMemberProfileDto,
+  ): Promise<McpMemberDto> {
+    const actor = actorOf(req);
+    await guardWrite(actor, Permission.USER_READ, this.permissions);
+    const result = await this.updateMemberProfile.execute({ actor, dto: { ...dto, person } });
     if (result.isFailure) throw new ValidationException(result.error as string);
     return result.getValue();
   }

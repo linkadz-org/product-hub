@@ -12,6 +12,7 @@ import { useUpdateMyAvatar } from '@/features/users/api';
 import { roleDisplayName } from '@/lib/roleLabel';
 import { t } from '@/i18n';
 import { ChangePasswordDialog } from '@/features/account/ChangePasswordDialog';
+import { MyExpertiseSection } from '@/features/account/MyExpertiseSection';
 import { AvatarCropDialog } from '@/features/account/AvatarCropDialog';
 
 /** A read-only field in the identity grid. */
@@ -158,6 +159,8 @@ export function MyProfilePage() {
             <DetailField label={t('people.role')} value={roleDisplayName(user.role, user.roleName)} />
           </dl>
         </section>
+
+        <MyExpertiseSection user={user} />
 
         {/* Language isn't here: it's a per-browser preference like the theme, and
             both live together in the profile menu (sidebar footer) so there's one

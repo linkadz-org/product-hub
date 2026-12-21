@@ -19,6 +19,7 @@ import {
   RoadmapDifficulty,
   RoadmapItemStatus,
 } from '@application/roadmaps/domain/enums/roadmap.enums';
+import { UpdateUserProfileDto } from '@application/users/dtos/update-user-profile.dto';
 
 /**
  * MCP request shapes. Every reference to another record accepts *either* an id
@@ -731,6 +732,15 @@ export class McpUpdateDocDto {
   @ValidateNested()
   @Type(() => McpAppendPageDto)
   appendPage?: McpAppendPageDto;
+}
+
+/** `expertise` / `profileNote` are the web form's own fields and limits. */
+export class McpUpdateMemberProfileDto extends UpdateUserProfileDto {
+  // Supplied by the REST `:person` path segment.
+  @ApiPropertyOptional({ description: 'Name, email or user id; omitted = the key owner' })
+  @IsOptional()
+  @IsString()
+  person?: string;
 }
 
 /** Lookup before creating, so an assistant can spot a duplicate itself. */

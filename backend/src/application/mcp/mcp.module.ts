@@ -9,6 +9,7 @@ import { ApplicationRoadmapsModule } from '@application/roadmaps/roadmaps.module
 import { ApplicationDocsModule } from '@application/docs/docs.module';
 import { ApplicationActivityModule } from '@application/activity/activity.module';
 import { ApplicationIssueLinksModule } from '@application/issue-links/issue-links.module';
+import { ApplicationUsersModule } from '@application/users/users.module';
 import { ApplicationCyclesModule } from '@application/cycles/cycles.module';
 import { ApplicationStorageModule } from '@application/storage/storage.module';
 import {
@@ -42,6 +43,8 @@ import {
   McpUpdateCommentUseCase,
   McpUpdateDocUseCase,
   McpUpdateIssueUseCase,
+  McpListMembersUseCase,
+  McpUpdateMemberProfileUseCase,
   McpUploadFileUseCase,
   McpCreateUploadUrlUseCase,
   McpRedeemUploadTicketUseCase,
@@ -79,6 +82,8 @@ const useCases = [
   McpGetCycleBurndownUseCase,
   McpGetTeamVelocityUseCase,
   McpGetBugStatsUseCase,
+  McpListMembersUseCase,
+  McpUpdateMemberProfileUseCase,
   McpUploadFileUseCase,
   McpCreateUploadUrlUseCase,
   McpRedeemUploadTicketUseCase,
@@ -107,6 +112,8 @@ const useCases = [
     // infrastructure vì ApplicationProjectsModule chỉ export use-case, không export
     // IProjectRepository.
     InfrastructureProjectsModule,
+    // update_member_profile saves through UpdateUserProfileUseCase, the web app's own.
+    ApplicationUsersModule,
     // upload_file đi qua UploadMediaUseCase — cùng use-case nút Upload trên web
     // gọi, nên file MCP gửi lên chịu đúng cấu hình storage và giới hạn dung lượng
     // của tenant, không có đường tắt riêng.

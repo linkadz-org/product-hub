@@ -14,6 +14,11 @@ export interface UserProps {
   /** Public URL of the user's avatar (stored in cloud storage), or null for the
    *  initials fallback. Set self-service via `PUT users/me/avatar`. */
   avatarUrl?: string | null;
+  /** The areas this person covers ("Budget", "Ad groups") — what work is divided
+   *  by. Optional, and absent means none set. */
+  expertise?: string[];
+  /** Free-text note on their strengths, shown beside `expertise`. */
+  profileNote?: string;
   /**
    * Whether this account may still sign in and resolve permissions.
    *

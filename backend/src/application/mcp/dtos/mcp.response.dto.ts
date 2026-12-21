@@ -46,6 +46,27 @@ export class McpPersonDto {
   email: string;
 }
 
+/** One person and what they cover — what work is divided by. */
+export class McpMemberDto {
+  @ApiProperty()
+  id: string;
+
+  @ApiProperty()
+  name: string;
+
+  @ApiProperty()
+  email: string;
+
+  @ApiProperty({ description: 'Role key' })
+  role: string;
+
+  @ApiProperty({ type: [String], description: 'Areas they cover; empty when none set' })
+  expertise: string[];
+
+  @ApiProperty({ description: 'Note on their strengths; empty when none set' })
+  profileNote: string;
+}
+
 /**
  * Everything a client needs before its first write: who it is acting as, which
  * teams and roadmaps exist, and the exact keys their columns accept.

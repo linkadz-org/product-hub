@@ -4,6 +4,7 @@ import { toast } from 'sonner';
 import { useAuth } from '@/lib/auth';
 import { cn } from '@/lib/utils';
 import {
+  Badge,
   Button,
   Menu,
   Select,
@@ -32,6 +33,8 @@ import { useRoles } from '@/features/roles/api';
 import { InvitePersonDialog } from '@/features/users/InvitePersonDialog';
 import { CenteredPageLayout } from '@/layouts/shared';
 import { ResetPasswordDialog } from '@/features/admin/ResetPasswordDialog';
+import { EditProfileDialog } from '@/features/admin/EditProfileDialog';
+import type { UserDto } from '@/types/dto';
 
 /** Anyone seen this recently is treated as here *now*. The stamp is throttled to
  *  one write a minute, so a tighter window would just show "1m ago" to someone
@@ -96,6 +99,7 @@ export function AdminPeoplePage() {
   }
 
   const [open, setOpen] = useState(false);
+  const [profileUser, setProfileUser] = useState<UserDto | null>(null);
   const [resetUser, setResetUser] = useState<{ id: string; name: string } | null>(null);
 
   if (!canManageUsers)
@@ -166,6 +170,23 @@ export function AdminPeoplePage() {
                         <span className="block text-xs font-normal sm:hidden">
                           <LastOnline at={u.lastActiveAt} />
                         </span>
+                        {!!u.expertise?.length && (
+                          <div className="mt-1 flex max-w-xs flex-wrap gap-1">
+                            {u.expertise.map((area) => (
+                              <Badge key={area} variant="secondary" className="font-normal">
+                                {area}
+                              </Badge>
+                            ))}
+                          </div>
+                        )}
+                        {u.profileNote && (
+                          <p
+                            title={u.profileNote}
+                            className="mt-1 line-clamp-2 max-w-xs whitespace-normal text-xs font-normal text-muted-foreground"
+                          >
+                            {u.profileNote}
+                          </p>
+                        )}
                       </div>
                     </div>
                   </TableCell>
@@ -191,6 +212,11 @@ export function AdminPeoplePage() {
                       triggerClassName="size-8 rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
                       trigger={<MoreHorizontal className="size-4" />}
                       items={[
+                        {
+                          label: t('people.editProfile'),
+                          closeOnSelect: true,
+                          onClick: () => setProfileUser(u),
+                        },
                         {
                           label: t('people.resetPassword'),
                           closeOnSelect: true,
@@ -247,6 +273,8 @@ export function AdminPeoplePage() {
 
       {/* The same dialog the assignee picker's "Invite people via email" opens. */}
       <InvitePersonDialog open={open} onClose={() => setOpen(false)} />
+
+      <EditProfileDialog user={profileUser} onClose={() => setProfileUser(null)} />
 
       <ResetPasswordDialog user={resetUser} open={!!resetUser} onClose={() => setResetUser(null)} />
     </CenteredPageLayout>

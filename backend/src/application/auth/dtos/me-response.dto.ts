@@ -30,6 +30,12 @@ export class MeResponseDto {
   @ApiPropertyOptional({ nullable: true, description: 'Avatar image URL, or null for the initials fallback.' })
   avatarUrl?: string | null;
 
+  @ApiProperty({ type: [String], description: 'Areas this person covers; empty when none set.' })
+  expertise: string[];
+
+  @ApiProperty({ description: 'Note on their strengths; empty when none set.' })
+  profileNote: string;
+
   @ApiPropertyOptional({
     nullable: true,
     description: 'When this account was last online, or null if never seen.',

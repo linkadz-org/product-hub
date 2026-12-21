@@ -1239,6 +1239,8 @@ export const en = {
   'people.confirmSuspend':
     'Suspend this account? They lose access immediately, and everything they wrote stays.',
   'people.suspendFailed': "That didn't work. Try again.",
+  'people.editProfile': 'Edit profile',
+  'people.editProfileTitle': '{name}’s profile',
   'people.resetPassword': 'Reset password',
   'people.resetTitle': 'Reset {name}’s password',
   'people.newPassword': 'New password',
@@ -1276,6 +1278,15 @@ export const en = {
   'profile.accountMenu': 'Account menu',
   'profile.appearance': 'Appearance',
   'profile.logout': 'Log out',
+  // What a person covers — read when dividing work (also over MCP)
+  'profile.expertiseTitle': 'What I cover',
+  'profile.expertise': 'Areas',
+  'profile.expertisePlaceholder': 'Type an area, then Enter (e.g. Budget)',
+  'profile.expertiseHint': 'Used to decide who takes which task. Everyone in the workspace can see it.',
+  'profile.expertiseTooLong': 'Keep each area under 60 characters.',
+  'profile.note': 'Note',
+  'profile.notePlaceholder': 'Strongest at, prefers to pick up…',
+  'profile.saveFailed': 'Couldn’t save your profile. Please try again.',
   'profile.passwordHint': 'Update the password you use to sign in.',
   // Avatar — pick/change/remove your photo (compressed in-browser before upload)
   'profile.addPhoto': 'Add photo',

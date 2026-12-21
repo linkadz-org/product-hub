@@ -156,6 +156,12 @@ otherwise get — a deliberate typo must not read the directory back. A name the
 caller already knows still resolves. Pinned by
 `backend/src/application/mcp/domain/mcp-resolve.spec.ts`.
 
+**Profiles (areas + note).** Everyone edits their own; editing somebody else's
+needs `user.manage`. Anyone with `user.read` can read them, in the app's people
+list and through the MCP tool `list_members`. The MCP tool
+`update_member_profile` follows the same rule, because both save through
+`UpdateUserProfileUseCase`.
+
 > **Worth knowing:** all five seeded roles hold *both* reads, and the Roles
 > screen grants them together on one rung. So "sees tasks but not bugs" is a
 > configuration only the API can currently produce. The enforcement exists

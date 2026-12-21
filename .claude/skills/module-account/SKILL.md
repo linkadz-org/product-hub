@@ -36,6 +36,7 @@ No dedicated entity — reads/writes fields on the `User` document owned by [[mo
 Calls into the users API (`frontend/src/features/users/api.ts`), not a module-account API:
 - `PUT /users/me/avatar` — `{ avatarUrl: string | null }` → returns updated `UserDto`
   (`useUpdateMyAvatar`)
+- `PUT /users/me/profile` — `{ expertise, profileNote }` (`useUpdateMyProfile`, `MyExpertiseSection.tsx`)
 - `PUT /users/me/password` — `{ currentPassword, newPassword }` (`useChangeMyPassword`)
 - Avatar upload itself goes through [[module-storage]]'s `uploadMedia` (`POST /v1/uploads`)
   before the cropped file's URL is saved via `PUT /users/me/avatar`.

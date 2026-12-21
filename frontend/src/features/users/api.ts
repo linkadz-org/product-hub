@@ -114,6 +114,31 @@ export function useChangeMyPassword() {
   });
 }
 
+export interface UserProfileInput {
+  expertise: string[];
+  profileNote: string;
+}
+
+/** The current user edits the areas and note on their own profile. */
+export function useUpdateMyProfile() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input: UserProfileInput) => apiPut<UserDto>('/users/me/profile', input),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['users'] }),
+  });
+}
+
+/** The same edit on somebody else's profile — needs `user.manage`. */
+export function useUpdateUserProfile() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, input }: { id: string; input: UserProfileInput }) =>
+      apiPatch<UserDto>(`/users/${id}/profile`, input),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['users'] }),
+    onError: (error: unknown) => toast.error(personErrorMessage(error, 'people.updateFailed')),
+  });
+}
+
 /**
  * The current user sets or clears their own avatar. Pass a URL (from `uploadMedia`)
  * to set it, or `null` to remove it. Returns the updated user so the caller can

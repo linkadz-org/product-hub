@@ -28,6 +28,7 @@ Collection via `UserSchema` (`infrastructure/users/entities/user.schema.ts`):
 - `DELETE /users/:id` — ADMIN only.
 - `PUT /users/me/password` — change own password. Any authenticated user.
 - `PUT /users/me/avatar` — set/clear own avatar URL (image already uploaded via `/uploads`). Any authenticated user.
+- `PUT /users/me/profile` — edit own `expertise` (areas) and `profileNote`; a field left out is kept. Any authenticated user. `PATCH /users/:id/profile` is the same edit on somebody else, `user.manage`. Both go through `UpdateUserProfileUseCase`, as does MCP's `update_member_profile`.
 - `GET /users/me/personal-statuses` / `PUT /users/me/personal-statuses` — read/replace the caller's private personal-board columns. Self-service only, owner read from token.
 
 ## Relationships to other modules

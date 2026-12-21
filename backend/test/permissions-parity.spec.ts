@@ -142,6 +142,8 @@ export const EXPECTED_VERDICTS: Row[] = [
   { method: 'get', path: '/v1/mcp', expect: { admin: 'allow', product: 'allow', tester: 'allow', developer: 'allow', guest: 'allow' } }, // McpHttpController.handleGet (public)
   { method: 'post', path: '/v1/mcp', expect: { admin: 'allow', product: 'allow', tester: 'allow', developer: 'allow', guest: 'allow' } }, // McpHttpController.handlePost (public)
   { method: 'get', path: '/v1/mcp/backlog-items', expect: { admin: 'allow', product: 'allow', tester: 'allow', developer: 'allow', guest: 'allow' } }, // McpController.backlogItems (public)
+  { method: 'get', path: '/v1/mcp/members', expect: { admin: 'allow', product: 'allow', tester: 'allow', developer: 'allow', guest: 'allow' } }, // McpController.members (public) (new)
+  { method: 'patch', path: '/v1/mcp/members/:person', expect: { admin: 'allow', product: 'allow', tester: 'allow', developer: 'allow', guest: 'allow' } }, // McpController.editMember (public) (new)
   { method: 'post', path: '/v1/mcp/backlog-items', expect: { admin: 'allow', product: 'allow', tester: 'allow', developer: 'allow', guest: 'allow' } }, // McpController.addBacklogItem (public)
   { method: 'delete', path: '/v1/mcp/backlog-items/:item', expect: { admin: 'allow', product: 'allow', tester: 'allow', developer: 'allow', guest: 'allow' } }, // McpController.removeBacklogItem (public)
   { method: 'get', path: '/v1/mcp/backlog-items/:item', expect: { admin: 'allow', product: 'allow', tester: 'allow', developer: 'allow', guest: 'allow' } }, // McpController.backlogItem (public)
@@ -302,6 +304,8 @@ export const EXPECTED_VERDICTS: Row[] = [
   // not exist at `e162e97`. Encodes the intended design: `user.manage`, which
   // only the seeded `admin` holds, the same gate as the rest of this group.
   { method: 'patch', path: '/v1/users/:id/active', expect: { admin: 'allow', product: 'deny', tester: 'deny', developer: 'deny', guest: 'deny' } }, // UsersController.setActive (user.manage) (new)
+  { method: 'patch', path: '/v1/users/:id/profile', expect: { admin: 'allow', product: 'deny', tester: 'deny', developer: 'deny', guest: 'deny' } }, // UsersController.updateProfile (user.manage) (new)
+  { method: 'put', path: '/v1/users/me/profile', expect: { admin: 'allow', product: 'allow', tester: 'allow', developer: 'allow', guest: 'allow' } }, // UsersController.putMyProfile (ungated) (new)
   { method: 'put', path: '/v1/users/me/avatar', expect: { admin: 'allow', product: 'allow', tester: 'allow', developer: 'allow', guest: 'allow' } }, // UsersController.putMyAvatar (ungated)
   { method: 'put', path: '/v1/users/me/password', expect: { admin: 'allow', product: 'allow', tester: 'allow', developer: 'allow', guest: 'allow' } }, // UsersController.changeOwnPassword (ungated)
   { method: 'get', path: '/v1/users/me/personal-statuses', expect: { admin: 'allow', product: 'allow', tester: 'allow', developer: 'allow', guest: 'allow' } }, // UsersController.getMyPersonalStatuses (ungated)
