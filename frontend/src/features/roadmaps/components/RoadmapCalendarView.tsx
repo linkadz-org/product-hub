@@ -9,7 +9,7 @@ import { useCalendarPeriod, usePeekParam } from '@/components/filterParams';
 import { ROADMAP_ITEM_STATUS_COLOR, ROADMAP_ITEM_STATUS_LABEL } from '@/types/enums';
 import type { RoadmapColumn, RoadmapItem, TaskDto } from '@/types/dto';
 import { sprintChipLabel, type RoadmapSprint, type SprintScope } from '../useRoadmapSprints';
-import { chartedItems, isoDay, itemColor, itemWindow } from './RoadmapGanttView';
+import { chartedItems, isNarrowed, isoDay, itemColor, itemWindow } from './RoadmapGanttView';
 import { RoadmapItemPeekDrawer, type RoadmapItemPeek } from './RoadmapItemPeekDrawer';
 
 interface RoadmapCalendarViewProps {
@@ -87,8 +87,7 @@ export function RoadmapCalendarView({
 
   const open = onOpenItem ?? ((item: RoadmapItem) => setPeekRef(item.shortId || item.id));
 
-  const narrowed = !!groupBySprint || !!filtered || (!!scope && scope.kind !== 'all');
-  const shown = chartedItems(items, columns, narrowed);
+  const shown = chartedItems(items, columns, isNarrowed({ groupBySprint, filtered, scope }));
 
   const events: CalendarEvent[] = shown.map((item) => {
     const { start, end } = itemWindow(item, tasksByItem?.get(item.id) ?? []);

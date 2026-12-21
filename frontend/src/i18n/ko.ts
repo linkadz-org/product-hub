@@ -640,6 +640,14 @@ export const ko: Record<I18nKey, string> = {
   'roadmaps.timelineMode': '타임라인 보기',
   'roadmaps.timelineGantt': '간트',
   'roadmaps.timelineCalendar': '캘린더',
+  'roadmaps.sortEndDate': '종료일순 정렬',
+  'roadmaps.sortEndDateInOrder': '이미 종료일 순서입니다',
+  'roadmaps.sortEndDateTitle': '종료일순으로 정렬할까요?',
+  'roadmaps.sortEndDateBody':
+    '이 타임라인의 백로그 항목 {count}개를 종료일이 빠른 순서로 위에서부터 다시 배열합니다. 종료일이 설정되지 않은 항목은 맨 아래로 갑니다. 각 항목에 연결된 태스크와 버그의 순서는 그대로 유지됩니다.',
+  'roadmaps.sortEndDateShared':
+    '저장된 순서가 모든 사람에게 변경되며, 보드와 공유 링크에도 적용됩니다. 한 번에 되돌릴 수 없습니다.',
+  'roadmaps.sortEndDateConfirm': '다시 배열',
   'roadmaps.filteredEmpty': '필터와 일치하는 항목이 없습니다',
   'roadmaps.filteredEmptyHint':
     '선택한 사람이 이 화면의 항목에 없습니다. 필터를 해제하거나 위에서 스프린트 범위를 넓혀보세요.',

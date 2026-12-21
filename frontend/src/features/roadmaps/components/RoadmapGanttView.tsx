@@ -41,6 +41,7 @@ import {
   type SprintScope,
 } from '../useRoadmapSprints';
 import { IssuePeekDrawer, type IssuePeek } from '@/features/issues/IssuePeekDrawer';
+import { RearrangeByEndDate } from './RearrangeByEndDate';
 import { RoadmapItemPeekDrawer, type RoadmapItemPeek } from './RoadmapItemPeekDrawer';
 import { usePeekParam } from '@/components/filterParams';
 
@@ -131,6 +132,13 @@ export function chartedItems(
   const nowCol = columns.find((c) => c.key === 'now') ?? columns[0];
   return nowCol ? items.filter((i) => i.phase === nowCol.key) : [];
 }
+
+/** Has the reader already narrowed the board? See {@link chartedItems}. */
+export const isNarrowed = (by: {
+  groupBySprint?: boolean;
+  filtered?: boolean;
+  scope?: SprintScope;
+}): boolean => !!by.groupBySprint || !!by.filtered || (!!by.scope && by.scope.kind !== 'all');
 
 /**
  * A backlog item's bar colour: **its status** — Idea, Planned, In progress,
@@ -281,8 +289,7 @@ export function RoadmapGantt({
   toolbar,
   isLoading,
 }: RoadmapGanttProps) {
-  const narrowed = !!groupBySprint || !!filtered || (!!scope && scope.kind !== 'all');
-  const shown = chartedItems(items, columns, narrowed);
+  const shown = chartedItems(items, columns, isNarrowed({ groupBySprint, filtered, scope }));
   const bug = (tk: TaskDto) => !!isBug?.(tk);
   /** Tasks by date, then bugs by date — the plan reads first, what's blocking it after. */
   const tasksOf = (item: RoadmapItem) => {
@@ -812,6 +819,14 @@ export function RoadmapGanttView({
                 <Checkbox checked={showBugs} onCheckedChange={(v) => toggleBugs(v === true)} />
                 <span>{t('roadmaps.ganttShowBugs')}</span>
               </label>
+            )}
+            {canWrite && (
+              <RearrangeByEndDate
+                allItems={allItems}
+                charted={chartedItems(items, columns, isNarrowed({ groupBySprint, filtered, scope }))}
+                saving={replaceItems.isPending}
+                onRearrange={(next) => replaceItems.mutate({ id: roadmapId, items: next })}
+              />
             )}
             {toolbar}
           </div>
