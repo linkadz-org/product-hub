@@ -1,0 +1,35 @@
+name: Build and Deploy
+
+# Only starts the deploy. This repo is public, so the build, the deploy and their secrets live in the
+# private linkadz-devops (.github/workflows/product-hub.yml), which checks out main from here.
+# A green run here means "started": see the result in linkadz-devops → Actions, or in the Lark card.
+#   main → production. There is no dev or staging environment.
+#
+# DEVOPS_DISPATCH_TOKEN: fine-grained token for linkadz-devops only, permission Actions: read and write.
+on:
+  push:
+    branches: [main]
+    # Only what goes into the three images. saas-admin has no service on the server yet.
+    paths:
+      - 'backend/**'
+      - 'collab/**'
+      - 'frontend/**'
+      - '!**.md'
+      - '!**/*.spec.ts'
+      - '!**/*.spec.tsx'
+      - '!**/*.test.ts'
+      - '!**/*.test.tsx'
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  start-deploy:
+    # Forks copy this file; without the check it would fail on every push there.
+    if: github.repository == 'linkadz-org/product-hub' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Start the deploy in linkadz-devops
+        env:
+          GH_TOKEN: ${{ secrets.DEVOPS_DISPATCH_TOKEN }}
+        run: gh workflow run product-hub.yml --repo linkadz-org/linkadz-devops --ref main
