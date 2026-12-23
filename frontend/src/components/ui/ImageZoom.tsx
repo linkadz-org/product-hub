@@ -24,7 +24,8 @@ interface Spot {
  * picture you're writing around has no way to be seen full size. This adds the
  * missing affordance: hover an image, a magnifier appears over its corner, and
  * clicking it opens the same lightbox the read view uses, seeded with every image
- * in the surface so ←/→ still walk the document.
+ * in the surface so ←/→ still walk the document. Double-clicking the image itself
+ * does the same.
  *
  * The button is rendered through a portal to `<body>` (or the enclosing dialog,
  * when the editor sits in one), never into the editor's
@@ -42,6 +43,10 @@ export function useImageZoom(containerRef: { current: HTMLElement | null }) {
   // What the pointer is on *right now*, tracked outside React state so a queued
   // frame can tell whether it's still wanted — see the scroll effect below.
   const hoveredRef = useRef<HTMLImageElement | null>(null);
+  // `lightbox.open` is stable, but read through a ref so the listener effect
+  // below never re-binds on its account.
+  const openRef = useRef(lightbox.open);
+  openRef.current = lightbox.open;
 
   /** Pin the button to `el`'s top-right corner — or take it away (`null`). */
   const place = useCallback((el: HTMLImageElement | null) => {
@@ -80,13 +85,28 @@ export function useImageZoom(containerRef: { current: HTMLElement | null }) {
       if ((e.target as HTMLElement | null)?.closest?.('.rte-image__handle')) place(null);
     };
 
+    // Double-click an image → the viewer. A single click still belongs to the
+    // caret, but nobody double-clicks a picture to select a word in it, and it is
+    // the first thing people try before they notice the magnifier.
+    const onDouble = (e: MouseEvent) => {
+      const img = (e.target as HTMLElement | null)?.closest?.('img') as HTMLImageElement | null;
+      if (!img || !root.contains(img) || !(img.currentSrc || img.getAttribute('src'))) return;
+      e.preventDefault();
+      window.getSelection()?.removeAllRanges();
+      const { images, indexOf } = collectImages(root);
+      openRef.current(images, indexOf(img));
+      place(null);
+    };
+
     root.addEventListener('pointerover', onOver);
     root.addEventListener('pointerleave', onLeave);
     root.addEventListener('pointerdown', onDown);
+    root.addEventListener('dblclick', onDouble);
     return () => {
       root.removeEventListener('pointerover', onOver);
       root.removeEventListener('pointerleave', onLeave);
       root.removeEventListener('pointerdown', onDown);
+      root.removeEventListener('dblclick', onDouble);
     };
   }, [containerRef, place]);
 

@@ -1911,6 +1911,9 @@ export const en = {
   'richText.externalOpen': 'Open link',
 
   // Image lightbox.
+  'lightbox.zoomIn': 'Zoom in',
+  'lightbox.zoomOut': 'Zoom out',
+  'lightbox.resetZoom': 'Fit to screen',
   'lightbox.title': 'Image',
   'lightbox.close': 'Close',
   'lightbox.prev': 'Previous image',

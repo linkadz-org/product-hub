@@ -1,6 +1,13 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type PointerEvent as ReactPointerEvent,
+  type ReactNode,
+} from 'react';
 import * as DialogPrimitive from '@radix-ui/react-dialog';
-import { ChevronLeft, ChevronRight, X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, X, ZoomIn, ZoomOut } from 'lucide-react';
 import { t } from '@/i18n';
 
 export interface LightboxImage {
@@ -63,6 +70,176 @@ export function collectImages(root: HTMLElement) {
   return { images, indexOf: (img: HTMLImageElement) => Math.max(0, nodes.indexOf(img)) };
 }
 
+/** Zoom bounds and the step one button press / one key press takes. */
+const MIN_SCALE = 1;
+const MAX_SCALE = 8;
+const STEP = 1.5;
+/** Where a double-click on a fitted image zooms to. */
+const DOUBLE_CLICK_SCALE = 2.5;
+/** Pointer travel (px) after which a press counts as a drag, not a click. */
+const DRAG_SLOP = 4;
+
+export interface View {
+  scale: number;
+  x: number;
+  y: number;
+  /** Ease into this view (buttons, double-click) — off for wheel/drag, which track the hand. */
+  animate: boolean;
+}
+
+const FIT: View = { scale: 1, x: 0, y: 0, animate: true };
+const clamp = (n: number) => Math.min(MAX_SCALE, Math.max(MIN_SCALE, n));
+
+/**
+ * `v` rescaled to `next` with screen point `at` (default: the centre) held still.
+ * Back at 1× it re-centres — a fitted picture has nowhere to be but the middle.
+ */
+export function zoomView(
+  v: View,
+  next: number,
+  at: { x: number; y: number } | undefined,
+  animate: boolean,
+  viewport = { w: window.innerWidth, h: window.innerHeight },
+): View {
+  const scale = clamp(next);
+  if (scale === MIN_SCALE) return { ...FIT, animate };
+  const cx = viewport.w / 2;
+  const cy = viewport.h / 2;
+  const px = at?.x ?? cx;
+  const py = at?.y ?? cy;
+  const k = scale / v.scale;
+  return {
+    scale,
+    x: px - cx - (px - cx - v.x) * k,
+    y: py - cy - (py - cy - v.y) * k,
+    animate,
+  };
+}
+
+/**
+ * Zoom + pan for one picture: wheel / trackpad pinch toward the cursor, double-click
+ * to toggle, drag to pan once zoomed, two-finger pinch on touch, and +/−/0 keys.
+ *
+ * The image keeps its fitted layout box and is moved with a CSS transform around
+ * its centre — which, because the content layer is a full-screen flex box, is the
+ * viewport centre. So a screen point `p` sits over local offset `(p − c − t) / s`,
+ * and keeping that point still while the scale changes gives the new translation.
+ */
+function useZoomPan(resetKey: string) {
+  const [view, setView] = useState<View>(FIT);
+  const pointers = useRef(new Map<number, { x: number; y: number }>());
+  const pinch = useRef<{ dist: number; mid: { x: number; y: number } } | null>(null);
+  // Set once a press has moved far enough to be a drag — the click that follows
+  // must then neither close the viewer nor count as half of a double-click.
+  const dragged = useRef(false);
+  const start = useRef<{ x: number; y: number } | null>(null);
+
+  // A different picture starts fitted.
+  useEffect(() => {
+    setView(FIT);
+  }, [resetKey]);
+
+  /** Scale by `factor`, keeping screen point `at` (default: centre) still. */
+  const zoomBy = useCallback(
+    (factor: number, at?: { x: number; y: number }, animate = true) =>
+      setView((v) => zoomView(v, v.scale * factor, at, animate)),
+    [],
+  );
+
+  const reset = useCallback(() => setView(FIT), []);
+
+  const onWheel = useCallback(
+    (e: WheelEvent) => {
+      e.preventDefault();
+      // Trackpad pinch arrives as a ctrl-wheel with small deltas; a mouse wheel
+      // as large ones. One exponential curve serves both.
+      const factor = Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.0025));
+      zoomBy(factor, { x: e.clientX, y: e.clientY }, false);
+    },
+    [zoomBy],
+  );
+
+  const onPointerDown = (e: ReactPointerEvent<HTMLElement>) => {
+    e.currentTarget.setPointerCapture(e.pointerId);
+    pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pointers.current.size === 1) {
+      dragged.current = false;
+      start.current = { x: e.clientX, y: e.clientY };
+    }
+    if (pointers.current.size === 2) {
+      const [a, b] = [...pointers.current.values()];
+      pinch.current = {
+        dist: Math.hypot(a.x - b.x, a.y - b.y),
+        mid: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 },
+      };
+      dragged.current = true;
+    }
+  };
+
+  const onPointerMove = (e: ReactPointerEvent<HTMLElement>) => {
+    const prev = pointers.current.get(e.pointerId);
+    if (!prev) return;
+    const cur = { x: e.clientX, y: e.clientY };
+    pointers.current.set(e.pointerId, cur);
+
+    if (pointers.current.size === 2 && pinch.current) {
+      const [a, b] = [...pointers.current.values()];
+      const dist = Math.hypot(a.x - b.x, a.y - b.y);
+      const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+      const ratio = dist / (pinch.current.dist || dist);
+      const pan = { x: mid.x - pinch.current.mid.x, y: mid.y - pinch.current.mid.y };
+      pinch.current = { dist, mid };
+      setView((v) => {
+        const moved = { ...v, x: v.x + pan.x, y: v.y + pan.y };
+        return zoomView(moved, v.scale * ratio, mid, false);
+      });
+      return;
+    }
+
+    if (start.current && !dragged.current) {
+      dragged.current =
+        Math.hypot(cur.x - start.current.x, cur.y - start.current.y) > DRAG_SLOP;
+    }
+    // One finger / the mouse pans — but only a zoomed picture has anywhere to go.
+    setView((v) =>
+      v.scale > 1 ? { ...v, x: v.x + cur.x - prev.x, y: v.y + cur.y - prev.y, animate: false } : v,
+    );
+  };
+
+  const onPointerUp = (e: ReactPointerEvent<HTMLElement>) => {
+    pointers.current.delete(e.pointerId);
+    if (pointers.current.size < 2) pinch.current = null;
+    if (pointers.current.size === 0) start.current = null;
+  };
+
+  const onDoubleClick = (e: { clientX: number; clientY: number }) => {
+    if (dragged.current) return;
+    setView((v) =>
+      v.scale > 1 ? FIT : zoomView(v, DOUBLE_CLICK_SCALE, { x: e.clientX, y: e.clientY }, true),
+    );
+  };
+
+  return {
+    view,
+    zoomBy,
+    reset,
+    onWheel,
+    /** True when the last press was a drag/pinch — swallow the click it ends in. */
+    wasDrag: () => dragged.current,
+    /** Any new press, picture or backdrop, starts out as a click. */
+    onPressStart: () => {
+      dragged.current = false;
+    },
+    handlers: {
+      onPointerDown,
+      onPointerMove,
+      onPointerUp,
+      onPointerCancel: onPointerUp,
+      onDoubleClick,
+    },
+  };
+}
+
 function LightboxOverlay({
   state,
   onIndex,
@@ -76,6 +253,18 @@ function LightboxOverlay({
   const count = images.length;
   const many = count > 1;
   const current = images[index];
+  const zoom = useZoomPan(`${index}:${current.src}`);
+  const zoomed = zoom.view.scale > 1;
+
+  // The wheel listener must be non-passive to stop the page behind from
+  // scrolling, which React's onWheel can't promise — so bind it by hand.
+  const [content, setContent] = useState<HTMLDivElement | null>(null);
+  const { onWheel } = zoom;
+  useEffect(() => {
+    if (!content) return;
+    content.addEventListener('wheel', onWheel, { passive: false });
+    return () => content.removeEventListener('wheel', onWheel);
+  }, [content, onWheel]);
 
   /**
    * Where focus — and the caret — was when the viewer opened, captured during
@@ -105,10 +294,26 @@ function LightboxOverlay({
     [index, count, onIndex],
   );
 
-  // Arrow-key navigation (Esc is handled by the Radix dialog).
+  // Arrow-key navigation and +/−/0 zoom (Esc is handled by the Radix dialog).
+  const { zoomBy, reset } = zoom;
   useEffect(() => {
-    if (!many) return;
     const onKey = (e: KeyboardEvent) => {
+      if (e.key === '+' || e.key === '=') {
+        e.preventDefault();
+        zoomBy(STEP);
+        return;
+      }
+      if (e.key === '-' || e.key === '_') {
+        e.preventDefault();
+        zoomBy(1 / STEP);
+        return;
+      }
+      if (e.key === '0') {
+        e.preventDefault();
+        reset();
+        return;
+      }
+      if (!many) return;
       if (e.key === 'ArrowLeft') {
         e.preventDefault();
         go(-1);
@@ -119,7 +324,7 @@ function LightboxOverlay({
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [many, go]);
+  }, [many, go, zoomBy, reset]);
 
   const chrome =
     'grid place-items-center rounded-full bg-white/10 text-white backdrop-blur transition-colors hover:bg-white/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60';
@@ -137,8 +342,14 @@ function LightboxOverlay({
             (the backdrop around the image) closes the viewer, while clicks on the
             image or the chrome stop there. */}
         <DialogPrimitive.Content
+          ref={setContent}
           aria-describedby={undefined}
-          onClick={onClose}
+          onPointerDownCapture={zoom.onPressStart}
+          // A pan that ends off the picture still fires a click on the backdrop —
+          // that is the end of a drag, not a request to close.
+          onClick={() => {
+            if (!zoom.wasDrag()) onClose();
+          }}
           onCloseAutoFocus={(e) => {
             const saved = restore.current;
             if (!saved?.el.isConnected) return; // nothing to go back to
@@ -159,9 +370,53 @@ function LightboxOverlay({
           <img
             src={current.src}
             alt={current.alt || ''}
+            draggable={false}
             onClick={(e) => e.stopPropagation()}
-            className="max-h-full max-w-full select-none rounded-md object-contain shadow-2xl"
+            {...zoom.handlers}
+            style={{
+              transform: `translate(${zoom.view.x}px, ${zoom.view.y}px) scale(${zoom.view.scale})`,
+              transition: zoom.view.animate ? 'transform 180ms ease-out' : 'none',
+            }}
+            className={`max-h-full max-w-full touch-none select-none rounded-md object-contain shadow-2xl will-change-transform ${
+              zoomed ? 'cursor-grab active:cursor-grabbing' : 'cursor-zoom-in'
+            }`}
           />
+
+          {/* Zoom controls. Bottom-left, clear of the centred counter. */}
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="fixed bottom-4 left-1/2 flex -translate-x-1/2 items-center gap-1 rounded-full bg-white/10 p-1 text-white backdrop-blur sm:bottom-5 sm:left-5 sm:translate-x-0"
+          >
+            <button
+              type="button"
+              aria-label={t('lightbox.zoomOut')}
+              title={t('lightbox.zoomOut')}
+              disabled={!zoomed}
+              onClick={() => zoom.zoomBy(1 / STEP)}
+              className={`size-8 disabled:opacity-40 ${chrome}`}
+            >
+              <ZoomOut className="size-4" />
+            </button>
+            <button
+              type="button"
+              aria-label={t('lightbox.resetZoom')}
+              title={t('lightbox.resetZoom')}
+              onClick={zoom.reset}
+              className="min-w-14 rounded-full px-2 py-1 text-center text-xs font-medium tabular-nums transition-colors hover:bg-white/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60"
+            >
+              {Math.round(zoom.view.scale * 100)}%
+            </button>
+            <button
+              type="button"
+              aria-label={t('lightbox.zoomIn')}
+              title={t('lightbox.zoomIn')}
+              disabled={zoom.view.scale >= MAX_SCALE}
+              onClick={() => zoom.zoomBy(STEP)}
+              className={`size-8 disabled:opacity-40 ${chrome}`}
+            >
+              <ZoomIn className="size-4" />
+            </button>
+          </div>
 
           <button
             type="button"
@@ -196,7 +451,7 @@ function LightboxOverlay({
               >
                 <ChevronRight className="size-6" />
               </button>
-              <div className="fixed bottom-5 left-1/2 -translate-x-1/2 rounded-full bg-white/10 px-3 py-1 text-sm font-medium text-white backdrop-blur">
+              <div className="fixed bottom-16 left-1/2 -translate-x-1/2 rounded-full bg-white/10 px-3 py-1 text-sm font-medium text-white backdrop-blur sm:bottom-5">
                 {index + 1} / {count}
               </div>
             </>

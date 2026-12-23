@@ -1833,6 +1833,9 @@ export const ko: Record<I18nKey, string> = {
   'richText.externalOpen': '링크 열기',
 
   // Image lightbox.
+  'lightbox.zoomIn': '확대',
+  'lightbox.zoomOut': '축소',
+  'lightbox.resetZoom': '화면에 맞추기',
   'lightbox.title': '이미지',
   'lightbox.close': '닫기',
   'lightbox.prev': '이전 이미지',
