@@ -5,7 +5,15 @@ import type { IssueKind, RelationType } from '@/types/enums';
 
 // Keyed by issue id alone — an issue's relations span both kinds (a task can be
 // blocked by a bug), so the list is not scoped to a kind. Ids are globally unique.
-const key = (issueId: string) => ['issue-links', issueId];
+const ALL = ['issue-links'] as const;
+const key = (issueId: string) => [...ALL, issueId];
+
+// A link has two ends, and each end's list shows it — "Blocking X" on one,
+// "Blocked by Y" on the other. Refetching only the end you edited from left the
+// other one stale while it was still on screen (a peek over a page, a split view).
+// The prefix refetches every relations list that's mounted; inactive ones just go stale.
+const invalidateAll = (qc: ReturnType<typeof useQueryClient>) =>
+  qc.invalidateQueries({ queryKey: ALL });
 
 /** An issue's relations, resolved to the linked issue (kind/title/shortId/status). */
 export function useIssueRelations(issueId: string | undefined) {
@@ -27,7 +35,7 @@ export function useCreateIssueRelation() {
       targetId: string;
       relationType: RelationType;
     }) => apiPost<IssueRelationDto[]>('/issue-links', input),
-    onSuccess: (_data, vars) => qc.invalidateQueries({ queryKey: key(vars.sourceId) }),
+    onSuccess: () => invalidateAll(qc),
   });
 }
 
@@ -36,6 +44,6 @@ export function useDeleteIssueRelation() {
   return useMutation({
     mutationFn: (args: { id: string; issueId: string }) =>
       apiDelete<void>(`/issue-links/${args.id}`),
-    onSuccess: (_data, vars) => qc.invalidateQueries({ queryKey: key(vars.issueId) }),
+    onSuccess: () => invalidateAll(qc),
   });
 }
